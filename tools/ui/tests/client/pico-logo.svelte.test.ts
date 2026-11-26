@@ -13,6 +13,12 @@ describe.runIf(IS_PICO_BUILD)('Pico logo', () => {
 		expect(container.querySelectorAll('svg')).toHaveLength(1);
 		expect(container.querySelector(LIME_BAR)).not.toBeNull();
 	});
+
+	it('shows the badge without the app icon tile', () => {
+		const { container } = render(Logo);
+
+		expect(container.querySelector('[fill="#16161d"]')).toBeNull();
+	});
 });
 
 describe.skipIf(IS_PICO_BUILD)('standard logo', () => {

@@ -1,9 +1,9 @@
 <script>
 	import upstreamLogo from '$lib/assets/logo.svg?raw';
-	import picoLogo from '$lib/assets/pico-logo.svg?raw';
+	import picoBadge from '$lib/assets/pico-badge.svg?raw';
 	import { IS_PICO_BUILD } from '$lib/constants/app.constants';
 
-	const logoMark = IS_PICO_BUILD ? picoLogo : upstreamLogo;
+	const logoMark = IS_PICO_BUILD ? picoBadge : upstreamLogo;
 	let { class: className = '', style = '' } = $props();
 </script>
 
