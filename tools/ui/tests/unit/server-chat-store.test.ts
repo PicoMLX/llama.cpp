@@ -179,6 +179,25 @@ describe('ServerChatStore records', () => {
 		});
 		expect(JSON.parse(read.toolCalls!)).toEqual(toolCalls);
 	});
+
+	it('keeps the request id of an assistant message as request_id', async () => {
+		const { conversation, user } = await chatWithMessage();
+		const assistant = await DatabaseService.createMessageBranch(
+			message(conversation.id, { content: 'answer', role: MessageRole.ASSISTANT }),
+			user.id
+		);
+
+		server.requests = [];
+		await DatabaseService.updateMessage(assistant.id, { requestId: 'req-1' });
+
+		expect(server.requests.map((r) => r.body)).toEqual([{ request_id: 'req-1' }]);
+
+		const read = (await DatabaseService.getConversationMessages(conversation.id)).find(
+			(m) => m.id === assistant.id
+		);
+
+		expect(read?.requestId).toBe('req-1');
+	});
 });
 
 describe('ServerChatStore writes', () => {

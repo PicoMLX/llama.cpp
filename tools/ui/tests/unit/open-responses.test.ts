@@ -109,6 +109,47 @@ describe('OpenResponsesService', () => {
 		vi.unstubAllGlobals();
 	});
 
+	it('reports the X-Pico-Request-Id header of a request, also when it fails', async () => {
+		const ok = createStreamResponse(completedStreamFixture);
+
+		ok.headers.set('X-Pico-Request-Id', 'req-ok');
+
+		const failed = new Response(JSON.stringify({ error: { message: 'Busy' } }), {
+			headers: { 'X-Pico-Request-Id': 'req-failed' },
+			status: 503
+		});
+
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(ok).mockResolvedValueOnce(failed));
+
+		const ids: string[] = [];
+		const onRequestId = (id: string) => ids.push(id);
+
+		await OpenResponsesService.sendMessage([{ content: 'Hi', role: 'user' }], {
+			onRequestId,
+			stream: true
+		});
+		await OpenResponsesService.sendMessage([{ content: 'Hi', role: 'user' }], {
+			onError: () => {},
+			onRequestId,
+			stream: true
+		}).catch(() => {});
+
+		expect(ids).toEqual(['req-ok', 'req-failed']);
+	});
+
+	it('reports no request id when the server sends none', async () => {
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(createStreamResponse(completedStreamFixture)));
+
+		const onRequestId = vi.fn();
+
+		await OpenResponsesService.sendMessage([{ content: 'Hi', role: 'user' }], {
+			onRequestId,
+			stream: true
+		});
+
+		expect(onRequestId).not.toHaveBeenCalled();
+	});
+
 	it('maps the real Pico AI Server non-stream usage contract including timing ms', async () => {
 		const fetchMock = vi
 			.fn()

@@ -1372,6 +1372,13 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 				this.setChatReasoning(convId, true);
 			},
 			onReasoningEnd: () => this.setChatReasoning(convId, false),
+			// one request per turn, and each turn has its own assistant message
+			onRequestId: (id: string) => {
+				const messageId = currentMessageId;
+
+				updateActiveFlowMessage(messageId, { requestId: id });
+				DatabaseService.updateMessage(messageId, { requestId: id }).catch(() => {});
+			},
 			onTimings: (timings?: ChatMessageTimings, promptProgress?: ChatMessagePromptProgress) => {
 				this.processing.applyStreamTimings(timings, promptProgress, convId);
 
@@ -1534,6 +1541,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 				onModel: streamCallbacks.onModel,
 				onReasoningChunk: streamCallbacks.onReasoningChunk,
 				onReasoningEnd: streamCallbacks.onReasoningEnd,
+				onRequestId: streamCallbacks.onRequestId,
 				onTimings: streamCallbacks.onTimings,
 				stream: true
 			},
