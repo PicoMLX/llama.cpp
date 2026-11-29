@@ -526,5 +526,13 @@
   "pico.setup.access_message": "Open chat with your invitation link to connect to Pico.",
   "pico.setup.pending_timeout": "The download hasn’t started. Check Pico on the Mac running it.",
   "pico.setup.opening": "Opening Pico…",
-  "pico.setup.check_again": "Check Again"
+  "pico.setup.check_again": "Check Again",
+  "pico.recording.title": "What This Server Records",
+  "pico.recording.dismiss": "OK",
+  "pico.recording.privacy_policy": "Privacy Policy",
+  "pico.recording.full": "This server keeps a record of each request you make: the time, model, token counts, outcome and client, with your account and IP address. Your account and IP address are removed from these records and from the server’s log after {identityDays}, and the records are deleted after {requestDays}. You and the server’s administrators can see them. Prompts and responses are not recorded.",
+  "pico.recording.without_accounts": "This server keeps a record of each request: the time, model, token counts, outcome and client, without your account or IP address, for {requestDays}. Prompts and responses are not recorded.",
+  "pico.recording.off": "This server doesn’t keep a record of your requests. Prompts and responses are not recorded.",
+  "pico.recording.days.one": "{count} day",
+  "pico.recording.days.other": "{count} days"
 }

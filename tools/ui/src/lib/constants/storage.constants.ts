@@ -19,6 +19,8 @@ export const ALWAYS_ALLOWED_TOOLS_LOCALSTORAGE_KEY = `${STORAGE_APP_NAME}.always
 /** Where chats are kept, by server and account; the account is a hash of its API key, never the key */
 export const CHAT_STORAGE_LOCALSTORAGE_KEY = `${STORAGE_APP_NAME}.chatStorage`;
 
+/** Version of Pico Server's recording notice this browser dismissed, kept only when sign-in is off */
+export const RECORDING_NOTICE_LOCALSTORAGE_KEY = `${STORAGE_APP_NAME}.recordingNoticeVersion`;
 export const CONFIG_LOCALSTORAGE_KEY = `${STORAGE_APP_NAME}.config`;
 export const DISABLED_TOOLS_LOCALSTORAGE_KEY = `${STORAGE_APP_NAME}.disabledTools`;
 

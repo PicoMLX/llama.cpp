@@ -526,5 +526,13 @@
   "pico.setup.access_message": "Abre el chat con tu enlace de invitación para conectar con Pico.",
   "pico.setup.pending_timeout": "La descarga no ha comenzado. Comprueba Pico en el Mac que lo ejecuta.",
   "pico.setup.opening": "Abriendo Pico…",
-  "pico.setup.check_again": "Volver a comprobar"
+  "pico.setup.check_again": "Volver a comprobar",
+  "pico.recording.title": "Qué registra este servidor",
+  "pico.recording.dismiss": "Aceptar",
+  "pico.recording.privacy_policy": "Política de privacidad",
+  "pico.recording.full": "Este servidor guarda un registro de cada solicitud que haces: la hora, el modelo, la cantidad de tokens, el resultado y el cliente, junto con tu cuenta y tu dirección IP. Tu cuenta y tu dirección IP se eliminan de estos registros y del registro del servidor después de {identityDays}, y los registros se borran después de {requestDays}. Tú y los administradores del servidor pueden verlos. Las instrucciones y las respuestas no se registran.",
+  "pico.recording.without_accounts": "Este servidor guarda un registro de cada solicitud: la hora, el modelo, la cantidad de tokens, el resultado y el cliente, sin tu cuenta ni tu dirección IP, durante {requestDays}. Las instrucciones y las respuestas no se registran.",
+  "pico.recording.off": "Este servidor no guarda registros de tus solicitudes. Las instrucciones y las respuestas no se registran.",
+  "pico.recording.days.one": "{count} día",
+  "pico.recording.days.other": "{count} días"
 }

@@ -40,6 +40,7 @@ export type {
 	ApiConversationItem,
 	ApiConversationItemInput,
 	ApiConversationGroup,
+	ApiRecordingNotice,
 	ApiConversationDeleted,
 	ApiConversationEvent
 } from './api';

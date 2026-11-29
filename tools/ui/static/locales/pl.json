@@ -526,5 +526,15 @@
   "pico.setup.access_message": "Otwórz czat za pomocą linku z zaproszenia, aby połączyć z Pico.",
   "pico.setup.pending_timeout": "Pobieranie się nie rozpoczęło. Sprawdź Pico na Macu, na którym działa.",
   "pico.setup.opening": "Otwieranie Pico…",
-  "pico.setup.check_again": "Sprawdź ponownie"
+  "pico.setup.check_again": "Sprawdź ponownie",
+  "pico.recording.title": "Co rejestruje ten serwer",
+  "pico.recording.dismiss": "OK",
+  "pico.recording.privacy_policy": "Polityka prywatności",
+  "pico.recording.full": "Ten serwer przechowuje zapis każdego Twojego żądania: czas, model, liczbę tokenów, wynik i klienta, wraz z Twoim kontem i adresem IP. Twoje konto i adres IP są usuwane z tych zapisów i z dziennika serwera po upływie {identityDays}, a zapisy są usuwane po upływie {requestDays}. Możesz je zobaczyć Ty i administratorzy serwera. Prompty i odpowiedzi nie są rejestrowane.",
+  "pico.recording.without_accounts": "Ten serwer przechowuje zapis każdego żądania: czas, model, liczbę tokenów, wynik i klienta, bez Twojego konta i adresu IP, przez okres {requestDays}. Prompty i odpowiedzi nie są rejestrowane.",
+  "pico.recording.off": "Ten serwer nie przechowuje zapisów Twoich żądań. Prompty i odpowiedzi nie są rejestrowane.",
+  "pico.recording.days.one": "{count} dnia",
+  "pico.recording.days.few": "{count} dni",
+  "pico.recording.days.many": "{count} dni",
+  "pico.recording.days.other": "{count} dnia"
 }

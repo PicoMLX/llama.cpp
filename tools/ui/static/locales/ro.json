@@ -526,5 +526,14 @@
   "pico.setup.access_message": "Deschide chatul cu linkul de invitație pentru a te conecta la Pico.",
   "pico.setup.pending_timeout": "Descărcarea nu a început. Verifică Pico pe Macul pe care rulează.",
   "pico.setup.opening": "Se deschide Pico…",
-  "pico.setup.check_again": "Verifică din nou"
+  "pico.setup.check_again": "Verifică din nou",
+  "pico.recording.title": "Ce înregistrează acest server",
+  "pico.recording.dismiss": "OK",
+  "pico.recording.privacy_policy": "Politica de confidențialitate",
+  "pico.recording.full": "Acest server păstrează o înregistrare a fiecărei solicitări pe care o faci: ora, modelul, numărul de tokenuri, rezultatul și clientul, împreună cu contul și adresa ta IP. Contul și adresa ta IP sunt eliminate din aceste înregistrări și din jurnalul serverului după {identityDays}, iar înregistrările sunt șterse după {requestDays}. Tu și administratorii serverului le puteți vedea. Prompturile și răspunsurile nu sunt înregistrate.",
+  "pico.recording.without_accounts": "Acest server păstrează o înregistrare a fiecărei solicitări: ora, modelul, numărul de tokenuri, rezultatul și clientul, fără contul sau adresa ta IP, timp de {requestDays}. Prompturile și răspunsurile nu sunt înregistrate.",
+  "pico.recording.off": "Acest server nu păstrează înregistrări ale solicitărilor tale. Prompturile și răspunsurile nu sunt înregistrate.",
+  "pico.recording.days.one": "{count} zi",
+  "pico.recording.days.few": "{count} zile",
+  "pico.recording.days.other": "{count} de zile"
 }

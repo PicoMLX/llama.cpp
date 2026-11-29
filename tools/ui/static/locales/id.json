@@ -526,5 +526,12 @@
   "pico.setup.access_message": "Buka obrolan dengan tautan undangan Anda untuk terhubung ke Pico.",
   "pico.setup.pending_timeout": "Unduhan belum dimulai. Periksa Pico di Mac yang menjalankannya.",
   "pico.setup.opening": "Membuka Pico…",
-  "pico.setup.check_again": "Periksa Lagi"
+  "pico.setup.check_again": "Periksa Lagi",
+  "pico.recording.title": "Apa yang Dicatat Server Ini",
+  "pico.recording.dismiss": "OK",
+  "pico.recording.privacy_policy": "Kebijakan Privasi",
+  "pico.recording.full": "Server ini menyimpan catatan setiap permintaan Anda: waktu, model, jumlah token, hasil, dan klien, beserta akun dan alamat IP Anda. Akun dan alamat IP Anda dihapus dari catatan ini dan dari log server setelah {identityDays}, dan catatannya dihapus setelah {requestDays}. Anda dan administrator server dapat melihatnya. Prompt dan respons tidak dicatat.",
+  "pico.recording.without_accounts": "Server ini menyimpan catatan setiap permintaan: waktu, model, jumlah token, hasil, dan klien, tanpa akun atau alamat IP Anda, selama {requestDays}. Prompt dan respons tidak dicatat.",
+  "pico.recording.off": "Server ini tidak menyimpan catatan permintaan Anda. Prompt dan respons tidak dicatat.",
+  "pico.recording.days.other": "{count} hari"
 }

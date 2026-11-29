@@ -4,7 +4,7 @@
 	import { afterNavigate, goto } from '$app/navigation';
 	import { base } from '$app/paths';
 	import { page } from '$app/state';
-	import { SidebarNavigation } from '$lib/components/app';
+	import { DialogRecordingNotice, SidebarNavigation } from '$lib/components/app';
 	import { PwaMetaTags, PwaRefreshAlert } from '$lib/components/pwa';
 	import * as Tooltip from '$lib/components/ui/tooltip';
 	import {
@@ -28,6 +28,7 @@
 		deviceStore,
 		mcpStore,
 		modelsStore,
+		recordingNoticeStore,
 		serverStore,
 		settingsStore,
 		tabsStore,
@@ -224,6 +225,19 @@
 		});
 	});
 
+	// Tell people what Pico Server records once the UI can reach it, after sign-in when it asks for one
+	$effect(() => {
+		if (!storesInitialized || !serverStore.isPicoServer) return;
+
+		if (page.status === 401 || page.status === 403) return;
+
+		void settingsStore.config.apiKey;
+
+		untrack(() => {
+			void recordingNoticeStore.load();
+		});
+	});
+
 	// Keep chats in the store the saved choice, the server props and the API key call for
 	$effect(() => {
 		if (!storesInitialized) return;
@@ -353,6 +367,8 @@
 	<ModeWatcher />
 
 	<Toaster closeButton richColors />
+
+	<DialogRecordingNotice />
 </Tooltip.Provider>
 
 <!-- PWA update prompt + version -->

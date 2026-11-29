@@ -526,5 +526,13 @@
   "pico.setup.access_message": "Obre el xat amb l’enllaç d’invitació per connectar amb Pico.",
   "pico.setup.pending_timeout": "La descàrrega no ha començat. Comprova Pico al Mac que l’executa.",
   "pico.setup.opening": "S’està obrint Pico…",
-  "pico.setup.check_again": "Torna a comprovar"
+  "pico.setup.check_again": "Torna a comprovar",
+  "pico.recording.title": "Què registra aquest servidor",
+  "pico.recording.dismiss": "D’acord",
+  "pico.recording.privacy_policy": "Política de privadesa",
+  "pico.recording.full": "Aquest servidor conserva un registre de cada sol·licitud que fas: l’hora, el model, el nombre de tokens, el resultat i el client, amb el teu compte i la teva adreça IP. El teu compte i la teva adreça IP s’eliminen d’aquests registres i del registre del servidor al cap de {identityDays}, i els registres se suprimeixen al cap de {requestDays}. Tu i els administradors del servidor els podeu veure. Les indicacions i les respostes no es registren.",
+  "pico.recording.without_accounts": "Aquest servidor conserva un registre de cada sol·licitud: l’hora, el model, el nombre de tokens, el resultat i el client, sense el teu compte ni la teva adreça IP, durant {requestDays}. Les indicacions i les respostes no es registren.",
+  "pico.recording.off": "Aquest servidor no conserva cap registre de les teves sol·licituds. Les indicacions i les respostes no es registren.",
+  "pico.recording.days.one": "{count} dia",
+  "pico.recording.days.other": "{count} dies"
 }

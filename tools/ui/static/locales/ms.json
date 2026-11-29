@@ -526,5 +526,12 @@
   "pico.setup.access_message": "Buka sembang dengan pautan jemputan anda untuk menyambung ke Pico.",
   "pico.setup.pending_timeout": "Muat turun belum bermula. Semak Pico pada Mac yang menjalankannya.",
   "pico.setup.opening": "Membuka Pico…",
-  "pico.setup.check_again": "Semak Lagi"
+  "pico.setup.check_again": "Semak Lagi",
+  "pico.recording.title": "Perkara yang Direkodkan oleh Pelayan Ini",
+  "pico.recording.dismiss": "OK",
+  "pico.recording.privacy_policy": "Dasar Privasi",
+  "pico.recording.full": "Pelayan ini menyimpan rekod setiap permintaan anda: masa, model, bilangan token, hasil dan klien, bersama akaun dan alamat IP anda. Akaun dan alamat IP anda dibuang daripada rekod ini dan daripada log pelayan selepas {identityDays}, dan rekod dipadamkan selepas {requestDays}. Anda dan pentadbir pelayan boleh melihatnya. Gesaan dan respons tidak direkodkan.",
+  "pico.recording.without_accounts": "Pelayan ini menyimpan rekod setiap permintaan: masa, model, bilangan token, hasil dan klien, tanpa akaun atau alamat IP anda, selama {requestDays}. Gesaan dan respons tidak direkodkan.",
+  "pico.recording.off": "Pelayan ini tidak menyimpan rekod permintaan anda. Gesaan dan respons tidak direkodkan.",
+  "pico.recording.days.other": "{count} hari"
 }

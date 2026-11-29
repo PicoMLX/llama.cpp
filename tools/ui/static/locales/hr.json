@@ -526,5 +526,12 @@
   "pico.setup.access_message": "Otvorite razgovor putem poveznice s pozivnicom kako biste se povezali s Picom.",
   "pico.setup.pending_timeout": "Preuzimanje nije započelo. Provjerite Pico na Macu na kojem radi.",
   "pico.setup.opening": "Otvaranje Pica…",
-  "pico.setup.check_again": "Provjeri ponovno"
+  "pico.setup.check_again": "Provjeri ponovno",
+  "pico.recording.title": "Što ovaj poslužitelj bilježi",
+  "pico.recording.dismiss": "U redu",
+  "pico.recording.privacy_policy": "Pravila o privatnosti",
+  "pico.recording.full": "Ovaj poslužitelj vodi zapis o svakom vašem zahtjevu: vrijeme, model, broj tokena, ishod i klijent, zajedno s vašim računom i IP adresom. Vaš račun i IP adresa uklanjaju se iz tih zapisa i iz zapisnika poslužitelja nakon {identityDays}, a zapisi se brišu nakon {requestDays}. Vi i administratori poslužitelja možete ih vidjeti. Upiti i odgovori ne bilježe se.",
+  "pico.recording.without_accounts": "Ovaj poslužitelj vodi zapis o svakom zahtjevu: vrijeme, model, broj tokena, ishod i klijent, bez vašeg računa ili IP adrese, tijekom {requestDays}. Upiti i odgovori ne bilježe se.",
+  "pico.recording.off": "Ovaj poslužitelj ne vodi zapise o vašim zahtjevima. Upiti i odgovori ne bilježe se.",
+  "pico.recording.days.other": "{count} dana"
 }

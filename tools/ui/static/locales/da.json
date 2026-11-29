@@ -526,5 +526,13 @@
   "pico.setup.access_message": "Åbn chatten med dit invitationslink for at oprette forbindelse til Pico.",
   "pico.setup.pending_timeout": "Overførslen er ikke startet. Kontrollér Pico på den Mac, hvor det kører.",
   "pico.setup.opening": "Åbner Pico…",
-  "pico.setup.check_again": "Kontrollér igen"
+  "pico.setup.check_again": "Kontrollér igen",
+  "pico.recording.title": "Hvad denne server registrerer",
+  "pico.recording.dismiss": "OK",
+  "pico.recording.privacy_policy": "Privatlivspolitik",
+  "pico.recording.full": "Denne server registrerer hver anmodning, du foretager: tidspunkt, model, antal tokens, resultat og klient, sammen med din konto og IP-adresse. Din konto og IP-adresse fjernes fra disse registreringer og fra serverens log efter {identityDays}, og registreringerne slettes efter {requestDays}. Du og serverens administratorer kan se dem. Prompter og svar registreres ikke.",
+  "pico.recording.without_accounts": "Denne server registrerer hver anmodning: tidspunkt, model, antal tokens, resultat og klient, uden din konto eller IP-adresse, i {requestDays}. Prompter og svar registreres ikke.",
+  "pico.recording.off": "Denne server registrerer ikke dine anmodninger. Prompter og svar registreres ikke.",
+  "pico.recording.days.one": "{count} dag",
+  "pico.recording.days.other": "{count} dage"
 }

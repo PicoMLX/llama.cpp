@@ -526,5 +526,12 @@
   "pico.setup.access_message": "招待リンクからチャットを開いてPicoに接続してください。",
   "pico.setup.pending_timeout": "ダウンロードが開始されていません。Picoを実行しているMacを確認してください。",
   "pico.setup.opening": "Picoを開いています…",
-  "pico.setup.check_again": "もう一度確認"
+  "pico.setup.check_again": "もう一度確認",
+  "pico.recording.title": "このサーバーが記録する内容",
+  "pico.recording.dismiss": "OK",
+  "pico.recording.privacy_policy": "プライバシーポリシー",
+  "pico.recording.full": "このサーバーは、あなたのリクエストごとに、日時、モデル、トークン数、結果、クライアントを、あなたのアカウントと IP アドレスとともに記録します。アカウントと IP アドレスは {identityDays}後にこれらの記録とサーバーのログから削除され、記録は {requestDays}後に削除されます。記録はあなたとサーバーの管理者が閲覧できます。プロンプトと応答は記録されません。",
+  "pico.recording.without_accounts": "このサーバーは、リクエストごとに、日時、モデル、トークン数、結果、クライアントを、アカウントや IP アドレスなしで {requestDays}間記録します。プロンプトと応答は記録されません。",
+  "pico.recording.off": "このサーバーはあなたのリクエストを記録しません。プロンプトと応答は記録されません。",
+  "pico.recording.days.other": "{count}日"
 }

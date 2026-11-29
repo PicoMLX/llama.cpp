@@ -67,4 +67,6 @@ export { toolsStore } from './tools.svelte';
 // ENVIRONMENT / META
 export { versionStore } from './version.svelte';
 
+export { recordingNoticeStore } from './recording-notice.svelte';
+
 export { deviceStore } from './device.svelte';

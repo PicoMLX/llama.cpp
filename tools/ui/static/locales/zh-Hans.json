@@ -526,5 +526,12 @@
   "pico.setup.access_message": "请通过邀请链接打开聊天以连接到Pico。",
   "pico.setup.pending_timeout": "下载尚未开始。请检查运行Pico的Mac。",
   "pico.setup.opening": "正在打开Pico…",
-  "pico.setup.check_again": "重新检查"
+  "pico.setup.check_again": "重新检查",
+  "pico.recording.title": "此服务器记录的内容",
+  "pico.recording.dismiss": "好",
+  "pico.recording.privacy_policy": "隐私政策",
+  "pico.recording.full": "此服务器会记录你的每个请求：时间、模型、token 数、结果和客户端，以及你的账户和 IP 地址。你的账户和 IP 地址会在 {identityDays}后从这些记录和服务器日志中移除，记录会在 {requestDays}后删除。你和服务器管理员可以查看这些记录。提示词和回复不会被记录。",
+  "pico.recording.without_accounts": "此服务器会记录每个请求的时间、模型、token 数、结果和客户端，不含你的账户或 IP 地址，保留 {requestDays}。提示词和回复不会被记录。",
+  "pico.recording.off": "此服务器不会记录你的请求。提示词和回复不会被记录。",
+  "pico.recording.days.other": "{count} 天"
 }

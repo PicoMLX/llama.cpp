@@ -73,6 +73,8 @@ const statuses = new Map([
 ]);
 
 let mode = 'model';
+// the account in the chat context has not seen the recording notice yet
+let noticeAcknowledged = true;
 
 function props(model = 'smoke/test-4bit') {
 	return {
@@ -154,9 +156,35 @@ const server = http.createServer(async (request, response) => {
 		return json({ model: record.body.model, status: { value: status } });
 	}
 
+	if (url.pathname === '/v1/pico/recording_notice') {
+		assert.equal(record.auth, `Bearer ${token}`);
+
+		if (request.method === 'POST') {
+			assert.deepEqual(record.body, { version: 1 });
+			noticeAcknowledged = true;
+			response.writeHead(204);
+
+			return response.end();
+		}
+
+		return json({
+			acknowledged: noticeAcknowledged,
+			identity_days: 7,
+			log_days: 14,
+			mode: 'full',
+			privacy_policy_url: 'https://example.com/privacy',
+			request_days: 30,
+			text: 'This server keeps a record of each request you make (smoke notice).',
+			version: 1
+		});
+	}
+
 	if (url.pathname === '/v1/responses') {
 		assert.equal(record.auth, `Bearer ${token}`);
-		response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+		response.writeHead(200, {
+			'Content-Type': 'text/event-stream',
+			'X-Pico-Request-Id': 'smoke-request'
+		});
 
 		return response.end(fixture);
 	}
@@ -445,6 +473,8 @@ try {
 		const page = await context.newPage();
 		const first = requests.length;
 
+		noticeAcknowledged = suffix !== '/#/?apikey=';
+
 		page.on('pageerror', (error) => pageErrors.push(String(error)));
 		await page.goto(`${origin}${suffix}${token}`, { waitUntil: 'networkidle' });
 
@@ -459,6 +489,21 @@ try {
 			`Bearer ${token}`
 		);
 		assert.ok(!page.url().includes('apikey='), 'Invite key must be removed after navigation');
+
+		if (!noticeAcknowledged) {
+			const notice = page.getByRole('alertdialog', { name: 'What This Server Records' });
+
+			await expect(notice).toContainText('(smoke notice)');
+			await expect(notice.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute(
+				'href',
+				'https://example.com/privacy'
+			);
+			await notice.getByRole('button', { exact: true, name: 'OK' }).click();
+			await expect(notice).toHaveCount(0);
+			assert.ok(noticeAcknowledged, 'Dismissing the notice must record it on the server');
+		}
+
+		await expect(page.getByRole('alertdialog')).toHaveCount(0);
 		await assertPicoChatSurface(page);
 
 		if (suffix === '/#/?apikey=') {
@@ -468,6 +513,28 @@ try {
 				.fill('Tell a joke.');
 			await page.getByRole('button', { exact: true, name: 'Send' }).click();
 			await page.getByText("Because they don't have the guts!", { exact: true }).waitFor();
+			// the reply keeps the id of Pico's request record
+			await expect
+				.poll(() =>
+					page.evaluate(
+						() =>
+							new Promise((done, fail) => {
+								const open = indexedDB.open('LlamaUi');
+
+								open.onerror = () => fail(open.error);
+								open.onsuccess = () => {
+									const all = open.result.transaction('messages').objectStore('messages').getAll();
+
+									all.onerror = () => fail(all.error);
+									all.onsuccess = () => {
+										open.result.close();
+										done(all.result.filter((m) => m.role === 'assistant').map((m) => m.requestId));
+									};
+								};
+							})
+					)
+				)
+				.toEqual(['smoke-request']);
 			assert.equal(
 				requests.find(({ path }) => path === '/v1/responses')?.body.model,
 				'smoke/test-4bit'
@@ -599,7 +666,7 @@ try {
 	assert.deepEqual(pageErrors, []);
 	assert.deepEqual(missingAssets, []);
 	console.log(
-		`Pico packaged UI smoke passed (${lanHTTP ? 'LAN HTTP' : 'loopback'}): assets, Pico badge, Pico UX, mobile navigation and attachments, saved-profile migration, settings autosave, access validation, invite authentication, Responses, model lifecycle.`
+		`Pico packaged UI smoke passed (${lanHTTP ? 'LAN HTTP' : 'loopback'}): assets, Pico badge, Pico UX, mobile navigation and attachments, saved-profile migration, settings autosave, access validation, invite authentication, recording notice, Responses with request ids, model lifecycle.`
 	);
 } finally {
 	await browser?.close();
