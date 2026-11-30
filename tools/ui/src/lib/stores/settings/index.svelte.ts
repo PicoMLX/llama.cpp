@@ -117,7 +117,8 @@ class SettingsStore {
 			config: configToExport,
 			timestamp: Date.now(),
 			userOverrides: Array.from(this.userOverrides),
-			version: 1
+			// 2: a System Message left out of the export is not set, and an empty one is blank
+			version: 2
 		};
 	}
 
@@ -226,6 +227,14 @@ class SettingsStore {
 		}
 
 		const importedConfig = { ...data.config };
+
+		// Before version 2 an empty System Message was the default, so it reads as not set, like the saved-preferences migration
+		if (
+			importedConfig.systemMessage === undefined ||
+			((data.version ?? 1) < 2 && !String(importedConfig.systemMessage).trim())
+		) {
+			importedConfig.systemMessage = undefined;
+		}
 
 		if (IS_PICO_BUILD && typeof importedConfig.mcpServers === 'string') {
 			try {

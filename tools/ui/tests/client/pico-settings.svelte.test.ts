@@ -339,4 +339,26 @@ describe.runIf(IS_PICO_BUILD)('Pico settings import preservation', () => {
 
 		expect(JSON.parse(String(settingsStore.config.mcpServers))[0].headers).toBeUndefined();
 	});
+
+	// A backup goes through JSON, which drops a System Message that is not set
+	it('restores a not-set System Message over custom instructions', () => {
+		const backup = JSON.parse(JSON.stringify(settingsStore.exportSettings()));
+
+		settingsStore.updateConfig('systemMessage', 'Use short paragraphs.');
+		settingsStore.importSettings(backup);
+
+		expect(settingsStore.config.systemMessage).toBeUndefined();
+	});
+
+	it('keeps an exported blank System Message, and reads an older empty one as not set', () => {
+		settingsStore.updateConfig('systemMessage', '');
+		const blank = JSON.parse(JSON.stringify(settingsStore.exportSettings()));
+
+		settingsStore.updateConfig('systemMessage', 'Use short paragraphs.');
+		settingsStore.importSettings(blank);
+		expect(settingsStore.config.systemMessage).toBe('');
+
+		settingsStore.importSettings({ ...blank, version: 1 });
+		expect(settingsStore.config.systemMessage).toBeUndefined();
+	});
 });
