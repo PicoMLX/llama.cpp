@@ -243,7 +243,7 @@
 		setMode(newTheme as ColorMode);
 	}
 
-	function handleConfigChange(key: string, value: string | boolean) {
+	function handleConfigChange(key: string, value: SettingsConfigValue) {
 		localConfig[key] = value;
 
 		// discover needs the hub metadata reads: checking it turns the hub on,

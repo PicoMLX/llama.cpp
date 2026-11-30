@@ -16,6 +16,7 @@
 	import { SettingsFieldType } from '$lib/enums/settings.enums';
 	import { t } from '$lib/i18n';
 	import { modelsStore, serverStore, settingsStore } from '$lib/stores';
+	import type { SettingsConfigValue } from '$lib/types';
 	import { normalizeFloatingPoint } from '$lib/utils/precision';
 	import type { Component } from 'svelte';
 
@@ -23,7 +24,7 @@
 		errors?: Record<string, string>;
 		fields: SettingsFieldConfig[];
 		localConfig: SettingsConfigType;
-		onConfigChange: (key: string, value: string | boolean) => void;
+		onConfigChange: (key: string, value: SettingsConfigValue) => void;
 		onThemeChange?: (theme: string) => void;
 		onParameterReset?: (key: string) => void;
 	}
@@ -44,6 +45,17 @@
 
 	function isLockedField(key: string): boolean {
 		return hubLocked && key === SETTINGS_KEYS.USE_HUGGING_FACE_HUB;
+	}
+
+	// In Pico, clearing the instructions goes back to not set; the checkbox is how a user picks none
+	function textareaValue(key: string, value: string): SettingsConfigValue {
+		return IS_PICO_BUILD && key === SETTINGS_KEYS.SYSTEM_MESSAGE && value === ''
+			? undefined
+			: value;
+	}
+
+	function isUnsetSystemMessage(key: string): boolean {
+		return key === SETTINGS_KEYS.SYSTEM_MESSAGE && localConfig[key] === undefined;
 	}
 
 	let currentModelParams = $derived.by(() => {
@@ -170,8 +182,11 @@
 					aria-invalid={Boolean(errors[field.key]) || undefined}
 					class="min-h-[10rem] w-full md:max-w-3xl"
 					id={field.key}
-					oninput={(e) => onConfigChange(field.key, e.currentTarget.value)}
-					placeholder=""
+					oninput={(e) =>
+						onConfigChange(field.key, textareaValue(field.key, e.currentTarget.value))}
+					placeholder={isUnsetSystemMessage(field.key)
+						? (serverStore.defaultSystemPrompt ?? '')
+						: ''}
 					value={String(localConfig[field.key] ?? '')}
 				/>
 
@@ -179,6 +194,20 @@
 					<p class="mt-1 text-xs text-muted-foreground">
 						{field.help || SETTING_CONFIG_INFO[field.key]}
 					</p>
+				{/if}
+
+				{#if field.key === SETTINGS_KEYS.SYSTEM_MESSAGE && IS_PICO_BUILD}
+					<div class="mt-3 flex items-center gap-2">
+						<Checkbox
+							checked={localConfig[field.key] === ''}
+							id="startWithoutInstructions"
+							onCheckedChange={(checked) => onConfigChange(field.key, checked ? '' : undefined)}
+						/>
+
+						<Label class="cursor-pointer text-sm font-normal" for="startWithoutInstructions">
+							Start new chats without instructions
+						</Label>
+					</div>
 				{/if}
 
 				{#if field.key === SETTINGS_KEYS.SYSTEM_MESSAGE && !IS_PICO_BUILD}

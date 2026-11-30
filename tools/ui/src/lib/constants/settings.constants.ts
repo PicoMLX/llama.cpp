@@ -109,7 +109,8 @@ export const SETTINGS_REGISTRY: SettingsSectionEntry[] = [
 				type: SettingsFieldType.SELECT
 			},
 			{
-				defaultValue: '',
+				// Not set (undefined) copies the server's default into a new chat; '' means no instructions
+				defaultValue: undefined,
 				help: 'The starting message that defines how model should behave.',
 				key: SETTINGS_KEYS.SYSTEM_MESSAGE,
 				label: 'System Message',
@@ -850,7 +851,7 @@ export const SETTINGS_CHAT_SECTIONS: SettingsSection[] = IS_PICO_BUILD
 					.filter((field) => personalizationKeys.includes(field.key))
 					.map((field) => ({
 						...field,
-						help: 'Tell Pico how you would like it to respond. Applies to new chats; existing chats keep their saved instructions.',
+						help: "Tell Pico how you would like it to respond. When this is empty, new chats use the server's default instructions. Applies to new chats; existing chats keep their saved instructions.",
 						label: 'Custom instructions'
 					})),
 				icon: UserRound

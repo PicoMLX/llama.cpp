@@ -31,6 +31,10 @@ class ServerStore {
 		return this.props?.default_generation_settings?.params || null;
 	}
 
+	get defaultSystemPrompt(): string | undefined {
+		return this.props?.default_system_prompt;
+	}
+
 	get isModelMode(): boolean {
 		return this.role === ServerRole.MODEL;
 	}
@@ -116,6 +120,17 @@ class ServerStore {
 
 		this.fetchPromise = fetchPromise;
 		await fetchPromise;
+	}
+
+	/** Reads the default again, so an admin's edit reaches the next new chat without a reload */
+	async fetchDefaultSystemPrompt(): Promise<string | undefined> {
+		if (this.defaultSystemPrompt === undefined) return undefined;
+
+		try {
+			return (await PropsService.fetch()).default_system_prompt;
+		} catch {
+			return this.defaultSystemPrompt;
+		}
 	}
 
 	private clearRetryTimer(): void {
