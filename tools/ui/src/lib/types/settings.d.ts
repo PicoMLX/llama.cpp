@@ -80,6 +80,7 @@ export interface SettingsSection {
 
 export interface SettingsChatServiceOptions {
 	stream?: boolean;
+	foregroundChat?: boolean;
 	// Model (required in ROUTER mode, optional in MODEL mode)
 	model?: string;
 	// System message to inject

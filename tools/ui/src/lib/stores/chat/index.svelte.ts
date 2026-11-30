@@ -1084,7 +1084,10 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			if (abortController.signal.aborted) return;
 		}
 
-		const requestOptions = { ...requestSnapshot.options };
+		const requestOptions: Record<string, unknown> = {
+			...requestSnapshot.options,
+			foregroundChat: true
+		};
 
 		this.applyReasoningOptions(
 			requestOptions,

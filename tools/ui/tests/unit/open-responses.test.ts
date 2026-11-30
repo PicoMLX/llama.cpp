@@ -5,6 +5,15 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+const build = vi.hoisted(() => ({ isPico: false }));
+
+vi.mock('$lib/constants/app.constants', async (importOriginal) => ({
+	...(await importOriginal<typeof import('$lib/constants/app.constants')>()),
+	get IS_PICO_BUILD() {
+		return build.isPico;
+	}
+}));
+
 // Fixtures mirror the current Pico AI Server Open Responses contract from:
 // - PicoServer/HTTP Server/Services/OpenResponses/OpenResponsesGenerationService.swift
 // - PicoOpenResponses/Sources/OpenResponses/Models/ResponseObject.swift
@@ -105,9 +114,31 @@ function createStreamResponse(body: string): Response {
 
 describe('OpenResponsesService', () => {
 	afterEach(() => {
+		build.isPico = false;
 		vi.restoreAllMocks();
 		vi.unstubAllGlobals();
 	});
+
+	it.each([
+		{ isPico: true, foregroundChat: true, expected: 'pico-webui' },
+		{ isPico: true, foregroundChat: undefined, expected: null },
+		{ isPico: false, foregroundChat: true, expected: null }
+	])(
+		'identifies foreground=$foregroundChat in a Pico build=$isPico',
+		async ({ isPico, foregroundChat, expected }) => {
+			build.isPico = isPico;
+			const fetchMock = vi.fn().mockResolvedValue(createStreamResponse(completedStreamFixture));
+
+			vi.stubGlobal('fetch', fetchMock);
+
+			await OpenResponsesService.sendMessage([{ content: 'Hi', role: 'user' }], {
+				foregroundChat,
+				stream: true
+			});
+
+			expect(new Headers(fetchMock.mock.calls[0][1].headers).get('X-Pico-Client')).toBe(expected);
+		}
+	);
 
 	it('reports the X-Pico-Request-Id header of a request, also when it fails', async () => {
 		const ok = createStreamResponse(completedStreamFixture);
