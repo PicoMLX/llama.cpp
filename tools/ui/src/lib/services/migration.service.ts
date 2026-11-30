@@ -864,6 +864,28 @@ const picoPresentationMigration: Migration = {
 		);
 	}
 };
+// Saved preferences hold every key, so an empty System Message was stored before "not set" existed
+const systemMessageNotSetMigration: Migration = {
+	description:
+		'Treat a saved empty System Message as not set, so new chats copy the server default',
+	id: 'system-message-not-set-v1',
+	async run(): Promise<void> {
+		const raw = localStorage.getItem(CONFIG_LOCALSTORAGE_KEY);
+
+		if (raw === null) return;
+
+		const config = JSON.parse(raw);
+
+		if (!config || typeof config !== 'object' || Array.isArray(config)) {
+			throw new Error('Saved preferences must be an object');
+		}
+
+		if (typeof config.systemMessage !== 'string' || config.systemMessage.trim()) return;
+
+		delete config.systemMessage;
+		localStorage.setItem(CONFIG_LOCALSTORAGE_KEY, JSON.stringify(config));
+	}
+};
 const migrations: Migration[] = [
 	localStorageMigration,
 	idxdbMigration,
@@ -876,6 +898,7 @@ const migrations: Migration[] = [
 	renderKeysMigration,
 	modelOrgNameKeyMigration,
 	mcpServerOverridesToToolPolicyMigration,
+	systemMessageNotSetMigration,
 	...(IS_PICO_BUILD ? [picoPresentationMigration] : [])
 ];
 

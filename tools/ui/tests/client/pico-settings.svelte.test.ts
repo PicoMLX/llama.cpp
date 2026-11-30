@@ -11,6 +11,7 @@ import { MessageRole, ServerRole } from '$lib/enums';
 import { ChatService } from '$lib/services/chat.service';
 import { serverStore } from '$lib/stores/server.svelte';
 import { settingsStore } from '$lib/stores/settings/index.svelte';
+import type { ApiLlamaCppServerProps } from '$lib/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
@@ -80,6 +81,33 @@ describe.runIf(IS_PICO_BUILD)('Pico preferences', () => {
 		await expect
 			.element(screen.getByRole('checkbox', { name: 'Show system message in conversations' }))
 			.not.toBeInTheDocument();
+	});
+
+	it('shows the server default until instructions are set, and can start chats without any', async () => {
+		serverStore.props = {
+			default_system_prompt: 'Server default.',
+			server_name: 'Pico AI Server'
+		} as unknown as ApiLlamaCppServerProps;
+		const screen = render(SettingsChat, { initialSection: SETTINGS_SECTION_SLUGS.PERSONALIZATION });
+		const instructions = screen.getByRole('textbox', { name: 'Custom instructions' });
+		const none = screen.getByRole('checkbox', { name: 'Start new chats without instructions' });
+
+		expect(settingsStore.config.systemMessage).toBeUndefined();
+		await expect.element(instructions).toHaveAttribute('placeholder', 'Server default.');
+
+		await none.click();
+		expect(settingsStore.config.systemMessage).toBe('');
+		await expect.element(instructions).toHaveAttribute('placeholder', '');
+
+		await none.click();
+		expect(settingsStore.config.systemMessage).toBeUndefined();
+
+		await instructions.fill('Use short paragraphs.');
+		expect(settingsStore.config.systemMessage).toBe('Use short paragraphs.');
+		await expect.element(none).not.toBeChecked();
+
+		await instructions.fill('');
+		expect(settingsStore.config.systemMessage).toBeUndefined();
 	});
 
 	it('keeps invalid numeric drafts out of storage and accepts a model-default reset', async () => {

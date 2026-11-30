@@ -309,6 +309,14 @@ export class OpenResponsesService {
 			stream: shouldStream
 		};
 
+		// Pico adds its default system prompt to a request without one, so a chat without instructions sends empty ones
+		if (
+			(IS_PICO_BUILD || serverStore.isPicoServer) &&
+			!input.some((item) => 'role' in item && item.role === 'developer')
+		) {
+			requestBody.instructions = '';
+		}
+
 		if (options.model) {
 			requestBody.model = options.model;
 		}

@@ -850,7 +850,12 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			if (isNewConversation) {
 				const rootId = await DatabaseService.createRootMessage(currentConv.id);
 				const currentConfig = settingsStore.config;
-				const systemPrompt = currentConfig.systemMessage?.toString().trim();
+				// Not set copies the server's default, and blank starts the chat without instructions
+				const systemPrompt = (
+					currentConfig.systemMessage ?? (await serverStore.fetchDefaultSystemPrompt())
+				)
+					?.toString()
+					.trim();
 
 				let sysOrRootId = rootId;
 

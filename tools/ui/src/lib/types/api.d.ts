@@ -312,6 +312,8 @@ export interface ApiLlamaCppServerProps {
 	cors_proxy_enabled?: boolean;
 	/** Pico Server can keep this account's chats (only when user accounts are on) */
 	conversation_storage?: boolean;
+	/** Pico Server's default system prompt, which a new chat copies when the System Message setting is not set */
+	default_system_prompt?: string;
 }
 
 export interface ApiChatCompletionRequest {
