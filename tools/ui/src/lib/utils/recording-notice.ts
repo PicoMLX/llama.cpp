@@ -9,9 +9,8 @@ const MODE_KEYS: Record<string, string> = {
 };
 
 /**
- * Whether to show the notice. With sign-in on the server knows whether this
- * account dismissed it; with sign-in off (`acknowledged` null) this browser
- * remembers the version it dismissed.
+ * Whether to show the notice.
+ * With sign-in on the server knows whether this account dismissed it; with sign-in off (`acknowledged` null) this browser remembers the version it dismissed.
  */
 export function shouldShowRecordingNotice(
 	notice: ApiRecordingNotice,
@@ -42,10 +41,8 @@ export function rememberDismissedRecordingNoticeVersion(version: number): void {
 }
 
 /**
- * The notice in the locale's language, built from the structured fields. The
- * server's English `text` is used when the locale is English, when the mode is
- * one this build doesn't know, or when the locale's catalog lacks a needed
- * entry, so the notice never says less than the server wrote.
+ * The notice in the locale's language, built from the structured fields.
+ * The server's English `text` is used when the locale is English, when the mode is one this build doesn't know, or when the locale's catalog lacks a needed entry, so the notice never says less than the server wrote.
  */
 export function recordingNoticeText(
 	notice: ApiRecordingNotice,

@@ -1,10 +1,8 @@
 /**
  * recordingNoticeStore - Pico Server's notice of what it records about requests
  *
- * Loads the notice once the UI can reach the server (after sign-in when the
- * server requires it) and holds it while it should show. The server raises the
- * notice's version only when it starts recording more, so a dismissed notice
- * comes back after such a change.
+ * Loads the notice once the UI can reach the server (after sign-in when the server requires it) and holds it while it should show.
+ * The server raises the notice's version only when it starts recording more, so a dismissed notice comes back after such a change.
  */
 
 import { base } from '$app/paths';

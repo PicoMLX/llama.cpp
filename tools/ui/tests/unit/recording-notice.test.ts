@@ -1,5 +1,4 @@
-// Pico Server's recording notice: when it shows, how it reads in each
-// language, and what dismissing it sends and remembers.
+// Pico Server's recording notice: when it shows, how it reads in each language, and what dismissing it sends and remembers.
 
 import { RECORDING_NOTICE_LOCALSTORAGE_KEY } from '$lib/constants/storage.constants';
 import { recordingNoticeStore } from '$lib/stores/recording-notice.svelte';
