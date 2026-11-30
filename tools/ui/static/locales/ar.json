@@ -526,5 +526,17 @@
   "pico.setup.access_message": "افتح المحادثة باستخدام رابط الدعوة للاتصال بـ Pico.",
   "pico.setup.pending_timeout": "لم يبدأ التنزيل. تحقّق من Pico على جهاز Mac الذي يشغّله.",
   "pico.setup.opening": "جارٍ فتح Pico…",
-  "pico.setup.check_again": "التحقّق مرة أخرى"
+  "pico.setup.check_again": "التحقّق مرة أخرى",
+  "pico.recording.title": "ما يسجّله هذا الخادم",
+  "pico.recording.dismiss": "حسنًا",
+  "pico.recording.privacy_policy": "سياسة الخصوصية",
+  "pico.recording.full": "يحتفظ هذا الخادم بسجل لكل طلب تقدّمه: الوقت والنموذج وعدد الرموز والنتيجة والعميل، مع حسابك وعنوان IP الخاص بك. يُزال حسابك وعنوان IP من هذه السجلات ومن سجل الخادم بعد {identityDays}، وتُحذف السجلات بعد {requestDays}. يمكنك أنت ومسؤولو الخادم الاطلاع عليها. لا تُسجَّل المطالبات والردود.",
+  "pico.recording.without_accounts": "يحتفظ هذا الخادم بسجل لكل طلب: الوقت والنموذج وعدد الرموز والنتيجة والعميل، دون حسابك أو عنوان IP الخاص بك، لمدة {requestDays}. لا تُسجَّل المطالبات والردود.",
+  "pico.recording.off": "لا يحتفظ هذا الخادم بسجل لطلباتك. لا تُسجَّل المطالبات والردود.",
+  "pico.recording.days.zero": "{count} يوم",
+  "pico.recording.days.one": "يوم واحد",
+  "pico.recording.days.two": "يومين",
+  "pico.recording.days.few": "{count} أيام",
+  "pico.recording.days.many": "{count} يومًا",
+  "pico.recording.days.other": "{count} يوم"
 }

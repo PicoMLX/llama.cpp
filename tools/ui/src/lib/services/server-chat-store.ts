@@ -51,6 +51,7 @@ const OPTIONAL_ITEM_FIELDS: Record<string, string> = {
 	kept: 'kept',
 	model: 'model',
 	reasoningContent: 'reasoning_content',
+	requestId: 'request_id',
 	timings: 'timings',
 	toolCallId: 'tool_call_id',
 	toolCwd: 'tool_cwd'

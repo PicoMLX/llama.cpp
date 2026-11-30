@@ -133,6 +133,8 @@ export interface DatabaseMessage {
 	toolCalls?: string;
 	/** Chat completion id streamed by the server, used to target realtime control (e.g. end reasoning) */
 	completionId?: string;
+	/** Pico Server's id for the request that produced this message (X-Pico-Request-Id), to look the request up later */
+	requestId?: string;
 	/** Tool call ID for tool result messages (role: 'tool') */
 	toolCallId?: string;
 	/** Working directory the tool call ran with (sent via the x-tool-cwd header), stored per call so the UI can show it accurately even after the conversation cwd changes */

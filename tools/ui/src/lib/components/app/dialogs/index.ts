@@ -534,3 +534,11 @@ export { default as DialogMermaidPreview } from './DialogMermaidPreview.svelte';
 
 /** **DialogDiscoverModels** - shell for the Hugging Face model discovery view. */
 export { default as DialogDiscoverModels } from './DialogDiscoverModels.svelte';
+
+/**
+ * **DialogRecordingNotice** - Pico Server's notice of what it records about requests
+ *
+ * Shows recordingNoticeStore's notice, translated from its structured fields where the locale has the text, with a link to the server's privacy policy when it has one.
+ * Closing it records the dismissal.
+ */
+export { default as DialogRecordingNotice } from './DialogRecordingNotice.svelte';

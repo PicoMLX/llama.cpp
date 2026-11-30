@@ -276,6 +276,13 @@ export class ChatMessageFlows {
 						this.host.setChatReasoning(msg.convId, true);
 					},
 					onReasoningEnd: () => this.host.setChatReasoning(msg.convId, false),
+					// a continue is a new request, so the message names the latest one
+					onRequestId: (id: string) => {
+						conversationsStore.updateMessageAtIndex(conversationsStore.findMessageIndex(msg.id), {
+							requestId: id
+						});
+						DatabaseService.updateMessage(msg.id, { requestId: id }).catch(() => {});
+					},
 					onTimings: (timings?: ChatMessageTimings, promptProgress?: ChatMessagePromptProgress) => {
 						this.host.processing.applyStreamTimings(timings, promptProgress, msg.convId);
 

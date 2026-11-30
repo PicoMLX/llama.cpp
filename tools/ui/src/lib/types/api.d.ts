@@ -591,6 +591,7 @@ export interface ApiConversationItem {
 	tool_call_id?: string;
 	tool_cwd?: string;
 	completion_id?: string;
+	request_id?: string;
 	kept?: number;
 	timings?: Record<string, unknown>;
 	attachments?: Record<string, unknown>[];
@@ -601,6 +602,21 @@ export type ApiConversationItemInput = Omit<
 	ApiConversationItem,
 	'type' | 'status' | 'children_ids' | 'version'
 >;
+
+/** Pico Server's notice of what it records about requests (GET /v1/pico/recording_notice) */
+export interface ApiRecordingNotice {
+	/** Rises only when the server starts recording more */
+	version: number;
+	mode: 'full' | 'without_accounts' | 'off';
+	request_days: number;
+	identity_days: number;
+	log_days: number;
+	/** The notice in English, generated from the settings */
+	text: string;
+	privacy_policy_url: string | null;
+	/** Whether the signed-in account dismissed this version; null when sign-in is off */
+	acknowledged: boolean | null;
+}
 
 /** A sidebar group stored on Pico Server */
 export interface ApiConversationGroup {

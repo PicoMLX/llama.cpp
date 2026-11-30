@@ -526,5 +526,12 @@
   "pico.setup.access_message": "Mở cuộc trò chuyện bằng liên kết mời để kết nối với Pico.",
   "pico.setup.pending_timeout": "Quá trình tải chưa bắt đầu. Hãy kiểm tra Pico trên máy Mac đang chạy ứng dụng.",
   "pico.setup.opening": "Đang mở Pico…",
-  "pico.setup.check_again": "Kiểm tra lại"
+  "pico.setup.check_again": "Kiểm tra lại",
+  "pico.recording.title": "Những gì máy chủ này ghi lại",
+  "pico.recording.dismiss": "OK",
+  "pico.recording.privacy_policy": "Chính sách quyền riêng tư",
+  "pico.recording.full": "Máy chủ này lưu bản ghi cho mỗi yêu cầu của bạn: thời gian, mô hình, số token, kết quả và ứng dụng khách, kèm tài khoản và địa chỉ IP của bạn. Tài khoản và địa chỉ IP của bạn được xóa khỏi các bản ghi này và khỏi nhật ký máy chủ sau {identityDays}, và các bản ghi bị xóa sau {requestDays}. Bạn và quản trị viên máy chủ có thể xem chúng. Lời nhắc và phản hồi không được ghi lại.",
+  "pico.recording.without_accounts": "Máy chủ này lưu bản ghi cho mỗi yêu cầu: thời gian, mô hình, số token, kết quả và ứng dụng khách, không kèm tài khoản hay địa chỉ IP của bạn, trong {requestDays}. Lời nhắc và phản hồi không được ghi lại.",
+  "pico.recording.off": "Máy chủ này không lưu bản ghi các yêu cầu của bạn. Lời nhắc và phản hồi không được ghi lại.",
+  "pico.recording.days.other": "{count} ngày"
 }

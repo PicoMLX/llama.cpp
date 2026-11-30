@@ -526,5 +526,13 @@
   "pico.setup.access_message": "Abra a conversa com seu link de convite para conectar ao Pico.",
   "pico.setup.pending_timeout": "O download não começou. Verifique o Pico no Mac que o executa.",
   "pico.setup.opening": "Abrindo o Pico…",
-  "pico.setup.check_again": "Verificar novamente"
+  "pico.setup.check_again": "Verificar novamente",
+  "pico.recording.title": "O que este servidor registra",
+  "pico.recording.dismiss": "OK",
+  "pico.recording.privacy_policy": "Política de privacidade",
+  "pico.recording.full": "Este servidor mantém um registro de cada solicitação sua: o horário, o modelo, a contagem de tokens, o resultado e o cliente, com sua conta e seu endereço IP. Sua conta e seu endereço IP são removidos desses registros e do log do servidor após {identityDays}, e os registros são apagados após {requestDays}. Você e os administradores do servidor podem vê-los. Prompts e respostas não são registrados.",
+  "pico.recording.without_accounts": "Este servidor mantém um registro de cada solicitação: o horário, o modelo, a contagem de tokens, o resultado e o cliente, sem sua conta ou endereço IP, por {requestDays}. Prompts e respostas não são registrados.",
+  "pico.recording.off": "Este servidor não mantém registros das suas solicitações. Prompts e respostas não são registrados.",
+  "pico.recording.days.one": "{count} dia",
+  "pico.recording.days.other": "{count} dias"
 }

@@ -526,5 +526,15 @@
   "pico.setup.access_message": "Otvorte chat pomocou odkazu s pozvánkou a pripojte sa k Pico.",
   "pico.setup.pending_timeout": "Sťahovanie sa nezačalo. Skontrolujte Pico na Macu, na ktorom beží.",
   "pico.setup.opening": "Otvára sa Pico…",
-  "pico.setup.check_again": "Znova skontrolovať"
+  "pico.setup.check_again": "Znova skontrolovať",
+  "pico.recording.title": "Čo tento server zaznamenáva",
+  "pico.recording.dismiss": "OK",
+  "pico.recording.privacy_policy": "Zásady ochrany osobných údajov",
+  "pico.recording.full": "Tento server uchováva záznam o každej vašej požiadavke: čas, model, počty tokenov, výsledok a klienta, spolu s vaším účtom a IP adresou. Váš účet a IP adresa sa z týchto záznamov a z denníka servera odstránia po uplynutí {identityDays} a záznamy sa vymažú po uplynutí {requestDays}. Vidíte ich vy a správcovia servera. Výzvy a odpovede sa nezaznamenávajú.",
+  "pico.recording.without_accounts": "Tento server uchováva záznam o každej požiadavke: čas, model, počty tokenov, výsledok a klienta, bez vášho účtu a IP adresy, počas {requestDays}. Výzvy a odpovede sa nezaznamenávajú.",
+  "pico.recording.off": "Tento server neuchováva záznamy o vašich požiadavkách. Výzvy a odpovede sa nezaznamenávajú.",
+  "pico.recording.days.one": "{count} dňa",
+  "pico.recording.days.few": "{count} dní",
+  "pico.recording.days.many": "{count} dňa",
+  "pico.recording.days.other": "{count} dní"
 }

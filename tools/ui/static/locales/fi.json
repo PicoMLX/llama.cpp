@@ -526,5 +526,12 @@
   "pico.setup.access_message": "Yhdistä Picoon avaamalla keskustelu kutsulinkistä.",
   "pico.setup.pending_timeout": "Lataus ei ole alkanut. Tarkista Pico sitä käyttävällä Macilla.",
   "pico.setup.opening": "Avataan Picoa…",
-  "pico.setup.check_again": "Tarkista uudelleen"
+  "pico.setup.check_again": "Tarkista uudelleen",
+  "pico.recording.title": "Mitä tämä palvelin tallentaa",
+  "pico.recording.dismiss": "OK",
+  "pico.recording.privacy_policy": "Tietosuojakäytäntö",
+  "pico.recording.full": "Tämä palvelin tallentaa jokaisesta pyynnöstäsi tiedot: ajan, mallin, tokenmäärät, lopputuloksen ja asiakasohjelman sekä tilisi ja IP-osoitteesi. Tilisi ja IP-osoitteesi poistetaan näistä tiedoista ja palvelimen lokista {identityDays} kuluttua, ja tiedot poistetaan {requestDays} kuluttua. Sinä ja palvelimen ylläpitäjät näette ne. Kehotteita ja vastauksia ei tallenneta.",
+  "pico.recording.without_accounts": "Tämä palvelin tallentaa jokaisesta pyynnöstä tiedot: ajan, mallin, tokenmäärät, lopputuloksen ja asiakasohjelman ilman tiliäsi tai IP-osoitettasi {requestDays} ajan. Kehotteita ja vastauksia ei tallenneta.",
+  "pico.recording.off": "Tämä palvelin ei tallenna tietoja pyynnöistäsi. Kehotteita ja vastauksia ei tallenneta.",
+  "pico.recording.days.other": "{count} päivän"
 }

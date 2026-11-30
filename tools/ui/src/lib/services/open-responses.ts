@@ -1,5 +1,6 @@
 import {
 	API_CHAT,
+	HEADERS,
 	LEGACY_AGENTIC_REGEX as AGENTIC_REGEX,
 	PICO_MCP,
 	SETTINGS_KEYS
@@ -276,6 +277,7 @@ export class OpenResponsesService {
 			onModel,
 			onReasoningChunk,
 			onReasoningEnd,
+			onRequestId,
 			onTimings,
 			onToolCallChunk,
 			picoMcpTool,
@@ -431,6 +433,10 @@ export class OpenResponsesService {
 				method: 'POST',
 				signal
 			});
+			// failed requests have a record too, so take the id before the status check
+			const requestId = response.headers.get(HEADERS.X_PICO_REQUEST_ID_HEADER);
+
+			if (requestId) onRequestId?.(requestId);
 
 			if (!response.ok) {
 				const error = await OpenResponsesService.parseErrorResponse(response);

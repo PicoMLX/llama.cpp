@@ -526,5 +526,12 @@
   "pico.setup.access_message": "초대 링크로 채팅을 열어 Pico에 연결하세요.",
   "pico.setup.pending_timeout": "다운로드가 시작되지 않았습니다. Pico를 실행하는 Mac을 확인하세요.",
   "pico.setup.opening": "Pico 여는 중…",
-  "pico.setup.check_again": "다시 확인"
+  "pico.setup.check_again": "다시 확인",
+  "pico.recording.title": "이 서버가 기록하는 내용",
+  "pico.recording.dismiss": "확인",
+  "pico.recording.privacy_policy": "개인정보 처리방침",
+  "pico.recording.full": "이 서버는 사용자의 각 요청에 대해 시간, 모델, 토큰 수, 결과, 클라이언트를 사용자의 계정 및 IP 주소와 함께 기록합니다. 계정과 IP 주소는 {identityDays} 후 이 기록과 서버 로그에서 제거되며, 기록은 {requestDays} 후 삭제됩니다. 사용자와 서버 관리자가 기록을 볼 수 있습니다. 프롬프트와 응답은 기록되지 않습니다.",
+  "pico.recording.without_accounts": "이 서버는 각 요청에 대해 시간, 모델, 토큰 수, 결과, 클라이언트를 계정이나 IP 주소 없이 {requestDays} 동안 기록합니다. 프롬프트와 응답은 기록되지 않습니다.",
+  "pico.recording.off": "이 서버는 사용자의 요청을 기록하지 않습니다. 프롬프트와 응답은 기록되지 않습니다.",
+  "pico.recording.days.other": "{count}일"
 }

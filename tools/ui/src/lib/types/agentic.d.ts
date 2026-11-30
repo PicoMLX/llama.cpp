@@ -127,6 +127,8 @@ export interface AgenticFlowCallbacks {
 	/** Model name detected from response */
 	onModel?: (model: string) => void;
 	onCompletionId?: (id: string) => void;
+	/** Pico Server's id for one turn's request record, from the X-Pico-Request-Id response header */
+	onRequestId?: (id: string) => void;
 	/** Current assistant turn's streaming is complete - save to DB */
 	onAssistantTurnComplete?: (
 		content: string,

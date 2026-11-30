@@ -505,6 +505,7 @@ class AgenticStore {
 			onModel,
 			onReasoningChunk,
 			onReasoningEnd,
+			onRequestId,
 			onTimings,
 			onToolCallsStreaming,
 			onTurnComplete,
@@ -602,6 +603,7 @@ class AgenticStore {
 							onReasoningChunk?.(chunk);
 						},
 						onReasoningEnd,
+						onRequestId,
 						onTimings: (timings?: ChatMessageTimings, progress?: ChatMessagePromptProgress) => {
 							onTimings?.(timings, progress);
 
