@@ -121,9 +121,13 @@ export class DatabaseService {
 		return DatabaseService.call((store) => store.importConversations(data));
 	}
 
+	static setConversationsGroup(ids: string[], groupId: string | null): Promise<void> {
+		return DatabaseService.call((store) => store.setConversationsGroup(ids, groupId));
+	}
+
 	/**
-	 * The chat and current item for chat requests to name, only while Pico
-	 * Server keeps the chats. Without an item the requests name the chat only.
+	 * The chat and current item for chat requests to name, only while Pico Server keeps the chats.
+	 * Without an item the requests name the chat only.
 	 */
 	static storedChat(
 		convId: string,
@@ -132,10 +136,6 @@ export class DatabaseService {
 		if (!(DatabaseService.store instanceof ServerChatStore)) return undefined;
 
 		return { conversationId: convId, itemId: currentItemId || undefined };
-	}
-
-	static setConversationsGroup(ids: string[], groupId: string | null): Promise<void> {
-		return DatabaseService.call((store) => store.setConversationsGroup(ids, groupId));
 	}
 
 	static toggleConversationPin(id: string): Promise<boolean> {
