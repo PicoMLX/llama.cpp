@@ -60,9 +60,10 @@ export enum ContentPartType {
 }
 
 /**
- * Error dialog types for displaying server/timeout errors.
+ * Error dialog types for displaying server/network/timeout errors.
  */
 export enum ErrorDialogType {
+	NETWORK = 'network',
 	SERVER = 'server',
 	TIMEOUT = 'timeout'
 }

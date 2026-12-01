@@ -9,7 +9,6 @@
 
 import {
 	ContinueIntentKind,
-	ErrorDialogType,
 	MessageRole,
 	MessageType,
 	type ReasoningEffort,
@@ -30,6 +29,7 @@ import type {
 import type { AgenticToolPolicy } from '$lib/types/agentic';
 import {
 	classifyContinueIntent,
+	errorDialogType,
 	filterByLeafNodeId,
 	findDescendantMessages,
 	findLeafNode,
@@ -263,7 +263,7 @@ export class ChatMessageFlows {
 							conversationId: msg.convId,
 							message: error.message,
 							messageId: msg.id,
-							type: error.name === 'TimeoutError' ? ErrorDialogType.TIMEOUT : ErrorDialogType.SERVER
+							type: errorDialogType(error)
 						});
 					},
 					onReasoningChunk: (chunk: string) => {

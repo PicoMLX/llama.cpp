@@ -167,6 +167,34 @@ describe.runIf(IS_PICO_BUILD)('Pico response errors', () => {
 		expect(onRetry).not.toHaveBeenCalled();
 	});
 
+	it('does not blame the connection for an error Pico reported', async () => {
+		const screen = render(PicoInlineError, {
+			error: {
+				message: 'Generation stopped after reaching the maximum number of tool steps (8).',
+				type: ErrorDialogType.SERVER
+			},
+			onDismiss: vi.fn(),
+			onRetry: vi.fn()
+		});
+
+		await expect
+			.element(screen.getByText('Pico ran into a problem. Try again, or open Technical details.'))
+			.toBeVisible();
+		await expect
+			.element(screen.getByText('Check the connection, then try again.'))
+			.not.toBeInTheDocument();
+	});
+
+	it('asks to check the connection when the request did not reach Pico', async () => {
+		const screen = render(PicoInlineError, {
+			error: { message: 'Load failed', type: ErrorDialogType.NETWORK },
+			onDismiss: vi.fn(),
+			onRetry: vi.fn()
+		});
+
+		await expect.element(screen.getByText('Check the connection, then try again.')).toBeVisible();
+	});
+
 	it('keeps retry unavailable while another request is running', async () => {
 		const onRetry = vi.fn();
 		const screen = render(PicoInlineError, {

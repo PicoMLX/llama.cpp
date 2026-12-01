@@ -17,13 +17,7 @@ import {
 	SYSTEM_MESSAGE_PLACEHOLDER,
 	TITLE_GENERATION
 } from '$lib/constants';
-import {
-	ErrorDialogType,
-	MessageRole,
-	MessageType,
-	ReasoningEffort,
-	StreamConnectionState
-} from '$lib/enums';
+import { MessageRole, MessageType, ReasoningEffort, StreamConnectionState } from '$lib/enums';
 import { ChatService } from '$lib/services/chat.service';
 import { DatabaseService } from '$lib/services/database.service';
 // direct imports between stores, not via the barrel, to avoid circular deps
@@ -57,6 +51,7 @@ import type { AgenticToolPolicy } from '$lib/types/agentic';
 import {
 	canCompactMessages,
 	compactionCut,
+	errorDialogType,
 	filterByLeafNodeId,
 	findMessageById,
 	formatCwdMessage,
@@ -923,10 +918,6 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 
 			console.error('Failed to send message:', error);
 			this.setChatLoading(currentConv.id, false);
-			const dialogType =
-				error instanceof Error && error.name === 'TimeoutError'
-					? ErrorDialogType.TIMEOUT
-					: ErrorDialogType.SERVER;
 			const contextInfo = (
 				error as Error & { contextInfo?: { n_prompt_tokens: number; n_ctx: number } }
 			).contextInfo;
@@ -936,7 +927,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 				conversationId: currentConv.id,
 				message: error instanceof Error ? error.message : 'Unknown error',
 				messageId: responseMessageId,
-				type: dialogType
+				type: errorDialogType(error)
 			});
 		}
 	}
@@ -1338,7 +1329,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 					conversationId: convId,
 					message: error.message,
 					messageId: assistantMessage.id,
-					type: error.name === 'TimeoutError' ? ErrorDialogType.TIMEOUT : ErrorDialogType.SERVER
+					type: errorDialogType(error)
 				});
 
 				if (onError) onError(error);
@@ -1963,7 +1954,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 					conversationId: convId,
 					message: error instanceof Error ? error.message : 'Unknown error',
 					operation: 'compaction',
-					type: ErrorDialogType.SERVER
+					type: errorDialogType(error)
 				});
 			}
 		} finally {
