@@ -38,7 +38,7 @@
 
 		if (task.ends_at_ms !== null) parts.push(`Ends ${formatTaskTime(task.ends_at_ms)}`);
 
-		return parts.join(' · ');
+		return parts.join(' | ');
 	}
 </script>
 

@@ -13,6 +13,7 @@ import {
 	formatTaskTime,
 	formatTimeOfDay,
 	isPicoSchedulingTool,
+	parseScheduledTaskArguments,
 	parseWeekdays,
 	repeatFromArguments
 } from '$lib/utils/scheduled-tasks';
@@ -115,6 +116,33 @@ describe('a new task', () => {
 		expect(isPicoSchedulingTool('edit_scheduled_task')).toBe(true);
 		expect(isPicoSchedulingTool('cancel_scheduled_task')).toBe(false);
 		expect(isPicoSchedulingTool('list_scheduled_tasks')).toBe(false);
+	});
+
+	it('reads the arguments of a call, a null field as left out', () => {
+		expect(parseScheduledTaskArguments('{"title":"Tea","after_seconds":60,"at":null}')).toEqual({
+			after_seconds: 60,
+			title: 'Tea'
+		});
+		expect(parseScheduledTaskArguments('{"title":"Tea","extra":[1]}')).toEqual({
+			extra: [1],
+			title: 'Tea'
+		});
+	});
+
+	it('gives no arguments for a field of the wrong type, so the card shows the raw JSON', () => {
+		for (const json of [
+			'{"every":1,"unit":2}',
+			'{"every":"2","unit":"hours"}',
+			'{"after_seconds":1e999}',
+			'{"at":12}',
+			'{"weekdays":["mon"]}',
+			'{"message":{"text":"Tea"}}',
+			'[]',
+			'"Tea"',
+			'not json'
+		]) {
+			expect(parseScheduledTaskArguments(json), json).toBeNull();
+		}
 	});
 });
 

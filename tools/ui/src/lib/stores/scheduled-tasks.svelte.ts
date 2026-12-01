@@ -16,8 +16,8 @@ const NOTES: Record<number, string> = {
 	501: 'Scheduled tasks need accounts on this server.',
 	503: 'Scheduled tasks are off on this server.'
 };
-const LOAD_FAILED = 'Couldn’t load scheduled tasks.';
-const CANCEL_FAILED = 'Couldn’t cancel the task. Try again.';
+const LOAD_FAILED = "Couldn't load scheduled tasks.";
+const CANCEL_FAILED = "Couldn't cancel the task. Try again.";
 
 function isGone(error: unknown): boolean {
 	return error instanceof ApiError && error.status === 404;
@@ -50,13 +50,19 @@ class ScheduledTasksStore {
 
 		try {
 			await store.cancelScheduledTask(taskId);
-			this.tasks = this.tasks.filter((task) => task.id !== taskId);
 		} catch (error) {
-			if (isGone(error)) this.tasks = this.tasks.filter((task) => task.id !== taskId);
-			else this.note = (error instanceof ApiError && NOTES[error.status]) || CANCEL_FAILED;
+			if (!isGone(error)) {
+				this.note = (error instanceof ApiError && NOTES[error.status]) || CANCEL_FAILED;
+
+				return;
+			}
 		} finally {
 			this.cancelling.delete(taskId);
 		}
+
+		this.tasks = this.tasks.filter((task) => task.id !== taskId);
+		// a new read makes a read from before the cancel stale, so it can't bring the task back
+		await this.reload();
 	}
 
 	close(): void {

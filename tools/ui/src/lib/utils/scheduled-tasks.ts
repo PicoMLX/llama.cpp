@@ -41,6 +41,18 @@ const DAY_GROUPS: Record<string, number[]> = {
 	weekend: [0, 6],
 	weekends: [0, 6]
 };
+const TEXT_ARGUMENTS = new Set([
+	'at',
+	'daily_at',
+	'id',
+	'instructions',
+	'message',
+	'title',
+	'unit',
+	'until',
+	'weekdays'
+]);
+const NUMBER_ARGUMENTS = new Set(['after_seconds', 'every']);
 const DURATION_PARTS: Array<[seconds: number, unit: string]> = [
 	[86_400, 'day'],
 	[3_600, 'hour'],
@@ -176,19 +188,38 @@ export function describeRepeat(repeat: ApiScheduledTaskRepeat): string {
 	return `at ${time} on ${days.map((day) => DAY_LABELS[day]).join(', ')}`;
 }
 
-/** Reads a call's arguments; null when they are no JSON object. */
+/**
+ * Reads a call's arguments; a null field counts as left out.
+ * Null when they are no JSON object or a known field has the wrong type, so the card shows the raw JSON.
+ */
 export function parseScheduledTaskArguments(
 	json: string | undefined
 ): ScheduledTaskArguments | null {
-	try {
-		const parsed: unknown = JSON.parse(json ?? '');
+	let parsed: unknown;
 
-		return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-			? (parsed as ScheduledTaskArguments)
-			: null;
+	try {
+		parsed = JSON.parse(json ?? '');
 	} catch {
 		return null;
 	}
+
+	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+
+	const args: Record<string, unknown> = {};
+
+	for (const [key, value] of Object.entries(parsed)) {
+		if (value === null) continue;
+
+		if (TEXT_ARGUMENTS.has(key) && typeof value !== 'string') return null;
+
+		if (NUMBER_ARGUMENTS.has(key) && !(typeof value === 'number' && Number.isFinite(value))) {
+			return null;
+		}
+
+		args[key] = value;
+	}
+
+	return args as ScheduledTaskArguments;
 }
 
 /**

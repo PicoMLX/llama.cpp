@@ -429,6 +429,34 @@ describe.runIf(IS_PICO_BUILD)('the Scheduled panel', () => {
 
 		await expect.element(panel.getByText('Nothing is scheduled in this chat.')).toBeVisible();
 	});
+
+	it('reads the list again after the notices stream reconnects', async () => {
+		const chat = await openChat();
+
+		server.scheduledTasks = [
+			task({}),
+			task({ id: 'task_tea', next_due_ms: Date.now() + 1_200_000, title: 'Tea timer' })
+		];
+		const screen = render(PicoChatScreenHarness);
+		const panel = await openPanel(screen);
+
+		await expect.element(panel.getByText('Pizza timer', { exact: true })).toBeVisible();
+
+		server.dropEvents();
+		// nobody hears this notice: the stream is down
+		server.postScheduledTask(chat.id, POSTED_ID, 'Take the pizza out', {
+			due_at_ms: Date.now(),
+			is_failure: false,
+			is_late: false,
+			kind: ScheduledTaskKind.MESSAGE,
+			task_id: 'task_pizza',
+			title: 'Pizza timer'
+		});
+		await vi.waitFor(() => expect(server.eventStreams.size).toBe(1), { timeout: 3000 });
+
+		await expect.element(panel.getByText('Pizza timer', { exact: true })).not.toBeInTheDocument();
+		await expect.element(panel.getByText('Tea timer', { exact: true })).toBeVisible();
+	});
 });
 
 describe('the approval card of a scheduling call', () => {
@@ -535,6 +563,23 @@ describe('the approval card of a scheduling call', () => {
 				(r) => r.path === API_SCHEDULED_TASKS && !r.search.has('conversation_id')
 			)
 		).toBe(true);
+		await deny(screen);
+	});
+
+	it('shows the raw arguments when a field has the wrong type', async () => {
+		await openChat();
+		streams.push(approvalFor('schedule_task', { every: 1, title: 'Pizza timer', unit: 2 }));
+		const screen = render(PicoChatScreenHarness);
+
+		await send(screen, 'Remind me about the pizza');
+
+		await expect.element(screen.getByText(/Allow use of/)).toBeVisible();
+		expect(
+			[...screen.container.querySelectorAll('pre')].some((pre) =>
+				pre.textContent?.includes('"unit": 2')
+			)
+		).toBe(true);
+		await expect.element(screen.getByText('Message: posted as written')).not.toBeInTheDocument();
 		await deny(screen);
 	});
 });

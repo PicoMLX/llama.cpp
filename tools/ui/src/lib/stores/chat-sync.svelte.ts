@@ -11,7 +11,7 @@
  * the stream is open, and after a reconnect the groups, the list and the open
  * chat are read again.
  * Each stream's reloads, and the store's first read of the chats, run one after another.
- * A change to a chat also reloads its tasks while the Scheduled panel shows them.
+ * A change to a chat, or a reconnect, also reloads the tasks the Scheduled panel shows.
  */
 
 import { CONVERSATION_EVENTS } from '$lib/constants';
@@ -220,6 +220,7 @@ class ChatSyncStore {
 
 		this.groupsChanged = true;
 		this.scheduleReload();
+		void scheduledTasksStore.reload();
 	}
 
 	/** Runs the skipped reload once this window is no longer busy in the chat, if it is still open. */
