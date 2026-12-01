@@ -527,12 +527,12 @@
   "pico.setup.pending_timeout": "De download is niet gestart. Controleer Pico op de Mac waarop het draait.",
   "pico.setup.opening": "Pico openen…",
   "pico.setup.check_again": "Controleer opnieuw",
-  "pico.recording.title": "Wat deze server vastlegt",
+  "pico.recording.title": "Wat Pico vastlegt",
   "pico.recording.dismiss": "OK",
   "pico.recording.privacy_policy": "Privacybeleid",
-  "pico.recording.full": "Deze server legt van elk verzoek dat je doet het tijdstip, het model, het aantal tokens, de uitkomst en de client vast, samen met je account en IP-adres. Je account en IP-adres worden na {identityDays} uit deze gegevens en uit het serverlogboek verwijderd, en de gegevens worden na {requestDays} gewist. Jij en de beheerders van de server kunnen ze zien. Prompts en antwoorden worden niet vastgelegd.",
-  "pico.recording.without_accounts": "Deze server legt van elk verzoek het tijdstip, het model, het aantal tokens, de uitkomst en de client vast, zonder je account of IP-adres, gedurende {requestDays}. Prompts en antwoorden worden niet vastgelegd.",
-  "pico.recording.off": "Deze server legt je verzoeken niet vast. Prompts en antwoorden worden niet vastgelegd.",
+  "pico.recording.full": "Pico legt gegevens over verzoeken vast, zoals het tijdstip, het gebruikte model en de uitkomst. Pico legt je berichten en zijn eigen antwoorden niet vast. Pico verwijdert deze gegevens binnen {requestDays}. De beheerders van de server kunnen ze bekijken.",
+  "pico.recording.without_accounts": "Pico legt gegevens over verzoeken vast, zoals het tijdstip, het gebruikte model en de uitkomst, zonder account-ID’s of IP-adressen. Pico legt je berichten en zijn eigen antwoorden niet vast. Pico verwijdert deze gegevens binnen {requestDays}. De beheerders van de server kunnen ze bekijken.",
+  "pico.recording.off": "Het vastleggen van verzoeken staat uit. Pico legt je berichten en zijn eigen antwoorden niet vast.",
   "pico.recording.days.one": "{count} dag",
   "pico.recording.days.other": "{count} dagen"
 }

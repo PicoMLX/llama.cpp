@@ -42,7 +42,7 @@ const CORE_ENGLISH_MESSAGES: Messages = {
 	'pico.models.empty_hint': 'Add a model in Pico on the server to start a conversation.',
 	'pico.recording.dismiss': 'OK',
 	'pico.recording.privacy_policy': 'Privacy Policy',
-	'pico.recording.title': 'What This Server Records',
+	'pico.recording.title': 'What Pico logs',
 	'pico.server.help': 'Check that Pico is running on the server, then try again.',
 	'pico.server.unavailable': 'Pico Is Unavailable',
 	'pico.setup.access_message': 'Open chat with your invitation link to connect to Pico.',

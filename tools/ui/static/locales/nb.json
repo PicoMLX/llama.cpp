@@ -527,12 +527,12 @@
   "pico.setup.pending_timeout": "Nedlastingen har ikke startet. Kontroller Pico på Macen der det kjører.",
   "pico.setup.opening": "Åpner Pico…",
   "pico.setup.check_again": "Kontroller igjen",
-  "pico.recording.title": "Hva denne serveren registrerer",
+  "pico.recording.title": "Hva Pico logger",
   "pico.recording.dismiss": "OK",
   "pico.recording.privacy_policy": "Personvernerklæring",
-  "pico.recording.full": "Denne serveren registrerer hver forespørsel du gjør: tidspunkt, modell, antall tokens, resultat og klient, sammen med kontoen og IP-adressen din. Kontoen og IP-adressen din fjernes fra disse registreringene og fra serverens logg etter {identityDays}, og registreringene slettes etter {requestDays}. Du og serverens administratorer kan se dem. Ledetekster og svar registreres ikke.",
-  "pico.recording.without_accounts": "Denne serveren registrerer hver forespørsel: tidspunkt, modell, antall tokens, resultat og klient, uten kontoen eller IP-adressen din, i {requestDays}. Ledetekster og svar registreres ikke.",
-  "pico.recording.off": "Denne serveren registrerer ikke forespørslene dine. Ledetekster og svar registreres ikke.",
+  "pico.recording.full": "Pico logger opplysninger om forespørsler, som tidspunktet, modellen som ble brukt, og utfallet. Pico logger verken meldingene dine eller sine egne svar. Pico sletter opplysningene om forespørslene innen {requestDays}. Serverens administratorer kan se dem.",
+  "pico.recording.without_accounts": "Pico logger opplysninger om forespørsler, som tidspunktet, modellen som ble brukt, og utfallet, uten å lagre konto-ID-er eller IP-adresser. Pico logger verken meldingene dine eller sine egne svar. Pico sletter opplysningene om forespørslene innen {requestDays}. Serverens administratorer kan se dem.",
+  "pico.recording.off": "Logging av forespørsler er slått av. Pico logger verken meldingene dine eller sine egne svar.",
   "pico.recording.days.one": "{count} dag",
   "pico.recording.days.other": "{count} dager"
 }

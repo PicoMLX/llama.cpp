@@ -527,12 +527,12 @@
   "pico.setup.pending_timeout": "A transferência não começou. Verifique o Pico no Mac que o executa.",
   "pico.setup.opening": "A abrir o Pico…",
   "pico.setup.check_again": "Verificar novamente",
-  "pico.recording.title": "O que este servidor regista",
+  "pico.recording.title": "O que o Pico regista",
   "pico.recording.dismiss": "OK",
   "pico.recording.privacy_policy": "Política de privacidade",
-  "pico.recording.full": "Este servidor mantém um registo de cada pedido que faz: a hora, o modelo, o número de tokens, o resultado e o cliente, com a sua conta e o seu endereço IP. A sua conta e o seu endereço IP são removidos destes registos e do registo do servidor após {identityDays}, e os registos são eliminados após {requestDays}. O utilizador e os administradores do servidor podem vê-los. Os prompts e as respostas não são registados.",
-  "pico.recording.without_accounts": "Este servidor mantém um registo de cada pedido: a hora, o modelo, o número de tokens, o resultado e o cliente, sem a sua conta nem o seu endereço IP, durante {requestDays}. Os prompts e as respostas não são registados.",
-  "pico.recording.off": "Este servidor não mantém registos dos seus pedidos. Os prompts e as respostas não são registados.",
+  "pico.recording.full": "O Pico regista dados sobre os pedidos, como a hora, o modelo utilizado e o resultado. O Pico não regista as suas mensagens nem as respostas que gera. O Pico elimina os registos dos pedidos no prazo máximo de {requestDays}. Os administradores do servidor podem consultá-los.",
+  "pico.recording.without_accounts": "O Pico regista dados sobre os pedidos, como a hora, o modelo utilizado e o resultado, sem incluir identificadores de conta nem endereços IP. O Pico não regista as suas mensagens nem as respostas que gera. O Pico elimina os registos dos pedidos no prazo máximo de {requestDays}. Os administradores do servidor podem consultá-los.",
+  "pico.recording.off": "O registo de pedidos está desativado. O Pico não regista as suas mensagens nem as respostas que gera.",
   "pico.recording.days.one": "{count} dia",
   "pico.recording.days.other": "{count} dias"
 }

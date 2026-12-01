@@ -527,11 +527,11 @@
   "pico.setup.pending_timeout": "下載尚未開始。請檢查執行Pico的Mac。",
   "pico.setup.opening": "正在開啟Pico…",
   "pico.setup.check_again": "重新檢查",
-  "pico.recording.title": "此伺服器記錄的內容",
+  "pico.recording.title": "Pico 記錄的資料",
   "pico.recording.dismiss": "好",
   "pico.recording.privacy_policy": "私隱政策",
-  "pico.recording.full": "此伺服器會記錄你的每個請求：時間、模型、token 數、結果和用戶端，以及你的帳號和 IP 位址。你的帳號和 IP 位址會在 {identityDays}後從這些記錄和伺服器日誌中移除，記錄會在 {requestDays}後刪除。你和伺服器管理員可以查看這些記錄。提示詞和回覆不會被記錄。",
-  "pico.recording.without_accounts": "此伺服器會記錄每個請求的時間、模型、token 數、結果和用戶端，不含你的帳號或 IP 位址，保留 {requestDays}。提示詞和回覆不會被記錄。",
-  "pico.recording.off": "此伺服器不會記錄你的請求。提示詞和回覆不會被記錄。",
+  "pico.recording.full": "Pico 會記錄請求的詳情，例如請求時間、使用的模型和結果。Pico 不會在日誌中記錄你的訊息或它的回覆。Pico 會在 {requestDays}內刪除請求紀錄。伺服器管理員可以查閱這些紀錄。",
+  "pico.recording.without_accounts": "Pico 會記錄請求的詳情，例如請求時間、使用的模型和結果。日誌不會包含帳戶 ID 或 IP 地址。Pico 不會在日誌中記錄你的訊息或它的回覆。Pico 會在 {requestDays}內刪除請求紀錄。伺服器管理員可以查閱這些紀錄。",
+  "pico.recording.off": "請求記錄功能已關閉。Pico 不會在日誌中記錄你的訊息或它的回覆。",
   "pico.recording.days.other": "{count} 天"
 }

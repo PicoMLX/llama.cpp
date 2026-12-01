@@ -527,11 +527,11 @@
   "pico.setup.pending_timeout": "İndirme başlamadı. Pico’yu çalıştıran Mac’i kontrol edin.",
   "pico.setup.opening": "Pico açılıyor…",
   "pico.setup.check_again": "Yeniden Kontrol Et",
-  "pico.recording.title": "Bu Sunucunun Kaydettikleri",
+  "pico.recording.title": "Pico neleri kaydeder?",
   "pico.recording.dismiss": "Tamam",
   "pico.recording.privacy_policy": "Gizlilik Politikası",
-  "pico.recording.full": "Bu sunucu yaptığınız her isteğin kaydını tutar: zaman, model, token sayıları, sonuç ve istemci, hesabınız ve IP adresinizle birlikte. Hesabınız ve IP adresiniz {identityDays} sonra bu kayıtlardan ve sunucunun günlüğünden kaldırılır, kayıtlar ise {requestDays} sonra silinir. Bunları siz ve sunucunun yöneticileri görebilir. İstemler ve yanıtlar kaydedilmez.",
-  "pico.recording.without_accounts": "Bu sunucu her isteğin kaydını {requestDays} boyunca tutar: zaman, model, token sayıları, sonuç ve istemci, hesabınız veya IP adresiniz olmadan. İstemler ve yanıtlar kaydedilmez.",
-  "pico.recording.off": "Bu sunucu isteklerinizin kaydını tutmaz. İstemler ve yanıtlar kaydedilmez.",
+  "pico.recording.full": "Pico, istek zamanı, kullanılan model ve sonuç gibi ayrıntıları kaydeder. Pico, mesajlarınızı veya verdiği yanıtları kaydetmez. Pico, istek kayıtlarını {requestDays} içinde siler. Sunucu yöneticileri bu kayıtları görebilir.",
+  "pico.recording.without_accounts": "Pico, istek zamanı, kullanılan model ve sonuç gibi ayrıntıları kaydeder. Hesap kimlikleri ve IP adresleri kayıtlara dahil edilmez. Pico, mesajlarınızı veya verdiği yanıtları kaydetmez. Pico, istek kayıtlarını {requestDays} içinde siler. Sunucu yöneticileri bu kayıtları görebilir.",
+  "pico.recording.off": "İstek kaydı kapalı. Pico, mesajlarınızı veya verdiği yanıtları kaydetmez.",
   "pico.recording.days.other": "{count} gün"
 }

@@ -527,12 +527,12 @@
   "pico.setup.pending_timeout": "Der Download hat noch nicht begonnen. Prüfe Pico auf dem Mac, auf dem es läuft.",
   "pico.setup.opening": "Pico wird geöffnet…",
   "pico.setup.check_again": "Erneut prüfen",
-  "pico.recording.title": "Was dieser Server aufzeichnet",
+  "pico.recording.title": "Was Pico protokolliert",
   "pico.recording.dismiss": "OK",
   "pico.recording.privacy_policy": "Datenschutzerklärung",
-  "pico.recording.full": "Dieser Server zeichnet jede deiner Anfragen auf: Zeitpunkt, Modell, Tokenanzahl, Ergebnis und Client, zusammen mit deinem Konto und deiner IP-Adresse. Konto und IP-Adresse werden nach {identityDays} aus diesen Aufzeichnungen und aus dem Serverprotokoll entfernt, und die Aufzeichnungen werden nach {requestDays} gelöscht. Du und die Administratoren des Servers können sie einsehen. Prompts und Antworten werden nicht aufgezeichnet.",
-  "pico.recording.without_accounts": "Dieser Server zeichnet jede Anfrage auf: Zeitpunkt, Modell, Tokenanzahl, Ergebnis und Client, ohne dein Konto oder deine IP-Adresse, für die Dauer von {requestDays}. Prompts und Antworten werden nicht aufgezeichnet.",
-  "pico.recording.off": "Dieser Server zeichnet deine Anfragen nicht auf. Prompts und Antworten werden nicht aufgezeichnet.",
+  "pico.recording.full": "Pico protokolliert Anfragedaten wie Zeitpunkt, verwendetes Modell und Ergebnis. Pico protokolliert weder deine Nachrichten noch seine Antworten. Pico löscht die Einträge spätestens nach {requestDays}. Die Serveradministratoren können sie einsehen.",
+  "pico.recording.without_accounts": "Pico protokolliert Anfragedaten wie Zeitpunkt, verwendetes Modell und Ergebnis. Konto-IDs und IP-Adressen stehen nicht im Anfrageprotokoll. Pico protokolliert weder deine Nachrichten noch seine Antworten. Pico löscht die Einträge spätestens nach {requestDays}. Die Serveradministratoren können sie einsehen.",
+  "pico.recording.off": "Die Aufzeichnung von Anfragen ist deaktiviert. Pico protokolliert weder deine Nachrichten noch seine Antworten.",
   "pico.recording.days.one": "{count} Tag",
   "pico.recording.days.other": "{count} Tagen"
 }
