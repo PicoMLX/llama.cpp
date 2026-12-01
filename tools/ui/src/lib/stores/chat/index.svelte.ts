@@ -1084,9 +1084,12 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			if (abortController.signal.aborted) return;
 		}
 
+		// the write that made the reply's message saved it as the chat's current item. Taken once, so
+		// every request of the turn names the same item, also the one sent after an approval
 		const requestOptions: Record<string, unknown> = {
 			...requestSnapshot.options,
-			foregroundChat: true
+			foregroundChat: true,
+			storedChat: DatabaseService.storedChat(assistantMessage.convId, assistantMessage.id)
 		};
 
 		this.applyReasoningOptions(

@@ -308,6 +308,15 @@ export class OpenResponsesService {
 			headers[HEADERS.X_PICO_CLIENT_HEADER] = 'pico-webui';
 		}
 
+		if (options.storedChat) {
+			headers[HEADERS.X_PICO_CONVERSATION_ID_HEADER] = options.storedChat.conversationId;
+			headers[HEADERS.X_PICO_TIME_ZONE_HEADER] = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+			if (options.storedChat.itemId) {
+				headers[HEADERS.X_PICO_ITEM_ID_HEADER] = options.storedChat.itemId;
+			}
+		}
+
 		const requestBody: Record<string, unknown> = {
 			input,
 			store: false,

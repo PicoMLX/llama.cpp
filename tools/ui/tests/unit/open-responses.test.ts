@@ -140,6 +140,35 @@ describe('OpenResponsesService', () => {
 		}
 	);
 
+	it.each([
+		{
+			expected: { conversation: 'conv-1', item: 'item-1', timeZone: true },
+			storedChat: { conversationId: 'conv-1', itemId: 'item-1' }
+		},
+		{
+			expected: { conversation: 'conv-1', item: null, timeZone: true },
+			storedChat: { conversationId: 'conv-1' }
+		},
+		{ expected: { conversation: null, item: null, timeZone: false }, storedChat: undefined }
+	])('names the stored chat $storedChat', async ({ expected, storedChat }) => {
+		const fetchMock = vi.fn().mockResolvedValue(createStreamResponse(completedStreamFixture));
+
+		vi.stubGlobal('fetch', fetchMock);
+
+		await OpenResponsesService.sendMessage([{ content: 'Hi', role: 'user' }], {
+			storedChat,
+			stream: true
+		});
+
+		const headers = new Headers(fetchMock.mock.calls[0][1].headers);
+
+		expect(headers.get('X-Pico-Conversation-Id')).toBe(expected.conversation);
+		expect(headers.get('X-Pico-Item-Id')).toBe(expected.item);
+		expect(headers.get('X-Pico-Time-Zone')).toBe(
+			expected.timeZone ? Intl.DateTimeFormat().resolvedOptions().timeZone : null
+		);
+	});
+
 	it('reports the X-Pico-Request-Id header of a request, also when it fails', async () => {
 		const ok = createStreamResponse(completedStreamFixture);
 
