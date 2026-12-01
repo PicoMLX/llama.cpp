@@ -25,6 +25,15 @@
 					? 'The response timed out.'
 					: 'Pico could not finish this response.'
 	);
+	const hint = $derived(
+		tooLong
+			? onSummarize
+				? 'Summarize earlier messages or start a new chat.'
+				: 'Shorten your message or start a new chat.'
+			: error.type === ErrorDialogType.SERVER
+				? 'Pico ran into a problem. Try again, or open Technical details.'
+				: 'Check the connection, then try again.'
+	);
 
 	async function run(action: (() => Promise<void> | void) | undefined) {
 		if (pending || disabled || !action) return;
@@ -46,13 +55,7 @@
 		<AlertCircle class="mt-0.5 size-4 shrink-0" />{title}
 	</p>
 
-	<p class="mt-2 text-muted-foreground">
-		{tooLong
-			? onSummarize
-				? 'Summarize earlier messages or start a new chat.'
-				: 'Shorten your message or start a new chat.'
-			: 'Check the connection, then try again.'}
-	</p>
+	<p class="mt-2 text-muted-foreground">{hint}</p>
 
 	<div class="mt-3 flex flex-wrap gap-2">
 		{#if tooLong && onSummarize}
