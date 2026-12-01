@@ -498,6 +498,8 @@ export { default as ChatMessageAgenticContent } from './ChatMessages/ChatMessage
 export { default as ChatMessageActionCardPermissionRequest } from './ChatMessages/ChatMessageActions/ChatMessageActionCard/ChatMessageActionCardPermissionRequest.svelte';
 export { default as ChatMessageActionCard } from './ChatMessages/ChatMessageActions/ChatMessageActionCard/ChatMessageActionCard.svelte';
 export { default as ChatMessageActionCardContinueRequest } from './ChatMessages/ChatMessageActions/ChatMessageActionCard/ChatMessageActionCardContinueRequest.svelte';
+/** What a Pico `schedule_task` or `edit_scheduled_task` call asks to do, in words, for its approval card. */
+export { default as ChatMessageActionCardScheduledTask } from './ChatMessages/ChatMessageActions/ChatMessageActionCard/ChatMessageActionCardScheduledTask.svelte';
 
 /**
  * Action buttons toolbar for messages. Displays copy, edit, delete, and regenerate
@@ -577,6 +579,8 @@ export { default as ChatMessageAssistant } from './ChatMessages/ChatMessage/Chat
 export { default as ChatMessageAssistantModel } from './ChatMessages/ChatMessage/ChatMessageAssistant/ChatMessageAssistantModel.svelte';
 export { default as ChatMessageAssistantProcessingInfo } from './ChatMessages/ChatMessage/ChatMessageAssistant/ChatMessageAssistantProcessingInfo.svelte';
 export { default as ChatMessageAssistantRawOutput } from './ChatMessages/ChatMessage/ChatMessageAssistant/ChatMessageAssistantRawOutput.svelte';
+/** Clock badge of a message a Pico Server scheduled task posted, with its late or failed state. */
+export { default as ChatMessageAssistantScheduledTask } from './ChatMessages/ChatMessage/ChatMessageAssistant/ChatMessageAssistantScheduledTask.svelte';
 export { default as ChatMessageAssistantStatistics } from './ChatMessages/ChatMessage/ChatMessageAssistant/ChatMessageAssistantStatistics.svelte';
 
 /**

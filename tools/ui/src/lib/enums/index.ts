@@ -115,6 +115,7 @@ export { KeyboardKey } from './keyboard.enums';
 export {
 	BuiltInTool,
 	GlobSearchType,
+	ScheduledTaskKind,
 	ToolSource,
 	ToolPermissionDecision,
 	ToolResponseField

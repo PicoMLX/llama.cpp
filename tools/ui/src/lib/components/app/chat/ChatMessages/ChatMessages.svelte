@@ -175,6 +175,7 @@
 			if (msg.role === MessageRole.ASSISTANT && hasAgenticContent(msg)) {
 				let j = i + 1;
 
+				// a message a scheduled task posted starts an entry of its own
 				while (j < filteredMessages.length) {
 					const next = filteredMessages[j];
 
@@ -182,7 +183,7 @@
 						toolMessages.push(next);
 
 						j++;
-					} else if (next.role === MessageRole.ASSISTANT) {
+					} else if (next.role === MessageRole.ASSISTANT && !next.scheduledTask) {
 						toolMessages.push(next);
 
 						j++;

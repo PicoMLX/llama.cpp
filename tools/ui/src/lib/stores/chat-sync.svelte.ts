@@ -11,6 +11,7 @@
  * the stream is open, and after a reconnect the groups, the list and the open
  * chat are read again.
  * Each stream's reloads, and the store's first read of the chats, run one after another.
+ * A change to a chat also reloads its tasks while the Scheduled panel shows them.
  */
 
 import { CONVERSATION_EVENTS } from '$lib/constants';
@@ -22,6 +23,7 @@ import { chatActivityStore } from '$lib/stores/chat/activity.svelte';
 import { chatStore } from '$lib/stores/chat/index.svelte';
 import { conversationsStore } from '$lib/stores/conversations/index.svelte';
 import { groupsStore } from '$lib/stores/groups.svelte';
+import { scheduledTasksStore } from '$lib/stores/scheduled-tasks.svelte';
 import type { ApiConversationEvent } from '$lib/types/api';
 import { isAbortError } from '$lib/utils/abort';
 
@@ -135,7 +137,11 @@ class ChatSyncStore {
 
 		switch (event.event) {
 			case ConversationEventType.CONVERSATION_CHANGED:
-				if (convId) this.changed.add(convId);
+				if (convId) {
+					this.changed.add(convId);
+					// a one-off task leaves the list once it posts
+					scheduledTasksStore.handleChange(convId);
+				}
 
 				break;
 			case ConversationEventType.CONVERSATION_DELETED:

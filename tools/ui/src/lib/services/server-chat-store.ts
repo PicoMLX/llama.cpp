@@ -3,7 +3,8 @@
  *
  * Talks to the /v1/conversations and /v1/conversation_groups routes and maps
  * their snake_case records to the camelCase DatabaseConversation,
- * DatabaseMessage and Group the UI uses. The client makes every id. Writes to
+ * DatabaseMessage and Group the UI uses. Also lists and cancels the account's
+ * scheduled tasks, whose route sits beside them. The client makes every id. Writes to
  * one chat run one at a time in call order, so writes nobody awaits (model,
  * timings, attachments) still land in order, and a read of a chat waits for
  * its writes. The server derives each message's children from the parents it
@@ -17,6 +18,7 @@
 import { base } from '$app/paths';
 import {
 	API_CONVERSATIONS,
+	API_SCHEDULED_TASKS,
 	CONVERSATION_EVENTS,
 	CONVERSATION_SETTINGS_KEYS,
 	ERROR_MESSAGES,
@@ -33,9 +35,16 @@ import type {
 	ApiConversationItem,
 	ApiConversationItemInput,
 	ApiConversationTextPart,
-	ApiList
+	ApiList,
+	ApiScheduledTask,
+	ApiScheduledTaskPost
 } from '$lib/types/api';
-import type { ChatStore, ChatStoreWriteOptions, ExportedConversation } from '$lib/types/database';
+import type {
+	ChatStore,
+	ChatStoreWriteOptions,
+	DatabaseMessageScheduledTask,
+	ExportedConversation
+} from '$lib/types/database';
 import type { Group } from '$lib/types/groups';
 import { apiDelete, ApiError, apiFetch, type ApiFetchOptions, apiPost } from '$lib/utils/api-fetch';
 import { extractSseDataPayload, splitSseRecords } from '$lib/utils/sse';
@@ -161,6 +170,17 @@ function toConversationPatch(updates: Partial<DatabaseConversation>): Body {
 	return patch;
 }
 
+function toScheduledTaskPost(post: ApiScheduledTaskPost): DatabaseMessageScheduledTask {
+	return {
+		dueAt: post.due_at_ms,
+		isFailure: post.is_failure,
+		isLate: post.is_late,
+		kind: post.kind,
+		taskId: post.task_id,
+		title: post.title
+	};
+}
+
 function toMessage(convId: string, item: ApiConversationItem): DatabaseMessage {
 	const message: DatabaseMessage = {
 		children: item.children_ids ?? [],
@@ -183,6 +203,9 @@ function toMessage(convId: string, item: ApiConversationItem): DatabaseMessage {
 	}
 
 	if (item.tool_calls) message.toolCalls = JSON.stringify(item.tool_calls);
+
+	// read only: the server sets it when a task posts the message
+	if (item.scheduled_task) message.scheduledTask = toScheduledTaskPost(item.scheduled_task);
 
 	return message;
 }
@@ -306,6 +329,11 @@ export class ServerChatStore implements ChatStore {
 		);
 
 		return new Map(states.filter((state) => state !== null));
+	}
+
+	/** Cancels one of the account's scheduled tasks, and any message it has waiting. */
+	async cancelScheduledTask(taskId: string): Promise<void> {
+		await apiDelete(`${API_SCHEDULED_TASKS}/${encodeURIComponent(taskId)}`, undefined, this.auth);
 	}
 
 	/** @param apiKey - Key of the account whose chats this store keeps */
@@ -586,6 +614,17 @@ export class ServerChatStore implements ChatStore {
 		skipped: DatabaseConversation[];
 	}> {
 		throw new Error(ERROR_MESSAGES.CHAT_STORAGE.IMPORT_UNAVAILABLE);
+	}
+
+	/** The account's scheduled tasks, soonest due first; with `convId`, only that chat's. */
+	async listScheduledTasks(convId?: string): Promise<ApiScheduledTask[]> {
+		const query = convId ? `?conversation_id=${encodeURIComponent(convId)}` : '';
+		const list = await apiFetch<ApiList<ApiScheduledTask>>(
+			`${API_SCHEDULED_TASKS}${query}`,
+			this.auth
+		);
+
+		return list.data;
 	}
 
 	async setConversationsGroup(ids: string[], groupId: string | null): Promise<void> {

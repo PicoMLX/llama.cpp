@@ -88,3 +88,12 @@ export const PICO_MCP = {
 	PATH: './mcp',
 	SERVER_LABEL: 'pico'
 } as const;
+
+/** Pico tools that make or change a scheduled task, which acts later with nobody watching, so the user approves each call */
+export const PICO_SCHEDULING_TOOLS = {
+	EDIT: 'edit_scheduled_task',
+	SCHEDULE: 'schedule_task'
+} as const;
+
+/** How long a repeating Pico task runs when the call gives no `until` */
+export const PICO_SCHEDULED_TASK_DEFAULT_DAYS = 30;

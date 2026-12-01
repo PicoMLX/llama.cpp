@@ -5,6 +5,7 @@
 		ChatMessageAssistantModel,
 		ChatMessageAssistantProcessingInfo,
 		ChatMessageAssistantRawOutput,
+		ChatMessageAssistantScheduledTask,
 		ChatMessageAssistantStatistics,
 		ChatMessageContextMenu,
 		ChatMessageEditForm
@@ -190,6 +191,7 @@
 
 <div
 	bind:this={assistantEl}
+	class:failed-run={message.scheduledTask?.isFailure}
 	style:--assistant-margin-top={assistantMarginTop > 0 ? `${assistantMarginTop}px` : undefined}
 	style:--last-user-message-height={lastUserMessageHeight > 0
 		? `${lastUserMessageHeight}px`
@@ -198,6 +200,10 @@
 	class="chat-message-assistant text-md group w-full leading-7.5 {className}"
 	role="group"
 >
+	{#if message.scheduledTask}
+		<ChatMessageAssistantScheduledTask task={message.scheduledTask} />
+	{/if}
+
 	{#if showProcessingInfoTop}
 		<ChatMessageAssistantProcessingInfo {modelLoadingText} position="top" {processingState} />
 	{/if}
@@ -283,6 +289,11 @@
 </div>
 
 <style>
+	.failed-run {
+		border-left: 2px solid var(--destructive);
+		padding-left: 0.75rem;
+	}
+
 	:global(.chat-message):last-child .chat-message-assistant {
 		--assistant-min-height-offset: calc(
 			var(--last-user-message-height, 19rem) + var(--chat-form-height, 6rem) +

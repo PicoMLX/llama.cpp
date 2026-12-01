@@ -44,6 +44,9 @@ export { groupsStore } from './groups.svelte';
 // CHAT STORAGE (this browser or Pico Server)
 export { chatStorageStore } from './chat-storage.svelte';
 
+// SCHEDULED TASKS (the open chat's tasks on Pico Server)
+export { scheduledTasksStore } from './scheduled-tasks.svelte';
+
 // MODELS
 export { modelsStore } from './models/index.svelte';
 

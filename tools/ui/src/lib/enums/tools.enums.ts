@@ -13,6 +13,12 @@ export enum ToolPermissionDecision {
 	ONCE = 'once'
 }
 
+/** What a Pico Server scheduled task posts: a fixed message, or the answer of a run */
+export enum ScheduledTaskKind {
+	MESSAGE = 'message',
+	RUN = 'run'
+}
+
 export enum ToolResponseField {
 	ERROR = 'error',
 	PLAIN_TEXT = 'plain_text_response'

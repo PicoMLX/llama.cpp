@@ -1,6 +1,7 @@
 <script lang="ts">
 	import ContextGaugeDetails from '../ChatForm/ChatFormContextGauge/ContextGaugeDetails.svelte';
-	import { Info, MessageSquare, MoreHorizontal } from '@lucide/svelte';
+	import ChatScreenScheduledTasks from './ChatScreenScheduledTasks.svelte';
+	import { CalendarClock, Info, MessageSquare, MoreHorizontal } from '@lucide/svelte';
 	import { Button } from '$lib/components/ui/button';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
@@ -9,13 +10,14 @@
 	import { useContextGauge } from '$lib/hooks/use-context-gauge.svelte';
 	import { useConversationProcessing } from '$lib/hooks/use-conversation-processing.svelte';
 	import { RouterService } from '$lib/services/router.service';
-	import { chatStore, conversationsStore } from '$lib/stores';
+	import { chatStorageStore, chatStore, conversationsStore } from '$lib/stores';
 
 	let { onInstructions }: { onInstructions?: () => void } = $props();
 
 	useConversationProcessing();
 	const context = useContextGauge();
 	let detailsOpen = $state(false);
+	let scheduledOpen = $state(false);
 	let suppressMenuFocus = false;
 	let pendingInstructionEdit: { conversationId: string; messageId: string } | null = null;
 	const conversation = $derived(conversationsStore.activeConversation);
@@ -44,6 +46,10 @@
 
 	function openDetails() {
 		setTimeout(() => (detailsOpen = true), 0);
+	}
+
+	function openScheduled() {
+		setTimeout(() => (scheduledOpen = true), 0);
 	}
 
 	function summarize() {
@@ -96,6 +102,14 @@
 					<Info class="size-4" />
 					Conversation details
 				</DropdownMenu.Item>
+
+				<!-- scheduled tasks live on Pico Server beside the chats it keeps -->
+				{#if chatStorageStore.isServer}
+					<DropdownMenu.Item class="gap-2" disabled={!conversation} onSelect={openScheduled}>
+						<CalendarClock class="size-4" />
+						Scheduled tasks
+					</DropdownMenu.Item>
+				{/if}
 			</DropdownMenu.Content>
 		</DropdownMenu.Root>
 	</div>
@@ -119,6 +133,8 @@
 		</div>
 	{/if}
 </header>
+
+<ChatScreenScheduledTasks bind:open={scheduledOpen} conversationId={conversation?.id ?? null} />
 
 <Dialog.Root bind:open={detailsOpen}>
 	<Dialog.Content

@@ -372,6 +372,20 @@ export {
 	unansweredApprovalRequests
 } from './pico-tools';
 
+// Pico Server scheduled tasks in words
+export {
+	describeEnd,
+	describeNextDue,
+	describeRepeat,
+	describeSchedule,
+	describeTaskEdit,
+	formatTaskTime,
+	isPicoSchedulingTool,
+	parseScheduledTaskArguments,
+	type ScheduledTaskArguments,
+	type ScheduledTaskChange
+} from './scheduled-tasks';
+
 // Chat command picker
 
 export { getChatCommands } from './chat-commands';

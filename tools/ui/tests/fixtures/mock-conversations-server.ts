@@ -3,8 +3,9 @@
 // tree rules follow the contract so the web UI's server store can be tested
 // without PicoServer. Every write sends a change notice to the open
 // /v1/conversation_events streams, naming the X-Pico-Client-Id it came with.
+// The account's scheduled tasks are listed and cancelled beside the chats, and a due task posts into its chat.
 
-import { API_CONVERSATIONS, HEADERS } from '$lib/constants';
+import { API_CONVERSATIONS, API_SCHEDULED_TASKS, HEADERS } from '$lib/constants';
 import { ConversationEventType } from '$lib/enums';
 import type {
 	ApiConversation,
@@ -12,7 +13,9 @@ import type {
 	ApiConversationEvent,
 	ApiConversationGroup,
 	ApiConversationItem,
-	ApiList
+	ApiList,
+	ApiScheduledTask,
+	ApiScheduledTaskPost
 } from '$lib/types/api';
 
 type Body = Record<string, unknown>;
@@ -98,6 +101,10 @@ export class MockConversationsServer {
 		if (request.path === API_CONVERSATIONS.EVENTS) return this.openEvents(init?.signal);
 
 		try {
+			if (request.path.startsWith(API_SCHEDULED_TASKS)) {
+				return this.json(200, this.routeScheduledTasks(request));
+			}
+
 			const result = this.route(request);
 
 			this.notify(request, result);
@@ -122,6 +129,12 @@ export class MockConversationsServer {
 
 	/** Every request the server answered, in arrival order. */
 	requests: MockRequest[] = [];
+
+	/** The account's scheduled tasks, soonest due first. */
+	scheduledTasks: ApiScheduledTask[] = [];
+
+	/** When set, the scheduled tasks routes answer with it, as with accounts off (501), signed out (401) or the scheduler stopped (503). */
+	scheduledTasksError: { code: string; status: number } | null = null;
 
 	private serverIds = 0;
 
@@ -150,6 +163,41 @@ export class MockConversationsServer {
 	/** Writes the requests sent so far, as `METHOD path`. */
 	log(filter: (request: MockRequest) => boolean = () => true): string[] {
 		return this.requests.filter(filter).map((r) => `${r.method} ${r.path}`);
+	}
+
+	/**
+	 * Posts a message as a due scheduled task does: one assistant item at the end of the chat's current branch, and a change notice no window caused.
+	 * A one-off task leaves the list.
+	 */
+	postScheduledTask(convId: string, id: string, text: string, post: ApiScheduledTaskPost): void {
+		const conversation = this.conversation(convId);
+
+		this.items.get(convId)!.set(id, {
+			content: [{ annotations: [], text, type: 'output_text' }],
+			id,
+			message_type: 'text',
+			parent_id: conversation.current_item_id,
+			role: 'assistant',
+			scheduled_task: post,
+			status: 'completed',
+			timestamp_ms: this.now,
+			type: 'message',
+			version: 1
+		} as Omit<ApiConversationItem, 'children_ids'>);
+		conversation.current_item_id = id;
+		conversation.last_modified_ms = this.now;
+		this.scheduledTasks = this.scheduledTasks.filter(
+			(task) => task.id !== post.task_id || task.repeat !== null
+		);
+		this.publish({
+			data: {
+				conversation_id: convId,
+				last_modified_ms: conversation.last_modified_ms,
+				origin_client_id: null,
+				version: conversation.version
+			},
+			event: ConversationEventType.CONVERSATION_CHANGED
+		});
 	}
 
 	/** Sends a change notice to every open event stream. */
@@ -544,6 +592,31 @@ export class MockConversationsServer {
 			if (method === 'DELETE') {
 				return this.deleteItem(convId, itemId, search.get('cascade') === 'true');
 			}
+		}
+
+		throw new HttpError(404, 'not_found');
+	}
+
+	/** GET lists the tasks, of one chat with `conversation_id`; DELETE cancels one. */
+	private routeScheduledTasks(request: MockRequest): unknown {
+		if (this.scheduledTasksError) {
+			throw new HttpError(this.scheduledTasksError.status, this.scheduledTasksError.code);
+		}
+
+		const id = decodeURIComponent(request.path.slice(API_SCHEDULED_TASKS.length + 1));
+
+		if (request.method === 'GET' && !id) {
+			const convId = request.search.get('conversation_id');
+
+			if (convId) this.conversation(convId);
+
+			return list(this.scheduledTasks.filter((task) => !convId || task.conversation_id === convId));
+		}
+
+		if (request.method === 'DELETE' && this.scheduledTasks.some((task) => task.id === id)) {
+			this.scheduledTasks = this.scheduledTasks.filter((task) => task.id !== id);
+
+			return { deleted: true, id, object: 'scheduled_task.deleted' };
 		}
 
 		throw new HttpError(404, 'not_found');

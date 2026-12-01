@@ -22,6 +22,11 @@ export class DatabaseService {
 
 	private static store: ChatStore = localChatStore;
 
+	/** Pico Server's store while it keeps the chats, for the routes beside them such as scheduled tasks; null otherwise. */
+	static get serverStore(): ServerChatStore | null {
+		return DatabaseService.store instanceof ServerChatStore ? DatabaseService.store : null;
+	}
+
 	static bulkDeleteConversations(ids: string[]): Promise<void> {
 		return DatabaseService.call((store) => store.bulkDeleteConversations(ids));
 	}
@@ -133,7 +138,7 @@ export class DatabaseService {
 		convId: string,
 		currentItemId: string | null | undefined
 	): SettingsChatServiceOptions['storedChat'] {
-		if (!(DatabaseService.store instanceof ServerChatStore)) return undefined;
+		if (!DatabaseService.serverStore) return undefined;
 
 		return { conversationId: convId, itemId: currentItemId || undefined };
 	}

@@ -42,7 +42,10 @@ export type {
 	ApiConversationGroup,
 	ApiRecordingNotice,
 	ApiConversationDeleted,
-	ApiConversationEvent
+	ApiConversationEvent,
+	ApiScheduledTask,
+	ApiScheduledTaskPost,
+	ApiScheduledTaskRepeat
 } from './api';
 
 // HuggingFace types
