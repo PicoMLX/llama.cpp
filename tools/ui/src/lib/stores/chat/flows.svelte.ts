@@ -156,6 +156,7 @@ export class ChatMessageFlows {
 				contextWithContinue,
 				{
 					...this.host.getApiOptions(),
+					foregroundChat: true,
 					continueFinalMessage: true,
 					onChunk: (chunk: string) => {
 						appendedContent += chunk;

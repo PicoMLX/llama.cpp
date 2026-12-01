@@ -27,6 +27,9 @@ export const HEADERS = {
 	/** Header carrying the stream-session identity (conversation id, optionally with a model suffix) */
 	X_CONVERSATION_ID_HEADER: 'X-Conversation-Id',
 
+	/** Header identifying the Pico client making a foreground chat request */
+	X_PICO_CLIENT_HEADER: 'X-Pico-Client',
+
 	/** Header carrying this window's id on Pico Server chat requests; change notices name it as their origin */
 	X_PICO_CLIENT_ID_HEADER: 'X-Pico-Client-Id',
 

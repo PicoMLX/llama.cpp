@@ -303,6 +303,11 @@ export class OpenResponsesService {
 			excludeReasoningFromContext
 		);
 		const headers = getJsonHeaders();
+
+		if (IS_PICO_BUILD && options.foregroundChat) {
+			headers[HEADERS.X_PICO_CLIENT_HEADER] = 'pico-webui';
+		}
+
 		const requestBody: Record<string, unknown> = {
 			input,
 			store: false,
