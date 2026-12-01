@@ -42,7 +42,13 @@ import type {
 	ToolEntry,
 	ToolGroup
 } from '$lib/types';
-import { ApiError, buildSandboxToolDefinition, isPicoMcpUrl, picoMcpUrl } from '$lib/utils';
+import {
+	ApiError,
+	buildSandboxToolDefinition,
+	isPicoMcpUrl,
+	isPicoSchedulingTool,
+	picoMcpUrl
+} from '$lib/utils';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
 /** How long a Pico tool listing stays current before a send lists again, so tools enabled in Pico since then reach the request */
@@ -436,7 +442,12 @@ class ToolsStore {
 				this.isEntryEnabled(entry, disabledTools, disabledCategories)
 		);
 		const never = allowed
-			.filter((entry) => !entry.pico?.approvalRequired || permissionsStore.hasTool(entry.key))
+			.filter(
+				(entry) =>
+					!entry.pico?.approvalRequired ||
+					(permissionsStore.hasTool(entry.key) &&
+						!isPicoSchedulingTool(entry.definition.function.name))
+			)
 			.map((entry) => entry.definition.function.name);
 		const tool: ResponsesMcpTool = {
 			allowed_tools: allowed.map((entry) => entry.definition.function.name),

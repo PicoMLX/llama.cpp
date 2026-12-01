@@ -1,4 +1,4 @@
-import { AttachmentType, ReasoningEffort, ToolSource } from '$lib/enums';
+import { AttachmentType, ReasoningEffort, ScheduledTaskKind, ToolSource } from '$lib/enums';
 import type { ChatMessageTimings, ChatMessageType, ChatRole } from '$lib/types/chat';
 import type { Group } from '$lib/types/groups';
 
@@ -149,6 +149,19 @@ export interface DatabaseMessage {
 	model?: string;
 	/** Pico Server's version of the record, changed by every edit; unset in this browser's database */
 	version?: number;
+	/** Set on a message a Pico Server scheduled task posted */
+	scheduledTask?: DatabaseMessageScheduledTask;
+}
+
+/** The scheduled task that posted a message, and how the post went */
+export interface DatabaseMessageScheduledTask {
+	taskId: string;
+	title: string;
+	kind: ScheduledTaskKind;
+	dueAt: number;
+	isLate: boolean;
+	/** A run that failed; the message says why */
+	isFailure: boolean;
 }
 
 export type ExportedConversation = {

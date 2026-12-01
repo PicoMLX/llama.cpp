@@ -84,6 +84,7 @@ import {
 	executeGetDatetimeTool,
 	getAudioInputFormat,
 	isAbortError,
+	isPicoSchedulingTool,
 	unansweredApprovalRequests
 } from '$lib/utils';
 import { SvelteMap } from 'svelte/reactivity';
@@ -426,6 +427,8 @@ class AgenticStore {
 				TOOL_SERVER_LABELS[ToolSource.PICO],
 				signal,
 				{
+					// a task acts later with nobody watching, so the user approves each one
+					alwaysAsk: isPicoSchedulingTool(request.name),
 					denyOnSteering: true,
 					details: request.arguments,
 					label: toolsStore.getPicoTool(request.name)?.title ?? request.name,

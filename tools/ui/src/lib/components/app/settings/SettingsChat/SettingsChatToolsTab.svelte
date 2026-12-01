@@ -7,7 +7,7 @@
 	import { ColorMode } from '$lib/enums';
 	import { ToolSource } from '$lib/enums/tools.enums';
 	import { conversationsStore, mcpStore, permissionsStore, toolsStore } from '$lib/stores';
-	import { getMcpIconUrl, getToolUi } from '$lib/utils';
+	import { getMcpIconUrl, getToolUi, isPicoSchedulingTool } from '$lib/utils';
 	import { mode } from 'mode-watcher';
 	import { onMount } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -103,7 +103,10 @@
 							{@const isEnabled = conversationsStore.preferences.isToolEnabled(entry.key)}
 							{@const permissionKey = entry.key}
 							{@const neverAsks = entry.pico ? !entry.pico.approvalRequired : false}
-							{@const isAlwaysAllowed = neverAsks || permissionsStore.hasTool(permissionKey)}
+							<!-- a scheduled task acts later with nobody watching, so each one is approved -->
+							{@const alwaysAsks = Boolean(entry.pico) && isPicoSchedulingTool(toolName)}
+							{@const isAlwaysAllowed =
+								!alwaysAsks && (neverAsks || permissionsStore.hasTool(permissionKey))}
 
 							<div class="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted/50">
 								<span class="flex min-w-0 flex-1 items-center gap-1.5">
@@ -127,10 +130,10 @@
 
 								<div class="flex w-20 shrink-0 justify-center">
 									<Checkbox
-										aria-label={neverAsks ? 'Never asks' : undefined}
+										aria-label={neverAsks ? 'Never asks' : alwaysAsks ? 'Always asks' : undefined}
 										checked={isAlwaysAllowed}
 										class={ICON_CLASS_DEFAULT}
-										disabled={neverAsks}
+										disabled={neverAsks || alwaysAsks}
 										onCheckedChange={() => {
 											if (isAlwaysAllowed) {
 												permissionsStore.revokeTool(permissionKey);

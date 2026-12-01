@@ -99,6 +99,8 @@ export interface AgenticPermissionRequest {
 	serverLabel: string;
 	label?: string;
 	details?: string;
+	/** Asked every time, also when the user always allows the tool */
+	alwaysAsk?: boolean;
 }
 
 /**

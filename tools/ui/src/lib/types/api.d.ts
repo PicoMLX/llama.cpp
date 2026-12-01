@@ -5,6 +5,7 @@ import type {
 	ContentPartType,
 	ConversationEventType,
 	FileTypeAudio,
+	ScheduledTaskKind,
 	ServerModelSource,
 	ServerModelsSseEventType,
 	ServerModelStatus,
@@ -597,6 +598,49 @@ export interface ApiConversationItem {
 	kept?: number;
 	timings?: Record<string, unknown>;
 	attachments?: Record<string, unknown>[];
+	/** Set by Pico Server on the message a scheduled task posted */
+	scheduled_task?: ApiScheduledTaskPost;
+}
+
+/** The scheduled task that posted a chat item, and how the post went */
+export interface ApiScheduledTaskPost {
+	task_id: string;
+	title: string;
+	kind: ScheduledTaskKind;
+	due_at_ms: number;
+	/** Posted well after `due_at_ms` */
+	is_late: boolean;
+	/** A run that failed; the text says why */
+	is_failure: boolean;
+}
+
+/** How a scheduled task repeats; an empty `weekdays` means every day */
+export type ApiScheduledTaskRepeat =
+	| { every: number; unit: 'minutes' | 'hours' | 'days' | 'weeks' }
+	| { daily_at: string; weekdays: string[] };
+
+/** A scheduled task on Pico Server (GET /v1/scheduled_tasks) */
+export interface ApiScheduledTask {
+	id: string;
+	object: 'scheduled_task';
+	conversation_id: string;
+	title: string;
+	kind: ScheduledTaskKind;
+	/** The text a message task posts */
+	message?: string;
+	/** What a run task does */
+	instructions?: string;
+	/** Null while the task's last message waits for its chat */
+	next_due_ms: number | null;
+	repeat: ApiScheduledTaskRepeat | null;
+	ends_at_ms: number | null;
+	/** The zone the task's times were read in */
+	time_zone: string;
+	run_count: number;
+	last_run_at_ms: number | null;
+	/** The last answer of a run task */
+	last_answer?: string | null;
+	created_at_ms: number;
 }
 
 /** What the web UI sends to create an item; the server derives the rest */

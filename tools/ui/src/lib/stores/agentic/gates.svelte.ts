@@ -133,7 +133,7 @@ export class AgenticGates {
 	}
 
 	/**
-	 * @param prompt - label and details shown instead of the raw name, the permission key when the name may not find it, and `denyOnSteering` to deny on a new user message
+	 * @param prompt - label and details shown instead of the raw name, the permission key when the name may not find it, `denyOnSteering` to deny on a new user message, and `alwaysAsk` to ask also when the user always allows the tool
 	 */
 	async requestPermission(
 		conversationId: string,
@@ -145,11 +145,12 @@ export class AgenticGates {
 			details?: string;
 			permissionKey?: string;
 			denyOnSteering?: boolean;
+			alwaysAsk?: boolean;
 		} = {}
 	): Promise<ToolPermissionDecision> {
 		const permissionKey = prompt.permissionKey ?? toolsStore.getPermissionKey(toolName);
 
-		if (permissionKey && permissionsStore.hasTool(permissionKey)) {
+		if (!prompt.alwaysAsk && permissionKey && permissionsStore.hasTool(permissionKey)) {
 			return ToolPermissionDecision.ONCE;
 		}
 
@@ -158,6 +159,7 @@ export class AgenticGates {
 		}
 
 		this.pendingPermissions.set(conversationId, {
+			alwaysAsk: prompt.alwaysAsk,
 			details: prompt.details,
 			label: prompt.label,
 			serverLabel,

@@ -3,8 +3,8 @@
 // in call order, settings patched per key, and the tree kept by parents only.
 
 import { MockConversationsServer } from '../fixtures/mock-conversations-server';
-import { API_CONVERSATIONS } from '$lib/constants';
-import { MessageRole, MessageType } from '$lib/enums';
+import { API_CONVERSATIONS, API_SCHEDULED_TASKS } from '$lib/constants';
+import { MessageRole, MessageType, ScheduledTaskKind } from '$lib/enums';
 import { DatabaseService } from '$lib/services/database.service';
 import { localChatStore } from '$lib/services/local-chat-store';
 import { ServerChatStore } from '$lib/services/server-chat-store';
@@ -197,6 +197,98 @@ describe('ServerChatStore records', () => {
 		);
 
 		expect(read?.requestId).toBe('req-1');
+	});
+});
+
+describe('ServerChatStore scheduled tasks', () => {
+	const POST = {
+		due_at_ms: 1_800_000_060_000,
+		is_failure: false,
+		is_late: true,
+		kind: ScheduledTaskKind.MESSAGE,
+		task_id: 'task_0123456789ab',
+		title: 'Pizza timer'
+	};
+
+	it('reads the task that posted a message, and never sends it back', async () => {
+		const { conversation } = await chatWithMessage();
+		const itemId = '00000000-0000-4000-8000-0000000000a1';
+
+		server.postScheduledTask(conversation.id, itemId, 'Take the pizza out', POST);
+
+		const posted = (await DatabaseService.getConversationMessages(conversation.id)).find(
+			(m) => m.id === itemId
+		);
+
+		expect(posted).toMatchObject({
+			content: 'Take the pizza out',
+			role: MessageRole.ASSISTANT,
+			scheduledTask: {
+				dueAt: POST.due_at_ms,
+				isFailure: false,
+				isLate: true,
+				kind: ScheduledTaskKind.MESSAGE,
+				taskId: POST.task_id,
+				title: 'Pizza timer'
+			}
+		});
+
+		server.requests = [];
+		await DatabaseService.updateMessage(itemId, { content: 'Take the pizza out now' });
+
+		expect(server.requests.map((r) => r.body)).toEqual([
+			{ content: [{ annotations: [], text: 'Take the pizza out now', type: 'output_text' }] }
+		]);
+	});
+
+	it('lists one chat or all tasks as the account, and cancels one', async () => {
+		const { conversation } = await chatWithMessage();
+		const task = {
+			conversation_id: conversation.id,
+			created_at_ms: 1,
+			ends_at_ms: null,
+			id: 'task_1',
+			kind: ScheduledTaskKind.MESSAGE,
+			last_run_at_ms: null,
+			message: 'Take the pizza out',
+			next_due_ms: 2,
+			object: 'scheduled_task' as const,
+			repeat: null,
+			run_count: 0,
+			time_zone: 'Europe/Amsterdam',
+			title: 'Pizza timer'
+		};
+
+		server.scheduledTasks = [task, { ...task, conversation_id: 'other', id: 'task_2' }];
+		server.requests = [];
+
+		const store = DatabaseService.serverStore!;
+
+		expect(await store.listScheduledTasks(conversation.id)).toEqual([task]);
+		expect(await store.listScheduledTasks()).toHaveLength(2);
+		await store.cancelScheduledTask('task_1');
+		await expect(store.cancelScheduledTask('task_1')).rejects.toMatchObject({ status: 404 });
+
+		expect(server.log()).toEqual([
+			`GET ${API_SCHEDULED_TASKS}`,
+			`GET ${API_SCHEDULED_TASKS}`,
+			`DELETE ${API_SCHEDULED_TASKS}/task_1`,
+			`DELETE ${API_SCHEDULED_TASKS}/task_1`
+		]);
+		expect(server.requests[0].search.get('conversation_id')).toBe(conversation.id);
+		expect(server.requests[1].search.has('conversation_id')).toBe(false);
+		expect(server.requests.map((r) => r.headers.get('Authorization'))).toEqual(
+			Array(4).fill('Bearer test-key')
+		);
+		// failed task routes are the panel's to show, never the chat store's error dialog
+		expect(onError).not.toHaveBeenCalled();
+		expect(server.scheduledTasks.map((t) => t.id)).toEqual(['task_2']);
+	});
+
+	it('has no server store while chats are kept in this browser', async () => {
+		await DatabaseService.useStore(localChatStore);
+
+		expect(DatabaseService.serverStore).toBeNull();
 	});
 });
 

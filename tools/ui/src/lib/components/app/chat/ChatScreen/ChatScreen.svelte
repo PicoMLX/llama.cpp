@@ -167,6 +167,21 @@
 		stick.scrollToBottom();
 	}
 
+	let lastLeaf: { convId: string; id: string } | null = null;
+
+	// A message a scheduled task posts while the chat is open becomes the end of its branch: show it.
+	$effect(() => {
+		const conversation = conversationsStore.activeConversation;
+		const leafId = conversation?.currNode;
+		const leaf = conversationsStore.activeMessages.find((message) => message.id === leafId);
+		const arrived =
+			leaf?.scheduledTask && lastLeaf?.convId === conversation?.id && lastLeaf?.id !== leafId;
+
+		lastLeaf = conversation && leafId ? { convId: conversation.id, id: leafId } : null;
+
+		if (arrived) void tick().then(() => stick.scrollToBottom('smooth'));
+	});
+
 	/**
 	 * Moves the form between its centered and bottom positions: it fades out
 	 * where it is, drifting toward where it goes, and fades

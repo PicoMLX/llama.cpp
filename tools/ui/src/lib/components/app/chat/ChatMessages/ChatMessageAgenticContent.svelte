@@ -299,6 +299,7 @@
 
 	{#if visiblePermission}
 		<ChatMessageActionCardPermissionRequest
+			alwaysAsk={visiblePermission.alwaysAsk}
 			details={visiblePermission.details}
 			label={visiblePermission.label}
 			onDecision={handlePermission}
