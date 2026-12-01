@@ -527,12 +527,12 @@
   "pico.setup.pending_timeout": "Le téléchargement n’a pas démarré. Vérifiez Pico sur le Mac qui l’exécute.",
   "pico.setup.opening": "Ouverture de Pico…",
   "pico.setup.check_again": "Vérifier à nouveau",
-  "pico.recording.title": "Ce que ce serveur enregistre",
+  "pico.recording.title": "Ce que Pico enregistre",
   "pico.recording.dismiss": "OK",
   "pico.recording.privacy_policy": "Politique de confidentialité",
-  "pico.recording.full": "Ce serveur conserve un enregistrement de chacune de vos requêtes : l’heure, le modèle, le nombre de jetons, le résultat et le client, avec votre compte et votre adresse IP. Votre compte et votre adresse IP sont retirés de ces enregistrements et du journal du serveur après {identityDays}, et les enregistrements sont supprimés après {requestDays}. Vous et les administrateurs du serveur pouvez les consulter. Les invites et les réponses ne sont pas enregistrées.",
-  "pico.recording.without_accounts": "Ce serveur conserve un enregistrement de chaque requête : l’heure, le modèle, le nombre de jetons, le résultat et le client, sans votre compte ni votre adresse IP, pendant {requestDays}. Les invites et les réponses ne sont pas enregistrées.",
-  "pico.recording.off": "Ce serveur ne conserve aucun enregistrement de vos requêtes. Les invites et les réponses ne sont pas enregistrées.",
+  "pico.recording.full": "Pico enregistre des informations sur les requêtes, comme l’heure, le modèle utilisé et le résultat. Pico n’enregistre ni vos messages ni ses réponses. Pico supprime les journaux de requêtes dans un délai maximal de {requestDays}. Les administrateurs du serveur peuvent les consulter.",
+  "pico.recording.without_accounts": "Pico enregistre des informations sur les requêtes, comme l’heure, le modèle utilisé et le résultat, sans inclure les identifiants de compte ni les adresses IP. Pico n’enregistre ni vos messages ni ses réponses. Pico supprime les journaux de requêtes dans un délai maximal de {requestDays}. Les administrateurs du serveur peuvent les consulter.",
+  "pico.recording.off": "La journalisation des requêtes est désactivée. Pico n’enregistre ni vos messages ni ses réponses.",
   "pico.recording.days.one": "{count} jour",
   "pico.recording.days.other": "{count} jours"
 }

@@ -527,12 +527,12 @@
   "pico.setup.pending_timeout": "Hämtningen har inte startat. Kontrollera Pico på den Mac där det körs.",
   "pico.setup.opening": "Öppnar Pico…",
   "pico.setup.check_again": "Kontrollera igen",
-  "pico.recording.title": "Vad den här servern registrerar",
+  "pico.recording.title": "Vad Pico loggar",
   "pico.recording.dismiss": "OK",
   "pico.recording.privacy_policy": "Integritetspolicy",
-  "pico.recording.full": "Den här servern registrerar varje förfrågan du gör: tidpunkt, modell, antal tokens, resultat och klient, tillsammans med ditt konto och din IP-adress. Ditt konto och din IP-adress tas bort från dessa registreringar och från serverns logg efter {identityDays}, och registreringarna raderas efter {requestDays}. Du och serverns administratörer kan se dem. Prompter och svar registreras inte.",
-  "pico.recording.without_accounts": "Den här servern registrerar varje förfrågan: tidpunkt, modell, antal tokens, resultat och klient, utan ditt konto eller din IP-adress, i {requestDays}. Prompter och svar registreras inte.",
-  "pico.recording.off": "Den här servern registrerar inte dina förfrågningar. Prompter och svar registreras inte.",
+  "pico.recording.full": "Pico loggar uppgifter om förfrågningar, till exempel tidpunkten, vilken modell som användes och resultatet. Pico loggar varken dina meddelanden eller sina egna svar. Pico raderar uppgifterna inom {requestDays}. Serverns administratörer kan se dem.",
+  "pico.recording.without_accounts": "Pico loggar uppgifter om förfrågningar, till exempel tidpunkten, vilken modell som användes och resultatet, utan att spara konto-ID:n eller IP-adresser. Pico loggar varken dina meddelanden eller sina egna svar. Pico raderar uppgifterna inom {requestDays}. Serverns administratörer kan se dem.",
+  "pico.recording.off": "Loggning av förfrågningar är avstängd. Pico loggar varken dina meddelanden eller sina egna svar.",
   "pico.recording.days.one": "{count} dag",
   "pico.recording.days.other": "{count} dagar"
 }

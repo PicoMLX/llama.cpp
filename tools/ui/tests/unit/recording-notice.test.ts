@@ -71,7 +71,7 @@ describe('recordingNoticeText', () => {
 
 	it('builds the text from the fields in other languages', () => {
 		expect(recordingNoticeText(notice({ mode: 'without_accounts' }), 'de', catalog('de'))).toBe(
-			'Dieser Server zeichnet jede Anfrage auf: Zeitpunkt, Modell, Tokenanzahl, Ergebnis und Client, ohne dein Konto oder deine IP-Adresse, für die Dauer von 30 Tagen. Prompts und Antworten werden nicht aufgezeichnet.'
+			'Pico protokolliert Anfragedaten wie Zeitpunkt, verwendetes Modell und Ergebnis. Konto-IDs und IP-Adressen stehen nicht im Anfrageprotokoll. Pico protokolliert weder deine Nachrichten noch seine Antworten. Pico löscht die Einträge spätestens nach 30 Tagen. Die Serveradministratoren können sie einsehen.'
 		);
 		expect(
 			recordingNoticeText(
@@ -79,7 +79,7 @@ describe('recordingNoticeText', () => {
 				'de',
 				catalog('de')
 			)
-		).toContain('für die Dauer von 1 Tag.');
+		).toContain('spätestens nach 1 Tag.');
 	});
 
 	it('uses the plural form the language needs', () => {
@@ -87,16 +87,15 @@ describe('recordingNoticeText', () => {
 		const text = (days: number) =>
 			recordingNoticeText(notice({ mode: 'without_accounts', request_days: days }), 'ru', ru);
 
-		expect(text(1)).toContain('хранит её 1 день.');
-		expect(text(3)).toContain('хранит её 3 дня.');
-		expect(text(30)).toContain('хранит её 30 дней.');
+		expect(text(1)).toContain('через 1 день.');
+		expect(text(3)).toContain('через 3 дня.');
+		expect(text(30)).toContain('через 30 дней.');
 	});
 
-	it('names both retention periods in full mode', () => {
-		const text = recordingNoticeText(notice(), 'ja', catalog('ja'));
+	it('uses the configured request retention in full mode', () => {
+		const text = recordingNoticeText(notice({ request_days: 90 }), 'ja', catalog('ja'));
 
-		expect(text).toContain('7日後');
-		expect(text).toContain('30日後');
+		expect(text).toContain('90日以内');
 	});
 
 	it('falls back to the server text for an unknown mode or a missing entry', () => {

@@ -527,11 +527,11 @@
   "pico.setup.pending_timeout": "Quá trình tải chưa bắt đầu. Hãy kiểm tra Pico trên máy Mac đang chạy ứng dụng.",
   "pico.setup.opening": "Đang mở Pico…",
   "pico.setup.check_again": "Kiểm tra lại",
-  "pico.recording.title": "Những gì máy chủ này ghi lại",
+  "pico.recording.title": "Thông tin Pico ghi vào nhật ký",
   "pico.recording.dismiss": "OK",
   "pico.recording.privacy_policy": "Chính sách quyền riêng tư",
-  "pico.recording.full": "Máy chủ này lưu bản ghi cho mỗi yêu cầu của bạn: thời gian, mô hình, số token, kết quả và ứng dụng khách, kèm tài khoản và địa chỉ IP của bạn. Tài khoản và địa chỉ IP của bạn được xóa khỏi các bản ghi này và khỏi nhật ký máy chủ sau {identityDays}, và các bản ghi bị xóa sau {requestDays}. Bạn và quản trị viên máy chủ có thể xem chúng. Lời nhắc và phản hồi không được ghi lại.",
-  "pico.recording.without_accounts": "Máy chủ này lưu bản ghi cho mỗi yêu cầu: thời gian, mô hình, số token, kết quả và ứng dụng khách, không kèm tài khoản hay địa chỉ IP của bạn, trong {requestDays}. Lời nhắc và phản hồi không được ghi lại.",
-  "pico.recording.off": "Máy chủ này không lưu bản ghi các yêu cầu của bạn. Lời nhắc và phản hồi không được ghi lại.",
+  "pico.recording.full": "Pico ghi vào nhật ký các chi tiết về yêu cầu, như thời điểm gửi, mô hình được sử dụng và kết quả. Pico không ghi vào nhật ký tin nhắn của bạn hoặc các câu trả lời của mình. Pico xóa bản ghi yêu cầu trong vòng {requestDays}. Quản trị viên máy chủ có thể xem các bản ghi này.",
+  "pico.recording.without_accounts": "Pico ghi vào nhật ký các chi tiết về yêu cầu, như thời điểm gửi, mô hình được sử dụng và kết quả. Nhật ký không chứa mã định danh tài khoản hoặc địa chỉ IP. Pico không ghi vào nhật ký tin nhắn của bạn hoặc các câu trả lời của mình. Pico xóa bản ghi yêu cầu trong vòng {requestDays}. Quản trị viên máy chủ có thể xem các bản ghi này.",
+  "pico.recording.off": "Tính năng ghi nhật ký yêu cầu đang tắt. Pico không ghi vào nhật ký tin nhắn của bạn hoặc các câu trả lời của mình.",
   "pico.recording.days.other": "{count} ngày"
 }

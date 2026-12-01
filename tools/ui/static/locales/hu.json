@@ -527,11 +527,11 @@
   "pico.setup.pending_timeout": "A letöltés nem indult el. Ellenőrizd a Picót a futtató Macen.",
   "pico.setup.opening": "Pico megnyitása…",
   "pico.setup.check_again": "Újraellenőrzés",
-  "pico.recording.title": "Mit rögzít ez a szerver",
+  "pico.recording.title": "Mit naplóz a Pico?",
   "pico.recording.dismiss": "OK",
   "pico.recording.privacy_policy": "Adatvédelmi irányelvek",
-  "pico.recording.full": "Ez a szerver minden kérésedről nyilvántartást vezet: az időpontot, a modellt, a tokenek számát, az eredményt és a klienst, a fiókoddal és az IP-címeddel együtt. A fiókodat és az IP-címedet {identityDays} elteltével eltávolítja ezekből a nyilvántartásokból és a szervernaplóból, a nyilvántartásokat pedig {requestDays} elteltével törli. Te és a szerver rendszergazdái láthatjátok őket. A promptokat és a válaszokat nem rögzíti.",
-  "pico.recording.without_accounts": "Ez a szerver minden kérésről nyilvántartást vezet: az időpontot, a modellt, a tokenek számát, az eredményt és a klienst, a fiókod és az IP-címed nélkül, és {requestDays} elteltével törli őket. A promptokat és a válaszokat nem rögzíti.",
-  "pico.recording.off": "Ez a szerver nem vezet nyilvántartást a kéréseidről. A promptokat és a válaszokat nem rögzíti.",
+  "pico.recording.full": "A Pico naplózza a kérések adatait, például az időpontot, a használt modellt és az eredményt. A Pico nem naplózza az üzeneteidet és a válaszait. A Pico legkésőbb {requestDays} elteltével törli a kérések naplóbejegyzéseit. A szerver rendszergazdái megtekinthetik ezeket a bejegyzéseket.",
+  "pico.recording.without_accounts": "A Pico naplózza a kérések adatait, például az időpontot, a használt modellt és az eredményt. A napló nem tartalmaz fiókazonosítókat vagy IP-címeket. A Pico nem naplózza az üzeneteidet és a válaszait. A Pico legkésőbb {requestDays} elteltével törli a kérések naplóbejegyzéseit. A szerver rendszergazdái megtekinthetik ezeket a bejegyzéseket.",
+  "pico.recording.off": "A kérések naplózása ki van kapcsolva. A Pico nem naplózza az üzeneteidet és a válaszait.",
   "pico.recording.days.other": "{count} nap"
 }

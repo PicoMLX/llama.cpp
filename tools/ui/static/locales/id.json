@@ -527,11 +527,11 @@
   "pico.setup.pending_timeout": "Unduhan belum dimulai. Periksa Pico di Mac yang menjalankannya.",
   "pico.setup.opening": "Membuka Pico…",
   "pico.setup.check_again": "Periksa Lagi",
-  "pico.recording.title": "Apa yang Dicatat Server Ini",
+  "pico.recording.title": "Informasi yang dicatat Pico",
   "pico.recording.dismiss": "OK",
   "pico.recording.privacy_policy": "Kebijakan Privasi",
-  "pico.recording.full": "Server ini menyimpan catatan setiap permintaan Anda: waktu, model, jumlah token, hasil, dan klien, beserta akun dan alamat IP Anda. Akun dan alamat IP Anda dihapus dari catatan ini dan dari log server setelah {identityDays}, dan catatannya dihapus setelah {requestDays}. Anda dan administrator server dapat melihatnya. Prompt dan respons tidak dicatat.",
-  "pico.recording.without_accounts": "Server ini menyimpan catatan setiap permintaan: waktu, model, jumlah token, hasil, dan klien, tanpa akun atau alamat IP Anda, selama {requestDays}. Prompt dan respons tidak dicatat.",
-  "pico.recording.off": "Server ini tidak menyimpan catatan permintaan Anda. Prompt dan respons tidak dicatat.",
+  "pico.recording.full": "Pico mencatat detail permintaan, seperti waktu, model yang digunakan, dan hasilnya. Pico tidak mencatat pesan Anda maupun balasan dari Pico. Pico menghapus catatan permintaan dalam waktu {requestDays}. Administrator server dapat melihat catatan ini.",
+  "pico.recording.without_accounts": "Pico mencatat detail permintaan, seperti waktu, model yang digunakan, dan hasilnya. Catatan ini tidak memuat ID akun atau alamat IP. Pico tidak mencatat pesan Anda maupun balasan dari Pico. Pico menghapus catatan permintaan dalam waktu {requestDays}. Administrator server dapat melihat catatan ini.",
+  "pico.recording.off": "Pencatatan permintaan dinonaktifkan. Pico tidak mencatat pesan Anda maupun balasan dari Pico.",
   "pico.recording.days.other": "{count} hari"
 }
