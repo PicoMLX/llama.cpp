@@ -156,8 +156,8 @@ export class ChatMessageFlows {
 				contextWithContinue,
 				{
 					...this.host.getApiOptions(),
-					foregroundChat: true,
 					continueFinalMessage: true,
+					foregroundChat: true,
 					onChunk: (chunk: string) => {
 						appendedContent += chunk;
 						hasReceivedContent = true;
@@ -300,7 +300,8 @@ export class ChatMessageFlows {
 								updates
 							);
 						}
-					}
+					},
+					storedChat: DatabaseService.storedChat(activeConv.id, activeConv.currNode)
 				},
 
 				msg.convId,

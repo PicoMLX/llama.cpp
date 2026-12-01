@@ -1,12 +1,15 @@
 import '../../src/app.css';
+import { MockConversationsServer } from '../fixtures/mock-conversations-server';
 import approvalStream from '../unit/fixtures/open-responses/openai-mcp-approval.sse?raw';
 import approvedCallStream from '../unit/fixtures/open-responses/openai-mcp-approved-call.sse?raw';
 import callStream from '../unit/fixtures/open-responses/openai-mcp-call.sse?raw';
 import PicoChatScreenHarness from './components/PicoChatScreenHarness.svelte';
+import { HEADERS } from '$lib/constants';
 import { ServerRole } from '$lib/enums';
 import { ChatService } from '$lib/services/chat.service';
 import { DatabaseService } from '$lib/services/database.service';
 import { localChatStore } from '$lib/services/local-chat-store';
+import { ServerChatStore } from '$lib/services/server-chat-store';
 import { ToolsService } from '$lib/services/tools.service';
 import { draftMessagesStore } from '$lib/stores/chat/drafts.svelte';
 import { chatStore } from '$lib/stores/chat/index.svelte';
@@ -67,8 +70,12 @@ const DENIED_THEN_NEVER_MIND = [
 const createdIds = new Set<string>();
 
 let completionRequests: number;
+/** Pico Server's conversations routes, while it keeps the chats. */
+let conversations: MockConversationsServer | null;
 let previousConfig: SettingsConfigType;
 let responseBodies: Array<Record<string, unknown>>;
+/** Headers of each Responses request, with the chat's current item on the server when it came. */
+let responseRequests: Array<{ headers: Headers; storedItem: string | null | undefined }>;
 let streams: Array<string | ReadableStream<Uint8Array>>;
 
 function sse(body: string | ReadableStream<Uint8Array>): Response {
@@ -143,14 +150,27 @@ beforeEach(async () => {
 	vi.spyOn(modelsStore.status, 'load').mockResolvedValue();
 	vi.spyOn(ToolsService, 'listPicoTools').mockResolvedValue(PICO_TOOLS);
 	completionRequests = 0;
+	conversations = null;
 	responseBodies = [];
+	responseRequests = [];
 	streams = [];
 	vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
 		const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 		const url = new URL(raw, window.location.origin);
 
+		if (conversations && url.pathname.startsWith('/v1/conversation')) {
+			return conversations.fetch(input, init);
+		}
+
 		if (url.pathname.endsWith('/v1/responses')) {
+			const headers = new Headers(init?.headers);
+			const convId = headers.get(HEADERS.X_PICO_CONVERSATION_ID_HEADER);
+
 			responseBodies.push(JSON.parse(init?.body as string));
+			responseRequests.push({
+				headers,
+				storedItem: convId ? conversations?.conversations.get(convId)?.current_item_id : undefined
+			});
 
 			return sse(streams.shift() ?? TEXT_STREAM);
 		}
@@ -352,5 +372,61 @@ describe('Pico tools in the chat', () => {
 		await expect.element(screen.getByText(/Allow use of/)).not.toBeInTheDocument();
 		await expect.element(screen.getByText('Declined Create Reminder')).toBeVisible();
 		await vi.waitFor(isIdle);
+	});
+});
+
+describe('Pico tools in a chat Pico Server keeps', () => {
+	const named = (header: string) => responseRequests.map((r) => r.headers.get(header));
+
+	it('names the chat, its current item when the turn started and the time zone, also after an approval', async () => {
+		conversations = new MockConversationsServer();
+		await DatabaseService.useStore(new ServerChatStore('pico-tools-key'));
+		streams.push(approvalStream, approvedCallStream);
+		const screen = render(PicoChatScreenHarness);
+
+		await send(screen, 'Remind me to buy milk');
+		await screen.getByRole('button', { exact: true, name: 'Allow once' }).click();
+		await expect.element(screen.getByText('Added: Buy milk.')).toBeVisible();
+		await vi.waitFor(isIdle);
+
+		await send(screen, 'Thanks');
+		await vi.waitFor(() => expect(responseRequests).toHaveLength(3));
+		await vi.waitFor(isIdle);
+
+		const convId = conversationsStore.activeConversation!.id;
+		const [first, approved, next] = named(HEADERS.X_PICO_ITEM_ID_HEADER);
+
+		expect(named(HEADERS.X_PICO_CONVERSATION_ID_HEADER)).toEqual([convId, convId, convId]);
+		expect(named(HEADERS.X_PICO_TIME_ZONE_HEADER)).toEqual(
+			Array(3).fill(Intl.DateTimeFormat().resolvedOptions().timeZone)
+		);
+		// the item saved as the chat's cursor when the turn's first request went out
+		expect(first).toBe(responseRequests[0].storedItem);
+		expect(first).toBeTruthy();
+		// the turn moved the cursor before the approval went out, the item stays
+		expect(responseRequests[1].storedItem).not.toBe(first);
+		expect(approved).toBe(first);
+		// the next turn names its own item
+		expect(next).toBe(responseRequests[2].storedItem);
+		expect(next).not.toBe(first);
+	});
+
+	it('leaves the chat out while the chats are kept in this browser', async () => {
+		streams.push(approvalStream, approvedCallStream);
+		const screen = render(PicoChatScreenHarness);
+
+		await send(screen, 'Remind me to buy milk');
+		await screen.getByRole('button', { exact: true, name: 'Allow once' }).click();
+		await expect.element(screen.getByText('Added: Buy milk.')).toBeVisible();
+		await vi.waitFor(isIdle);
+
+		expect(responseRequests).toHaveLength(2);
+		for (const header of [
+			HEADERS.X_PICO_CONVERSATION_ID_HEADER,
+			HEADERS.X_PICO_ITEM_ID_HEADER,
+			HEADERS.X_PICO_TIME_ZONE_HEADER
+		]) {
+			expect(named(header)).toEqual([null, null]);
+		}
 	});
 });

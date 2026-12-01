@@ -33,8 +33,17 @@ export const HEADERS = {
 	/** Header carrying this window's id on Pico Server chat requests; change notices name it as their origin */
 	X_PICO_CLIENT_ID_HEADER: 'X-Pico-Client-Id',
 
+	/** Header naming the Pico Server chat a chat request belongs to */
+	X_PICO_CONVERSATION_ID_HEADER: 'X-Pico-Conversation-Id',
+
+	/** Header naming the chat's current item when the turn started; the same for every request of the turn */
+	X_PICO_ITEM_ID_HEADER: 'X-Pico-Item-Id',
+
 	/** Response header naming Pico Server's record of the request, kept with the assistant message */
 	X_PICO_REQUEST_ID_HEADER: 'X-Pico-Request-Id',
+
+	/** Header carrying the browser's IANA time zone on Pico Server chat requests */
+	X_PICO_TIME_ZONE_HEADER: 'X-Pico-Time-Zone',
 
 	/** Header asking the server to encode a tool's output differently, e.g. read_file returning base64. */
 	X_RESP_TYPE_HEADER: 'x-resp-type',

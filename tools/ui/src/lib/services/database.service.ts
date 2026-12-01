@@ -9,6 +9,7 @@
  */
 
 import { localChatStore } from './local-chat-store';
+import { ServerChatStore } from './server-chat-store';
 import type { ChatStore, ChatStoreWriteOptions, ExportedConversation } from '$lib/types/database';
 import type { Group } from '$lib/types/groups';
 import { isAbortError } from '$lib/utils/abort';
@@ -122,6 +123,19 @@ export class DatabaseService {
 
 	static setConversationsGroup(ids: string[], groupId: string | null): Promise<void> {
 		return DatabaseService.call((store) => store.setConversationsGroup(ids, groupId));
+	}
+
+	/**
+	 * The chat and current item for chat requests to name, only while Pico Server keeps the chats.
+	 * Without an item the requests name the chat only.
+	 */
+	static storedChat(
+		convId: string,
+		currentItemId: string | null | undefined
+	): SettingsChatServiceOptions['storedChat'] {
+		if (!(DatabaseService.store instanceof ServerChatStore)) return undefined;
+
+		return { conversationId: convId, itemId: currentItemId || undefined };
 	}
 
 	static toggleConversationPin(id: string): Promise<boolean> {

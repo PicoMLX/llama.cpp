@@ -81,6 +81,8 @@ export interface SettingsSection {
 export interface SettingsChatServiceOptions {
 	stream?: boolean;
 	foregroundChat?: boolean;
+	// Pico Server chat and current item the request belongs to, sent as X-Pico-* headers
+	storedChat?: { conversationId: string; itemId?: string };
 	// Model (required in ROUTER mode, optional in MODEL mode)
 	model?: string;
 	// System message to inject
