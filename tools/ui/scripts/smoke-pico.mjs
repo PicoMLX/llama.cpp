@@ -491,7 +491,7 @@ try {
 		assert.ok(!page.url().includes('apikey='), 'Invite key must be removed after navigation');
 
 		if (!noticeAcknowledged) {
-			const notice = page.getByRole('alertdialog', { name: 'What This Server Records' });
+			const notice = page.getByRole('alertdialog', { name: 'What Pico logs' });
 
 			await expect(notice).toContainText('(smoke notice)');
 			await expect(notice.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute(
