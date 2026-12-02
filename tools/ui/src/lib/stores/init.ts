@@ -13,6 +13,7 @@ import { IS_PICO_BUILD, SETTINGS_KEYS } from '$lib/constants';
 import { MigrationService } from '$lib/services/migration.service';
 import { validateApiKey } from '$lib/utils/api-key-validation';
 import { consumeInviteApiKeyFromUrl } from '$lib/utils/invite-api-key';
+import { redeemPicoSetupTicket } from '$lib/utils/pico-setup-sign-in';
 
 let startup: Promise<void> | null = null;
 
@@ -41,6 +42,8 @@ export function initStores(): Promise<void> {
 		if (inviteApiKey) {
 			settingsStore.updateConfig(SETTINGS_KEYS.API_KEY, inviteApiKey);
 		}
+
+		if (IS_PICO_BUILD) await redeemPicoSetupTicket();
 
 		// before anything reads chats, so a saved Pico Server choice is in use from the first read
 		await chatStorageStore.initialize();

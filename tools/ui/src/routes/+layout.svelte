@@ -4,7 +4,14 @@
 	import { afterNavigate, goto } from '$app/navigation';
 	import { base } from '$app/paths';
 	import { page } from '$app/state';
-	import { DialogRecordingNotice, SidebarNavigation } from '$lib/components/app';
+	import {
+		DialogRecordingNotice,
+		ServerLoadingSplash,
+		SidebarNavigation
+	} from '$lib/components/app';
+	import PicoModelDownloads, {
+		type PicoDownloadStatus
+	} from '$lib/components/app/server/PicoModelDownloads.svelte';
 	import { PwaMetaTags, PwaRefreshAlert } from '$lib/components/pwa';
 	import * as Tooltip from '$lib/components/ui/tooltip';
 	import {
@@ -37,7 +44,9 @@
 		versionStore
 	} from '$lib/stores';
 	import { initStores } from '$lib/stores/init';
+	import { apiFetch } from '$lib/utils/api-fetch';
 	import { removeInviteApiKeyFromUrl } from '$lib/utils/invite-api-key';
+	import { removePicoSetupTicketFromUrl } from '$lib/utils/pico-setup-sign-in';
 	import { ModeWatcher } from 'mode-watcher';
 	import { untrack } from 'svelte';
 	import { onMount } from 'svelte';
@@ -47,6 +56,18 @@
 	let { children } = $props();
 
 	let storesInitialized = $state(false);
+	let downloadStatus = $state<PicoDownloadStatus | null>(null);
+	let checkingFirstModel = $state(true);
+	let reconnectingDownloads = $state(false);
+
+	let checkFirstModel = $derived(
+		IS_PICO_BUILD &&
+			serverStore.isPicoServer &&
+			page.status < 400 &&
+			(page.route.id === '/(chat)' || page.route.id === '/(chat)/chat/[id]')
+	);
+	let showDownloads = $derived(checkFirstModel && downloadStatus?.has_chat_model === false);
+	let showModelCheck = $derived(checkFirstModel && checkingFirstModel);
 
 	// migrations and store startup, ordered explicitly instead of import side effects
 	void initStores().then(() => {
@@ -133,6 +154,9 @@
 	// the models page returns to wherever it was reached from, by any kind of navigation
 	afterNavigate(() => {
 		removeInviteApiKeyFromUrl();
+
+		if (IS_PICO_BUILD) removePicoSetupTicketFromUrl();
+
 		uiStore.rememberModelsReturnRoute();
 	});
 
@@ -212,6 +236,85 @@
 				serverStore.fetch();
 			});
 		}
+	});
+
+	$effect(() => {
+		if (!checkFirstModel) return;
+
+		void settingsStore.config.apiKey;
+		checkingFirstModel = true;
+		downloadStatus = null;
+		reconnectingDownloads = false;
+
+		const controller = new AbortController();
+
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		let inFlight = false;
+
+		async function checkDownloads() {
+			if (inFlight || controller.signal.aborted || document.hidden) return;
+
+			inFlight = true;
+			clearTimeout(timer);
+
+			try {
+				const next = await apiFetch<PicoDownloadStatus>('/api/download-status', {
+					authOnly: true,
+					cache: 'no-store',
+					signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])
+				});
+
+				if (controller.signal.aborted) return;
+
+				// Older servers return status only for explicitly requested model IDs.
+				if (typeof next.has_chat_model !== 'boolean' || !Array.isArray(next.models)) return;
+
+				if (downloadStatus?.has_chat_model === false && next.has_chat_model) {
+					await serverStore.fetch({ background: true });
+
+					if (controller.signal.aborted) return;
+
+					if (!serverStore.error) await modelsStore.fetch(true);
+
+					if (controller.signal.aborted) return;
+
+					if (serverStore.error || modelsStore.error) {
+						reconnectingDownloads = true;
+
+						return;
+					}
+				}
+
+				downloadStatus = next;
+				reconnectingDownloads = false;
+			} catch {
+				if (!controller.signal.aborted) reconnectingDownloads = showDownloads;
+			} finally {
+				inFlight = false;
+
+				if (!controller.signal.aborted) {
+					checkingFirstModel = false;
+
+					if (showDownloads && !document.hidden) timer = setTimeout(checkDownloads, 1500);
+				}
+			}
+		}
+
+		function handleDownloadVisibility() {
+			if (document.hidden) clearTimeout(timer);
+			else void checkDownloads();
+		}
+
+		document.addEventListener('visibilitychange', handleDownloadVisibility);
+		window.addEventListener('pageshow', checkDownloads);
+		void checkDownloads();
+
+		return () => {
+			controller.abort();
+			clearTimeout(timer);
+			document.removeEventListener('visibilitychange', handleDownloadVisibility);
+			window.removeEventListener('pageshow', checkDownloads);
+		};
 	});
 
 	// List Pico Server's own tools once its props say it is Pico, and again for a new API key
@@ -349,26 +452,36 @@
 	<PwaMetaTags />
 </svelte:head>
 
-<svelte:window bind:innerHeight bind:innerWidth onkeydown={handleKeydown} />
+<svelte:window
+	bind:innerHeight
+	bind:innerWidth
+	onkeydown={showDownloads || showModelCheck ? undefined : handleKeydown}
+/>
 <svelte:document onvisibilitychange={handleVisibilityChange} />
 
 <Tooltip.Provider delayDuration={TOOLTIP_DELAY_DURATION}>
-	<div class="flex flex-col md:flex-row">
-		<SidebarNavigation />
+	{#if showDownloads && downloadStatus}
+		<PicoModelDownloads reconnecting={reconnectingDownloads} status={downloadStatus} />
+	{:else if showModelCheck}
+		<ServerLoadingSplash class="min-h-dvh" />
+	{:else}
+		<div class="flex flex-col md:flex-row">
+			<SidebarNavigation />
 
-		<!-- min-w-0 lets the chat column shrink below its content width, so wide
-		     code blocks and tables scroll inside their own containers instead of
-		     stretching the page into a horizontal scrollbar -->
-		<div class="min-w-0 flex-1">
-			{@render children?.()}
+			<!-- min-w-0 lets the chat column shrink below its content width, so wide
+			     code blocks and tables scroll inside their own containers instead of
+			     stretching the page into a horizontal scrollbar -->
+			<div class="min-w-0 flex-1">
+				{@render children?.()}
+			</div>
 		</div>
-	</div>
+
+		<DialogRecordingNotice />
+	{/if}
 
 	<ModeWatcher />
 
 	<Toaster closeButton richColors />
-
-	<DialogRecordingNotice />
 </Tooltip.Provider>
 
 <!-- PWA update prompt + version -->
