@@ -71,12 +71,15 @@ const statuses = new Map([
 	['smoke/test-4bit', 'loaded'],
 	['smoke/second-4bit', 'unloaded']
 ]);
+const setupTicket = '03b9cfbf-36bb-40a9-a61c-fd28705528ef';
+const modelSettingsURL = 'picoaiserver://settings/models';
 
 let mode = 'model';
+let downloadRows = [];
 // the account in the chat context has not seen the recording notice yet
 let noticeAcknowledged = true;
 
-function props(model = 'smoke/test-4bit') {
+function props(model = statuses.keys().next().value ?? '') {
 	return {
 		bos_token: '',
 		build_info: 'Pico packaging smoke',
@@ -120,7 +123,9 @@ const server = http.createServer(async (request, response) => {
 		auth: request.headers.authorization,
 		body: body ? JSON.parse(body) : null,
 		method: request.method,
-		path: url.pathname
+		path: url.pathname,
+		savedKey: request.headers['x-api-key'],
+		setupTicket: request.headers['x-pico-setup-ticket']
 	};
 
 	requests.push(record);
@@ -133,6 +138,32 @@ const server = http.createServer(async (request, response) => {
 		if (record.auth !== `Bearer ${token}`) return json({ error: 'Invalid API key' }, 401);
 
 		return json(props(url.searchParams.get('model') ?? undefined));
+	}
+
+	if (url.pathname === '/api/download-status') {
+		if (record.auth !== `Bearer ${token}`) return json({ error: 'Invalid API key' }, 401);
+
+		return json({
+			can_open_settings: !lanHTTP,
+			has_chat_model: statuses.size > 0,
+			models: downloadRows,
+			open_settings_url: lanHTTP ? null : modelSettingsURL
+		});
+	}
+
+	if (url.pathname === '/api/setup-sign-in') {
+		if (record.method !== 'POST' || lanHTTP || record.setupTicket !== setupTicket) {
+			return json({ error: 'Invalid setup ticket' }, 403);
+		}
+
+		const hasValidKey = record.savedKey === token;
+
+		response.writeHead(hasValidKey ? 204 : 200, {
+			'Cache-Control': 'no-store',
+			'Content-Type': 'text/plain; charset=utf-8'
+		});
+
+		return response.end(hasValidKey ? undefined : token);
 	}
 
 	if (url.pathname === '/v1/models') {
@@ -455,6 +486,103 @@ async function assertPicoMobile(browser) {
 	}
 }
 
+async function assertFirstModelFlow(browser) {
+	const firstModelOrigin = lanHTTP ? origin : `http://localhost:${server.address().port}`;
+	const installed = [...statuses];
+	const context = await browser.newContext({
+		locale: 'en-US',
+		viewport: { height: 700, width: 320 }
+	});
+	const page = await context.newPage();
+	const downloads = page.getByRole('heading', { exact: true, name: 'Downloads' });
+	const settings = page.getByRole('link', { exact: true, name: 'Open Model Settings' });
+	const composer = page.locator('textarea:visible,[contenteditable="true"]:visible').first();
+	const firstModel = {
+		model_id: 'smoke/test-4bit',
+		model_name: 'Smoke Test 4B',
+		progress: 0.42,
+		state: 'downloading'
+	};
+	const queuedModel = {
+		model_id: 'smoke/second-4bit',
+		model_name: 'Smoke Second 4B',
+		progress: null,
+		state: 'queued'
+	};
+
+	page.on('pageerror', (error) => pageErrors.push(String(error)));
+	mode = 'model';
+	statuses.clear();
+
+	try {
+		const beforeAccess = requests.length;
+
+		await page.goto(firstModelOrigin);
+		await expect(page.getByLabel('Access Key', { exact: true })).toBeVisible();
+		await expect(downloads).toHaveCount(0);
+		assert.ok(!requests.slice(beforeAccess).some(({ path }) => path === '/api/download-status'));
+
+		await page.goto('about:blank');
+		const beforeSignIn = requests.length;
+		const authFragment = lanHTTP ? `apikey=${token}` : `setupTicket=${setupTicket}`;
+
+		await page.goto(`${firstModelOrigin}/#?${authFragment}`);
+		await expect(downloads).toBeVisible();
+		await expect(composer).toHaveCount(0);
+		await expect(page).not.toHaveURL(/setupTicket=|apikey=/i);
+		await assertNoHorizontalOverflow(page, 'first model setup');
+
+		if (lanHTTP) {
+			await expect(settings).toHaveCount(0);
+			await expect(page.getByRole('status').getByText(/Ask the person running Pico/)).toBeVisible();
+		} else {
+			await expect(settings).toHaveAttribute('href', modelSettingsURL);
+			assert.ok(
+				requests
+					.slice(beforeSignIn)
+					.some(
+						({ method, path, setupTicket: ticket }) =>
+							path === '/api/setup-sign-in' && method === 'POST' && ticket === setupTicket
+					)
+			);
+			assert.equal(
+				requests.slice(beforeSignIn).find(({ path }) => path === '/props')?.auth,
+				`Bearer ${token}`
+			);
+			assert.equal(
+				await page.evaluate(
+					() => JSON.parse(localStorage.getItem('LlamaUi.config') ?? '{}').apiKey
+				),
+				token
+			);
+		}
+
+		// Model downloads can be started after the browser opened and from another client.
+		downloadRows = [firstModel, queuedModel];
+		await expect(page.getByText(firstModel.model_name, { exact: true })).toBeVisible();
+		await expect(page.getByText('42%', { exact: true })).toBeVisible();
+		await expect(page.getByRole('progressbar', { name: firstModel.model_name })).toHaveAttribute(
+			'value',
+			'0.42'
+		);
+		await expect(page.getByText(queuedModel.model_name, { exact: true })).toBeVisible();
+		await expect(page.getByText('Queued', { exact: true })).toBeVisible();
+		await expect(composer).toHaveCount(0);
+
+		// One usable model is enough to open chat, even while another is waiting.
+		statuses.set(firstModel.model_id, 'unloaded');
+		downloadRows = [queuedModel];
+		await expect(composer).toBeVisible();
+		await expect(downloads).toHaveCount(0);
+		await expect(page.locator('form').getByLabel('Response model')).toHaveText(/test/i);
+	} finally {
+		await context.close();
+		statuses.clear();
+		for (const [id, status] of installed) statuses.set(id, status);
+		downloadRows = [];
+	}
+}
+
 let browser;
 
 try {
@@ -465,6 +593,8 @@ try {
 			? { args: ['--host-resolver-rules=MAP pico.test 127.0.0.1', '--no-proxy-server'] }
 			: {})
 	});
+	await assertFirstModelFlow(browser);
+
 	for (const suffix of ['/#?apikey=', '/#/?apikey=', '/?apikey=']) {
 		const context = await browser.newContext({
 			locale: 'en-US',
@@ -505,6 +635,7 @@ try {
 
 		await expect(page.getByRole('alertdialog')).toHaveCount(0);
 		await assertPicoChatSurface(page);
+		await expect(page.getByRole('heading', { exact: true, name: 'Downloads' })).toHaveCount(0);
 
 		if (suffix === '/#/?apikey=') {
 			await page
@@ -666,7 +797,7 @@ try {
 	assert.deepEqual(pageErrors, []);
 	assert.deepEqual(missingAssets, []);
 	console.log(
-		`Pico packaged UI smoke passed (${lanHTTP ? 'LAN HTTP' : 'loopback'}): assets, Pico badge, Pico UX, mobile navigation and attachments, saved-profile migration, settings autosave, access validation, invite authentication, recording notice, Responses with request ids, model lifecycle.`
+		`Pico packaged UI smoke passed (${lanHTTP ? 'LAN HTTP' : 'loopback'}): assets, Pico badge, Pico UX, mobile navigation and attachments, saved-profile migration, settings autosave, access validation, invite authentication, recording notice, Responses with request ids, first-model downloads, model lifecycle.`
 	);
 } finally {
 	await browser?.close();
