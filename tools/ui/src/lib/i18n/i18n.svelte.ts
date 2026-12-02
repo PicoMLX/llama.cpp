@@ -37,6 +37,8 @@ const CORE_ENGLISH_MESSAGES: Messages = {
 	'pico.card.show_code': 'Show Code',
 	'pico.card.show_preview': 'Show Preview',
 	'pico.card.unavailable': 'Preview unavailable. You can still view and copy the code.',
+	'pico.dashboard.title': 'Dashboard',
+	'pico.dashboard.unavailable': 'Dashboard unavailable',
 	'pico.downloads.cancelling': 'Cancelling...',
 	'pico.downloads.empty_local': 'Download a chat model in Pico to start chatting.',
 	'pico.downloads.empty_remote':

@@ -11,6 +11,8 @@ export const URL_PARAMS = {
 export const ROUTES = {
 	/** Chat base — for dynamic chat URLs use RouterService. */
 	CHAT: '#/chat',
+	/** Pico Server dashboard. */
+	DASHBOARD: '#/dashboard',
 	/** MCP servers. */
 	MCP_SERVERS: '#/mcp-servers',
 	/** Models manager. */
@@ -20,6 +22,8 @@ export const ROUTES = {
 	/** Root — start of the app. */
 	START: '#/'
 } as const;
+
+export const DASHBOARD_ROUTE_ID = '/dashboard';
 
 /** SvelteKit route id of the models manager, as `page.route.id` reports it. */
 export const MODELS_ROUTE_ID = '/models';
