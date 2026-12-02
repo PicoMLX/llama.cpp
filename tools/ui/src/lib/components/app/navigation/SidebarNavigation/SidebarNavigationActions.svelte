@@ -4,6 +4,7 @@
 	import { ActionIcon, KeyboardShortcutInfo } from '$lib/components/app';
 	import { Button } from '$lib/components/ui/button';
 	import {
+		DASHBOARD_ROUTE_ID,
 		ICON_CLASS_DEFAULT,
 		ICON_STRIP_TRANSITION_DELAY_MULTIPLIER,
 		ICON_STRIP_TRANSITION_DURATION,
@@ -11,7 +12,8 @@
 		SIDEBAR_ACTIONS_ITEMS
 	} from '$lib/constants';
 	import { SidebarAction, TooltipSide } from '$lib/enums';
-	import { deviceStore } from '$lib/stores';
+	import { t } from '$lib/i18n';
+	import { deviceStore, serverStore } from '$lib/stores';
 	import type { DesktopIconStripItem } from '$lib/types';
 	import type { Component } from 'svelte';
 	import { onMount } from 'svelte';
@@ -38,6 +40,10 @@
 	// the models manager stays desktop-only: a phone picks its models in the selector
 	const actions = $derived(
 		SIDEBAR_ACTIONS_ITEMS.filter((item) => {
+			if (item.activeRouteId === DASHBOARD_ROUTE_ID) {
+				return IS_PICO_BUILD && !footer && serverStore.dashboardAvailable === true;
+			}
+
 			if (IS_PICO_BUILD) {
 				return footer
 					? item.action === SidebarAction.SETTINGS
@@ -108,6 +114,8 @@
 >
 	{#each actions as item, i (item.tooltip)}
 		{@const isActive = isItemActive(item)}
+		{@const label =
+			item.activeRouteId === DASHBOARD_ROUTE_ID ? t('pico.dashboard.title') : item.tooltip}
 		{@const itemOnClick = itemClickHandler(item)}
 		{@const itemTransition = {
 			delay: !initialized ? i * ICON_STRIP_TRANSITION_DELAY_MULTIPLIER : 0,
@@ -119,18 +127,21 @@
 			<div transition:fade={itemTransition}>
 				{#if iconOnly}
 					<ActionIcon
-						ariaLabel={item.tooltip}
-						class="h-11 w-11 rounded-full pointer-events-auto hover:bg-accent!"
+						ariaLabel={label}
+						class="h-11 w-11 rounded-full pointer-events-auto hover:bg-accent! {isActive
+							? 'bg-accent text-accent-foreground'
+							: ''}"
 						href={item.route}
 						icon={item.icon}
 						iconSize={ICON_CLASS_DEFAULT}
 						onclick={itemOnClick}
 						size="lg"
-						tooltip={item.tooltip}
+						tooltip={label}
 						tooltipSide={TooltipSide.RIGHT}
 					/>
 				{:else}
 					<Button
+						aria-current={isActive && item.route ? 'page' : undefined}
 						class="w-full min-w-9 justify-between px-2 backdrop-blur-none! hover:[&>kbd]:opacity-100 {isActive
 							? 'bg-accent text-accent-foreground'
 							: ''}"
@@ -146,7 +157,7 @@
 								<span
 									in:fade={itemTransition}
 									out:fade={itemTransition}
-									class="min-w-0 truncate opacity-(--sidebar-fade)">{item.tooltip}</span
+									class="min-w-0 truncate opacity-(--sidebar-fade)">{label}</span
 								>
 							{/if}
 						</span>
