@@ -486,6 +486,18 @@ async function assertPicoMobile(browser) {
 	}
 }
 
+async function failFirstDownloadStatus(page, beforeFailure) {
+	await page.route(
+		'**/api/download-status',
+		(route) => {
+			beforeFailure?.();
+
+			return route.fulfill({ json: { error: 'Temporarily unavailable' }, status: 503 });
+		},
+		{ times: 1 }
+	);
+}
+
 async function assertFirstModelFlow(browser) {
 	const firstModelOrigin = lanHTTP ? origin : `http://localhost:${server.address().port}`;
 	const installed = [...statuses];
@@ -526,8 +538,15 @@ async function assertFirstModelFlow(browser) {
 		const beforeSignIn = requests.length;
 		const authFragment = lanHTTP ? `apikey=${token}` : `setupTicket=${setupTicket}`;
 
+		await failFirstDownloadStatus(page);
+		const failedFirstCheck = page.waitForResponse(
+			(response) =>
+				new URL(response.url()).pathname === '/api/download-status' && response.status() === 503
+		);
+
 		await page.goto(`${firstModelOrigin}/#?${authFragment}`);
-		await expect(downloads).toBeVisible();
+		await failedFirstCheck;
+		await expect(downloads).toBeVisible({ timeout: 10000 });
 		await expect(composer).toHaveCount(0);
 		await expect(page).not.toHaveURL(/setupTicket=|apikey=/i);
 		await assertNoHorizontalOverflow(page, 'first model setup');
@@ -575,6 +594,15 @@ async function assertFirstModelFlow(browser) {
 		await expect(composer).toBeVisible();
 		await expect(downloads).toHaveCount(0);
 		await expect(page.locator('form').getByLabel('Response model')).toHaveText(/test/i);
+
+		// The first successful check can find a model newer than the initial server props.
+		await page.goto('about:blank');
+		statuses.clear();
+		await failFirstDownloadStatus(page, () => statuses.set(firstModel.model_id, 'unloaded'));
+		await page.goto(firstModelOrigin);
+		await expect(page.locator('form').getByLabel('Response model')).toHaveText(/test/i);
+		await expect(composer).toBeVisible();
+		await expect(downloads).toHaveCount(0);
 	} finally {
 		await context.close();
 		statuses.clear();
@@ -595,7 +623,11 @@ try {
 	});
 	await assertFirstModelFlow(browser);
 
-	for (const suffix of ['/#?apikey=', '/#/?apikey=', '/?apikey=']) {
+	for (const [suffix, legacyStatus] of [
+		['/#?apikey=', { json: { all_complete: true, can_open_settings: false, models: [] } }],
+		['/#/?apikey=', null],
+		['/?apikey=', { body: 'Not Found', contentType: 'text/plain', status: 404 }]
+	]) {
 		const context = await browser.newContext({
 			locale: 'en-US',
 			viewport: { height: 1000, width: 1440 }
@@ -604,6 +636,16 @@ try {
 		const first = requests.length;
 
 		noticeAcknowledged = suffix !== '/#/?apikey=';
+
+		let legacyChecks = 0;
+
+		if (legacyStatus) {
+			await page.route('**/api/download-status', (route) => {
+				legacyChecks++;
+
+				return route.fulfill(legacyStatus);
+			});
+		}
 
 		page.on('pageerror', (error) => pageErrors.push(String(error)));
 		await page.goto(`${origin}${suffix}${token}`, { waitUntil: 'networkidle' });
@@ -614,6 +656,9 @@ try {
 		}
 
 		await page.locator('textarea:visible,[contenteditable="true"]:visible').first().waitFor();
+
+		if (legacyStatus) assert.ok(legacyChecks > 0, 'The legacy download endpoint must be exercised');
+
 		assert.equal(
 			requests.slice(first).find(({ path }) => path === '/props')?.auth,
 			`Bearer ${token}`

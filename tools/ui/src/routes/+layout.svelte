@@ -44,7 +44,7 @@
 		versionStore
 	} from '$lib/stores';
 	import { initStores } from '$lib/stores/init';
-	import { apiFetch } from '$lib/utils/api-fetch';
+	import { ApiError, apiFetch } from '$lib/utils/api-fetch';
 	import { removeInviteApiKeyFromUrl } from '$lib/utils/invite-api-key';
 	import { removePicoSetupTicketFromUrl } from '$lib/utils/pico-setup-sign-in';
 	import { ModeWatcher } from 'mode-watcher';
@@ -250,6 +250,7 @@
 
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		let inFlight = false;
+		let retryInitialCheck = false;
 
 		async function checkDownloads() {
 			if (inFlight || controller.signal.aborted || document.hidden) return;
@@ -267,9 +268,13 @@
 				if (controller.signal.aborted) return;
 
 				// Older servers return status only for explicitly requested model IDs.
-				if (typeof next.has_chat_model !== 'boolean' || !Array.isArray(next.models)) return;
+				if (typeof next?.has_chat_model !== 'boolean' || !Array.isArray(next.models)) {
+					retryInitialCheck = false;
 
-				if (downloadStatus?.has_chat_model === false && next.has_chat_model) {
+					return;
+				}
+
+				if (next.has_chat_model && (showDownloads || retryInitialCheck)) {
 					await serverStore.fetch({ background: true });
 
 					if (controller.signal.aborted) return;
@@ -286,16 +291,27 @@
 				}
 
 				downloadStatus = next;
+				retryInitialCheck = false;
 				reconnectingDownloads = false;
-			} catch {
-				if (!controller.signal.aborted) reconnectingDownloads = showDownloads;
+			} catch (error) {
+				if (!controller.signal.aborted) {
+					reconnectingDownloads = showDownloads;
+					retryInitialCheck =
+						downloadStatus === null &&
+						(!(error instanceof ApiError) ||
+							error.status === 408 ||
+							error.status === 429 ||
+							(error.status >= 500 && error.status !== 501));
+				}
 			} finally {
 				inFlight = false;
 
 				if (!controller.signal.aborted) {
-					checkingFirstModel = false;
+					checkingFirstModel = retryInitialCheck;
 
-					if (showDownloads && !document.hidden) timer = setTimeout(checkDownloads, 1500);
+					if ((showDownloads || retryInitialCheck) && !document.hidden) {
+						timer = setTimeout(checkDownloads, 1500);
+					}
 				}
 			}
 		}
