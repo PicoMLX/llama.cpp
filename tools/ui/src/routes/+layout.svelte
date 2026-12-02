@@ -15,6 +15,7 @@
 	import { PwaMetaTags, PwaRefreshAlert } from '$lib/components/pwa';
 	import * as Tooltip from '$lib/components/ui/tooltip';
 	import {
+		DASHBOARD_ROUTE_ID,
 		FAVICON_PATHS,
 		FAVICON_SELECTORS,
 		HEADERS,
@@ -44,7 +45,8 @@
 		versionStore
 	} from '$lib/stores';
 	import { initStores } from '$lib/stores/init';
-	import { apiFetch } from '$lib/utils/api-fetch';
+	import { ApiError, apiFetch } from '$lib/utils/api-fetch';
+	import { getAuthHeaders } from '$lib/utils/api-headers';
 	import { removeInviteApiKeyFromUrl } from '$lib/utils/invite-api-key';
 	import { removePicoSetupTicketFromUrl } from '$lib/utils/pico-setup-sign-in';
 	import { ModeWatcher } from 'mode-watcher';
@@ -183,7 +185,8 @@
 			if (
 				(page.route.id === '/(chat)' ||
 					page.route.id === '/(chat)/chat/[id]' ||
-					page.route.id === MODELS_ROUTE_ID) &&
+					page.route.id === MODELS_ROUTE_ID ||
+					page.route.id === DASHBOARD_ROUTE_ID) &&
 				page.status !== 401 &&
 				page.status !== 403
 			) {
@@ -250,6 +253,7 @@
 
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		let inFlight = false;
+		let retryInitialCheck = false;
 
 		async function checkDownloads() {
 			if (inFlight || controller.signal.aborted || document.hidden) return;
@@ -267,9 +271,13 @@
 				if (controller.signal.aborted) return;
 
 				// Older servers return status only for explicitly requested model IDs.
-				if (typeof next.has_chat_model !== 'boolean' || !Array.isArray(next.models)) return;
+				if (typeof next?.has_chat_model !== 'boolean' || !Array.isArray(next.models)) {
+					retryInitialCheck = false;
 
-				if (downloadStatus?.has_chat_model === false && next.has_chat_model) {
+					return;
+				}
+
+				if (next.has_chat_model && (showDownloads || retryInitialCheck)) {
 					await serverStore.fetch({ background: true });
 
 					if (controller.signal.aborted) return;
@@ -286,16 +294,27 @@
 				}
 
 				downloadStatus = next;
+				retryInitialCheck = false;
 				reconnectingDownloads = false;
-			} catch {
-				if (!controller.signal.aborted) reconnectingDownloads = showDownloads;
+			} catch (error) {
+				if (!controller.signal.aborted) {
+					reconnectingDownloads = showDownloads;
+					retryInitialCheck =
+						downloadStatus === null &&
+						(!(error instanceof ApiError) ||
+							error.status === 408 ||
+							error.status === 429 ||
+							(error.status >= 500 && error.status !== 501));
+				}
 			} finally {
 				inFlight = false;
 
 				if (!controller.signal.aborted) {
-					checkingFirstModel = false;
+					checkingFirstModel = retryInitialCheck;
 
-					if (showDownloads && !document.hidden) timer = setTimeout(checkDownloads, 1500);
+					if ((showDownloads || retryInitialCheck) && !document.hidden) {
+						timer = setTimeout(checkDownloads, 1500);
+					}
 				}
 			}
 		}
@@ -315,6 +334,38 @@
 			document.removeEventListener('visibilitychange', handleDownloadVisibility);
 			window.removeEventListener('pageshow', checkDownloads);
 		};
+	});
+
+	$effect(() => {
+		if (!IS_PICO_BUILD || !storesInitialized) return;
+
+		serverStore.dashboardAvailable = null;
+
+		if (!serverStore.isPicoServer || page.status >= 400) return;
+
+		const controller = new AbortController();
+
+		// Dashboard requests stay on this Mac, including on a cluster member.
+		void fetch(base + '/api/dashboard/access', {
+			cache: 'no-store',
+			credentials: 'omit',
+			headers: getAuthHeaders(),
+			redirect: 'error',
+			signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])
+		})
+			.then((response) => {
+				if (controller.signal.aborted) return;
+
+				const access = response.headers.get('X-Pico-Dashboard-Access');
+
+				serverStore.dashboardAvailable =
+					response.status === 204 && (access === 'full' || access === 'overview');
+			})
+			.catch(() => {
+				if (!controller.signal.aborted) serverStore.dashboardAvailable = false;
+			});
+
+		return () => controller.abort();
 	});
 
 	// List Pico Server's own tools once its props say it is Pico, and again for a new API key

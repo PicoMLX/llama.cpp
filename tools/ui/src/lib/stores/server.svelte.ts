@@ -13,6 +13,7 @@ import { ApiError } from '$lib/utils';
 const LOADING_RETRY_INTERVAL_MS = 1000;
 
 class ServerStore {
+	dashboardAvailable = $state<boolean | null>(null);
 	error = $state<string | null>(null);
 	loading = $state(false);
 	props = $state<ApiLlamaCppServerProps | null>(null);
@@ -65,6 +66,7 @@ class ServerStore {
 
 	clear(): void {
 		this.clearRetryTimer();
+		this.dashboardAvailable = null;
 		this.props = null;
 		this.error = null;
 		this.status = null;

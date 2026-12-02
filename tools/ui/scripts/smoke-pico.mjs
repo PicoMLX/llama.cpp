@@ -75,6 +75,7 @@ const setupTicket = '03b9cfbf-36bb-40a9-a61c-fd28705528ef';
 const modelSettingsURL = 'picoaiserver://settings/models';
 
 let mode = 'model';
+let dashboardAccess = 'full';
 let downloadRows = [];
 // the account in the chat context has not seen the recording notice yet
 let noticeAcknowledged = true;
@@ -149,6 +150,49 @@ const server = http.createServer(async (request, response) => {
 			models: downloadRows,
 			open_settings_url: lanHTTP ? null : modelSettingsURL
 		});
+	}
+
+	if (url.pathname === '/api/dashboard/access' || url.pathname === '/api/dashboard/snapshot') {
+		if (record.auth !== `Bearer ${token}`) return json({ error: 'Invalid API key' }, 401);
+
+		if (!dashboardAccess) return json({ error: 'Dashboard unavailable' }, 403);
+
+		const headers = { 'X-Pico-Dashboard-Access': dashboardAccess };
+
+		if (url.pathname === '/api/dashboard/access') {
+			response.writeHead(204, headers);
+
+			return response.end();
+		}
+
+		response.writeHead(200, { ...headers, 'Content-Type': 'application/json' });
+
+		return response.end('{}');
+	}
+
+	if (url.pathname === '/dashboard/') {
+		if (url.search !== '?embedded=1') return json({ error: 'Expected embedded dashboard' }, 400);
+
+		response.writeHead(200, { 'Content-Type': 'text/html', 'X-Frame-Options': 'SAMEORIGIN' });
+
+		return response.end(`<!doctype html>
+<html lang="en">
+  <meta charset="utf-8">
+  <title>Dashboard fixture</title>
+  <h1>Dashboard fixture</h1>
+  <p role="status">Waiting for access</p>
+  <script>
+    addEventListener('message', async (event) => {
+      if (event.origin !== location.origin || event.source !== parent ||
+          event.data?.type !== 'pico:dashboard-connect') return;
+      const response = await fetch('/api/dashboard/snapshot', {
+        headers: { Authorization: 'Bearer ' + event.data.token }
+      });
+      document.querySelector('[role="status"]').textContent =
+        response.headers.get('X-Pico-Dashboard-Access') ?? 'Dashboard unavailable';
+    });
+  </script>
+</html>`);
 	}
 
 	if (url.pathname === '/api/setup-sign-in') {
@@ -486,6 +530,18 @@ async function assertPicoMobile(browser) {
 	}
 }
 
+async function failFirstDownloadStatus(page, beforeFailure) {
+	await page.route(
+		'**/api/download-status',
+		(route) => {
+			beforeFailure?.();
+
+			return route.fulfill({ json: { error: 'Temporarily unavailable' }, status: 503 });
+		},
+		{ times: 1 }
+	);
+}
+
 async function assertFirstModelFlow(browser) {
 	const firstModelOrigin = lanHTTP ? origin : `http://localhost:${server.address().port}`;
 	const installed = [...statuses];
@@ -526,8 +582,15 @@ async function assertFirstModelFlow(browser) {
 		const beforeSignIn = requests.length;
 		const authFragment = lanHTTP ? `apikey=${token}` : `setupTicket=${setupTicket}`;
 
+		await failFirstDownloadStatus(page);
+		const failedFirstCheck = page.waitForResponse(
+			(response) =>
+				new URL(response.url()).pathname === '/api/download-status' && response.status() === 503
+		);
+
 		await page.goto(`${firstModelOrigin}/#?${authFragment}`);
-		await expect(downloads).toBeVisible();
+		await failedFirstCheck;
+		await expect(downloads).toBeVisible({ timeout: 10000 });
 		await expect(composer).toHaveCount(0);
 		await expect(page).not.toHaveURL(/setupTicket=|apikey=/i);
 		await assertNoHorizontalOverflow(page, 'first model setup');
@@ -575,11 +638,110 @@ async function assertFirstModelFlow(browser) {
 		await expect(composer).toBeVisible();
 		await expect(downloads).toHaveCount(0);
 		await expect(page.locator('form').getByLabel('Response model')).toHaveText(/test/i);
+
+		// The first successful check can find a model newer than the initial server props.
+		await page.goto('about:blank');
+		statuses.clear();
+		await failFirstDownloadStatus(page, () => statuses.set(firstModel.model_id, 'unloaded'));
+		await page.goto(firstModelOrigin);
+		await expect(page.locator('form').getByLabel('Response model')).toHaveText(/test/i);
+		await expect(composer).toBeVisible();
+		await expect(downloads).toHaveCount(0);
 	} finally {
 		await context.close();
 		statuses.clear();
 		for (const [id, status] of installed) statuses.set(id, status);
 		downloadRows = [];
+	}
+}
+
+async function assertPicoDashboard(browser) {
+	const initialAccess = dashboardAccess;
+
+	try {
+		for (const access of ['full', 'overview', null]) {
+			dashboardAccess = access;
+			const mobile = access === 'overview';
+			const context = await browser.newContext({
+				locale: 'en-US',
+				viewport: { height: 700, width: mobile ? 390 : 1440 }
+			});
+
+			try {
+				const page = await context.newPage();
+				const sidebar = page.locator('aside');
+				const newChat = sidebar.getByRole('button', { name: /^New chat/ });
+				const search = sidebar.getByRole('button', { name: /^Search/ });
+				const dashboard = sidebar
+					.getByRole('link', { exact: true, name: 'Dashboard' })
+					.or(sidebar.getByRole('button', { exact: true, name: 'Dashboard' }));
+				const iframe = page.locator('iframe[title="Dashboard"]');
+				const composer = page.locator('textarea:visible,[contenteditable="true"]:visible').first();
+				const firstRequest = requests.length;
+				const accessResponse = page.waitForResponse(
+					(response) => new URL(response.url()).pathname === '/api/dashboard/access'
+				);
+
+				page.on('pageerror', (error) => pageErrors.push(String(error)));
+				await page.goto(`${origin}/#?apikey=${token}`);
+				await expect(composer).toBeVisible();
+				assert.equal((await accessResponse).status(), access ? 204 : 403);
+
+				if (!access) {
+					await expect(dashboard).toHaveCount(0);
+					await page.goto(`${origin}/#/dashboard`, { waitUntil: 'networkidle' });
+					await expect(page.getByRole('heading', { name: 'Dashboard unavailable' })).toBeVisible();
+					await expect(iframe).toHaveCount(0);
+
+					continue;
+				}
+
+				await expect(dashboard).toBeVisible();
+				const actions = newChat.or(dashboard).or(search);
+
+				await expect(actions).toHaveCount(3);
+				await expect(actions.nth(0)).toHaveAccessibleName(/^New chat/);
+				await expect(actions.nth(1)).toHaveAccessibleName('Dashboard');
+				await expect(actions.nth(2)).toHaveAccessibleName(/^Search/);
+
+				if (mobile) {
+					await page.getByRole('button', { exact: true, name: 'Expand navigation' }).click();
+					await expect(
+						page.getByRole('button', { exact: true, name: 'Collapse navigation' })
+					).toBeVisible();
+				}
+
+				await dashboard.click();
+				await expect(page).toHaveURL(/#\/dashboard$/);
+				await expect(iframe).toBeVisible();
+				await expect(iframe).toHaveAttribute('src', '/dashboard/?embedded=1');
+				await expect(iframe.contentFrame().getByRole('status')).toHaveText(access);
+				await expect(composer).toHaveCount(0);
+				await expect(newChat).toBeVisible();
+				await assertNoHorizontalOverflow(page, 'dashboard');
+
+				assert.equal(
+					requests.slice(firstRequest).find(({ path }) => path === '/api/dashboard/snapshot')?.auth,
+					`Bearer ${token}`
+				);
+
+				if (mobile) {
+					await expect(
+						page.getByRole('button', { exact: true, name: 'Expand navigation' })
+					).toBeVisible();
+					await newChat.click();
+				} else {
+					await page.goBack();
+				}
+
+				await expect(composer).toBeVisible();
+				await expect(iframe).toHaveCount(0);
+			} finally {
+				await context.close();
+			}
+		}
+	} finally {
+		dashboardAccess = initialAccess;
 	}
 }
 
@@ -595,7 +757,13 @@ try {
 	});
 	await assertFirstModelFlow(browser);
 
-	for (const suffix of ['/#?apikey=', '/#/?apikey=', '/?apikey=']) {
+	await assertPicoDashboard(browser);
+
+	for (const [suffix, legacyStatus] of [
+		['/#?apikey=', { json: { all_complete: true, can_open_settings: false, models: [] } }],
+		['/#/?apikey=', null],
+		['/?apikey=', { body: 'Not Found', contentType: 'text/plain', status: 404 }]
+	]) {
 		const context = await browser.newContext({
 			locale: 'en-US',
 			viewport: { height: 1000, width: 1440 }
@@ -604,6 +772,16 @@ try {
 		const first = requests.length;
 
 		noticeAcknowledged = suffix !== '/#/?apikey=';
+
+		let legacyChecks = 0;
+
+		if (legacyStatus) {
+			await page.route('**/api/download-status', (route) => {
+				legacyChecks++;
+
+				return route.fulfill(legacyStatus);
+			});
+		}
 
 		page.on('pageerror', (error) => pageErrors.push(String(error)));
 		await page.goto(`${origin}${suffix}${token}`, { waitUntil: 'networkidle' });
@@ -614,6 +792,9 @@ try {
 		}
 
 		await page.locator('textarea:visible,[contenteditable="true"]:visible').first().waitFor();
+
+		if (legacyStatus) assert.ok(legacyChecks > 0, 'The legacy download endpoint must be exercised');
+
 		assert.equal(
 			requests.slice(first).find(({ path }) => path === '/props')?.auth,
 			`Bearer ${token}`
@@ -761,6 +942,7 @@ try {
 	assert.ok(requests.some(({ path }) => path === '/models/load'));
 	assert.ok(requests.some(({ path }) => path === '/models/unload'));
 	assert.ok(!requests.some(({ path }) => path === '/models/sse'));
+	await context.close();
 	const accessContext = await browser.newContext({ locale: 'en-US' });
 	const accessPage = await accessContext.newPage();
 
@@ -797,9 +979,11 @@ try {
 	assert.deepEqual(pageErrors, []);
 	assert.deepEqual(missingAssets, []);
 	console.log(
-		`Pico packaged UI smoke passed (${lanHTTP ? 'LAN HTTP' : 'loopback'}): assets, Pico badge, Pico UX, mobile navigation and attachments, saved-profile migration, settings autosave, access validation, invite authentication, recording notice, Responses with request ids, first-model downloads, model lifecycle.`
+		`Pico packaged UI smoke passed (${lanHTTP ? 'LAN HTTP' : 'loopback'}): assets, Pico badge, Pico UX, mobile navigation and attachments, saved-profile migration, settings autosave, access validation, invite authentication, recording notice, Responses with request ids, first-model downloads, dashboard access and navigation, model lifecycle.`
 	);
 } finally {
-	await browser?.close();
-	await new Promise((done) => server.close(done));
+	const serverClosed = new Promise((done) => server.close(done));
+
+	server.closeAllConnections();
+	await Promise.all([browser?.close(), serverClosed]);
 }

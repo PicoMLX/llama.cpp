@@ -677,6 +677,7 @@
 					class="ml-2 mr-auto flex-row!"
 					iconOnly
 					onAction={handleSidebarAction}
+					onNavigate={scheduleMobileCollapse}
 				/>
 			{/if}
 
