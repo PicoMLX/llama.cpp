@@ -104,7 +104,9 @@
 							{@const permissionKey = entry.key}
 							{@const neverAsks = entry.pico ? !entry.pico.approvalRequired : false}
 							<!-- a scheduled task acts later with nobody watching, so each one is approved -->
-							{@const alwaysAsks = Boolean(entry.pico) && isPicoSchedulingTool(toolName)}
+							{@const alwaysAsks =
+								Boolean(entry.pico?.alwaysAsks) ||
+								(Boolean(entry.pico) && isPicoSchedulingTool(toolName))}
 							{@const isAlwaysAllowed =
 								!alwaysAsks && (neverAsks || permissionsStore.hasTool(permissionKey))}
 

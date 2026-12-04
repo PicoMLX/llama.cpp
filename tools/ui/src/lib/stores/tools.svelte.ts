@@ -446,6 +446,7 @@ class ToolsStore {
 				(entry) =>
 					!entry.pico?.approvalRequired ||
 					(permissionsStore.hasTool(entry.key) &&
+						!entry.pico?.alwaysAsks &&
 						!isPicoSchedulingTool(entry.definition.function.name))
 			)
 			.map((entry) => entry.definition.function.name);

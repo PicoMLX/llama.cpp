@@ -65,6 +65,37 @@ describe('SettingsChatToolsTab', () => {
 		expect(toolsStore.isToolEnabled(TOOL_KEY)).toBe(true);
 	});
 
+	it('shows a Pico tool that Pico lists as always asking as always asking', async () => {
+		const query = toolsStore.getPicoToolKey('mcp__filemaker__execute_filemaker_sql');
+
+		setPicoTools([
+			{
+				alwaysAsks: true,
+				approvalRequired: true,
+				name: 'mcp__filemaker__execute_filemaker_sql',
+				title: 'Execute FileMaker SQL'
+			}
+		]);
+		permissionsStore.allowTool(query);
+
+		try {
+			const screen = render(SettingsChatToolsTab);
+
+			for (const trigger of screen.container.querySelectorAll<HTMLElement>(
+				'[data-slot="collapsible-trigger"]'
+			)) {
+				trigger.click();
+			}
+
+			const alwaysAsks = screen.getByRole('checkbox', { name: 'Always asks' });
+
+			await expect.element(alwaysAsks).toBeDisabled();
+			await expect.element(alwaysAsks).not.toBeChecked();
+		} finally {
+			permissionsStore.revokeTool(query);
+		}
+	});
+
 	it('shows the Pico tools that make or change a scheduled task as always asking', async () => {
 		const schedule = toolsStore.getPicoToolKey('schedule_task');
 

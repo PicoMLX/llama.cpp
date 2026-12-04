@@ -288,6 +288,30 @@ describe('Pico mcp tool entry', () => {
 		).toEqual([]);
 	});
 
+	it('asks Pico before a tool it lists as always asking, even when the user always allows it', async () => {
+		usePicoServer();
+		const query = 'mcp__filemaker__execute_filemaker_sql';
+
+		vi.spyOn(ToolsService, 'listPicoTools').mockResolvedValue([
+			...picoTools,
+			{ alwaysAsks: true, approvalRequired: true, name: query, title: 'Execute FileMaker SQL' }
+		]);
+		await toolsStore.fetchPicoTools();
+		permissionsStore.allowTool(toolsStore.getPicoToolKey(query));
+
+		const entry = toolsStore.getPicoMcpTool(new Set(['pico:files_write']), new Set());
+
+		permissionsStore.revokeTool(toolsStore.getPicoToolKey(query));
+
+		expect(entry).toEqual({
+			allowed_tools: ['weather_current', 'reminders_create', query],
+			require_approval: { never: { tool_names: ['weather_current'] } },
+			server_label: 'pico',
+			server_url: `${PICO_ORIGIN}mcp`,
+			type: 'mcp'
+		});
+	});
+
 	it('"Always allow all tools from Pico" keeps the key of a Pico tool named like a WebUI tool', async () => {
 		usePicoServer();
 		vi.spyOn(ToolsService, 'listPicoTools').mockResolvedValue([
@@ -387,6 +411,12 @@ describe('Pico mcp tool entry', () => {
 					name: 'reminders_create',
 					title: 'Create Reminder'
 				},
+				{
+					_meta: { 'pico/approval': 'always' },
+					inputSchema: { type: 'object' },
+					name: 'mcp__filemaker__execute_filemaker_sql',
+					title: 'Execute FileMaker SQL'
+				},
 				{ inputSchema: { type: 'object' }, name: 'external_tool' }
 			]
 		} as unknown as MCPConnection);
@@ -400,6 +430,7 @@ describe('Pico mcp tool entry', () => {
 		expect(disconnect).toHaveBeenCalledOnce();
 		expect(tools).toEqual([
 			{
+				alwaysAsks: false,
 				approvalRequired: false,
 				icons: [icon],
 				inputSchema: { type: 'object' },
@@ -408,12 +439,25 @@ describe('Pico mcp tool entry', () => {
 				title: 'Current Weather'
 			},
 			{
+				alwaysAsks: false,
 				approvalRequired: true,
 				inputSchema: { type: 'object' },
 				name: 'reminders_create',
 				title: 'Create Reminder'
 			},
-			{ approvalRequired: true, inputSchema: { type: 'object' }, name: 'external_tool' }
+			{
+				alwaysAsks: true,
+				approvalRequired: true,
+				inputSchema: { type: 'object' },
+				name: 'mcp__filemaker__execute_filemaker_sql',
+				title: 'Execute FileMaker SQL'
+			},
+			{
+				alwaysAsks: false,
+				approvalRequired: true,
+				inputSchema: { type: 'object' },
+				name: 'external_tool'
+			}
 		]);
 	});
 });
