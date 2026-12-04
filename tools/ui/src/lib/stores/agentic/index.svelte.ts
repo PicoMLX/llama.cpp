@@ -428,7 +428,9 @@ class AgenticStore {
 				signal,
 				{
 					// a task acts later with nobody watching, so the user approves each one
-					alwaysAsk: isPicoSchedulingTool(request.name),
+					alwaysAsk:
+						isPicoSchedulingTool(request.name) ||
+						toolsStore.getPicoTool(request.name)?.alwaysAsks === true,
 					denyOnSteering: true,
 					details: request.arguments,
 					label: toolsStore.getPicoTool(request.name)?.title ?? request.name,

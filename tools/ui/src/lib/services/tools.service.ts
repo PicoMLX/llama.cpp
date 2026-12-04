@@ -109,6 +109,7 @@ export class ToolsService {
 					: (await connection.client.listTools()).tools;
 
 			return tools.map((tool) => ({
+				alwaysAsks: tool._meta?.[PICO_MCP.APPROVAL_META_KEY] === PICO_MCP.APPROVAL_ALWAYS,
 				approvalRequired: tool._meta?.[PICO_MCP.APPROVAL_META_KEY] !== PICO_MCP.APPROVAL_NONE,
 				description: tool.description,
 				icons: tool.icons,

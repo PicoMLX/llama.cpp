@@ -15,8 +15,10 @@ import { draftMessagesStore } from '$lib/stores/chat/drafts.svelte';
 import { chatStore } from '$lib/stores/chat/index.svelte';
 import { conversationsStore } from '$lib/stores/conversations/index.svelte';
 import { modelsStore } from '$lib/stores/models/index.svelte';
+import { permissionsStore } from '$lib/stores/permissions.svelte';
 import { serverStore } from '$lib/stores/server.svelte';
 import { settingsStore } from '$lib/stores/settings/index.svelte';
+import { toolsStore } from '$lib/stores/tools.svelte';
 import type { ApiLlamaCppServerProps, PicoToolInfo } from '$lib/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
@@ -338,6 +340,47 @@ describe('Pico tools in the chat', () => {
 		await expect.element(screen.getByText('Used Create Reminder')).toBeVisible();
 		await expect.element(screen.getByText('Added: Buy milk.')).toBeVisible();
 		await vi.waitFor(isIdle);
+	});
+
+	it('asks before a call Pico lists as always asking, even when the user always allows the tool', async () => {
+		const key = toolsStore.getPicoToolKey('reminders_create');
+		const listing = vi
+			.mocked(ToolsService.listPicoTools)
+			.mockResolvedValue([PICO_TOOLS[0], { ...PICO_TOOLS[1], alwaysAsks: true }]);
+
+		await toolsStore.fetchPicoTools();
+		permissionsStore.allowTool(key);
+		streams.push(approvalStream, approvedCallStream);
+
+		try {
+			const screen = render(PicoChatScreenHarness);
+
+			await send(screen, 'Remind me to buy milk');
+
+			await expect.element(screen.getByText(/Allow use of/)).toHaveTextContent('Create Reminder');
+			await expect
+				.element(screen.getByRole('button', { name: 'More allow options' }))
+				.not.toBeInTheDocument();
+			expect(responseBodies[0].tools).toContainEqual(
+				expect.objectContaining({
+					require_approval: { never: { tool_names: ['weather_current'] } }
+				})
+			);
+
+			await screen.getByRole('button', { exact: true, name: 'Allow' }).click();
+
+			await vi.waitFor(() => expect(responseBodies).toHaveLength(2));
+			expect((responseBodies[1].input as unknown[]).at(-1)).toEqual({
+				approval_request_id: 'mcpr_1',
+				approve: true,
+				type: 'mcp_approval_response'
+			});
+			await vi.waitFor(isIdle);
+		} finally {
+			permissionsStore.revokeTool(key);
+			listing.mockResolvedValue(PICO_TOOLS);
+			await toolsStore.fetchPicoTools();
+		}
 	});
 
 	it('keeps the paused call after a stop and denies it with the next request', async () => {

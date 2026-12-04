@@ -9,6 +9,8 @@ export interface PicoToolInfo {
 	inputSchema?: Record<string, unknown>;
 	readOnly?: boolean;
 	approvalRequired: boolean;
+	/** `_meta["pico/approval"]` is `"always"`: each call is approved, even when the user always allows the tool */
+	alwaysAsks?: boolean;
 }
 
 /** The Responses `mcp` tool entry the WebUI sends for Pico. */
