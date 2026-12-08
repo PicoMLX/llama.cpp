@@ -110,6 +110,30 @@ describe('rebaseHighlights', () => {
 		expect(rebaseHighlights([mark], after)).toMatchObject([{ start: 9 }]);
 	});
 
+	it('follows the saved context, not the old start, when an edit puts a copy there', () => {
+		const mark = highlight('Intro\nsame\nOutro', 'same');
+		const after = 'Intro\nsame\nInserted\nIntro\nsame\nOutro';
+
+		expect(mark.start).toBe(6);
+		expect(rebaseHighlights([mark], after)).toMatchObject([{ start: 26 }]);
+	});
+
+	it('keeps the old start when the whole context occurs there and elsewhere', () => {
+		const mark = highlight('Intro\nsame\nOutro', 'same');
+
+		expect(rebaseHighlights([mark], 'Intro\nsame\nOutro\nIntro\nsame\nOutro')).toMatchObject([
+			{ start: 6 }
+		]);
+	});
+
+	it('finds a repeated quote by the one side of its context that survived', () => {
+		const text = 'Alpha same beta. Gamma same delta.';
+		const mark = highlight(text, 'same', 1);
+		const after = 'New line. Alpha same beta. Gamma same epsilon.';
+
+		expect(rebaseHighlights([mark], after)).toMatchObject([{ start: after.lastIndexOf('same') }]);
+	});
+
 	it('drops a mark whose quote now occurs twice in new context', () => {
 		const mark = highlight(before, 'Third one');
 

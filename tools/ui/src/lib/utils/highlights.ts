@@ -99,9 +99,39 @@ export function locateHighlight(
 }
 
 /**
- * Highlights that survive a change of the displayed text, moved to their new
- * place with new context. A quote found in neither way is still kept when it
- * occurs once; the others are dropped.
+ * Where a highlight's quote is after its text was edited. The old start can
+ * point at a copy the edit added, so the saved context counts first: where
+ * prefix + quote + suffix occurs once, or at the old start; then where the
+ * prefix or the suffix with the quote occurs once; then the old start; then
+ * the only place the quote occurs. Null when none holds.
+ */
+function rebasedStart(
+	text: string,
+	{ prefix, quote, start, suffix }: DatabaseMessageHighlight
+): number | null {
+	const context = prefix + quote + suffix;
+	const inContext = uniqueIndex(text, context);
+
+	if (inContext !== null) return inContext + prefix.length;
+
+	if (start >= prefix.length && text.startsWith(context, start - prefix.length)) return start;
+
+	const afterPrefix = prefix ? uniqueIndex(text, prefix + quote) : null;
+
+	if (afterPrefix !== null) return afterPrefix + prefix.length;
+
+	const beforeSuffix = suffix ? uniqueIndex(text, quote + suffix) : null;
+
+	if (beforeSuffix !== null) return beforeSuffix;
+
+	if (text.startsWith(quote, start)) return start;
+
+	return uniqueIndex(text, quote);
+}
+
+/**
+ * Highlights that survive an edit of the displayed text, moved to their new
+ * place with new context (see rebasedStart); the others are dropped.
  */
 export function rebaseHighlights(
 	highlights: readonly DatabaseMessageHighlight[],
@@ -110,9 +140,11 @@ export function rebaseHighlights(
 	const kept: DatabaseMessageHighlight[] = [];
 
 	for (const highlight of highlights) {
-		const start = locateHighlight(text, highlight) ?? uniqueIndex(text, highlight.quote);
+		if (!highlight.quote) continue;
 
-		if (start === null || !highlight.quote) continue;
+		const start = rebasedStart(text, highlight);
+
+		if (start === null) continue;
 
 		kept.push({
 			createdAt: highlight.createdAt,
