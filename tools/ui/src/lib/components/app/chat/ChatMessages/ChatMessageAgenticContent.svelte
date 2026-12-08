@@ -9,6 +9,7 @@
 		MarkdownContent
 	} from '$lib/components/app';
 	import { IS_PICO_BUILD } from '$lib/constants/app.constants';
+	import { HIGHLIGHTS } from '$lib/constants/highlights.constants';
 	import { AgenticSectionType, ChatMessageStatsView, ToolPermissionDecision } from '$lib/enums';
 	import { dispatchOpenUICardAction } from '$lib/pico-cards/renderers/openui/chat-action';
 	import type { PicoCardAction } from '$lib/pico-cards/types';
@@ -227,7 +228,13 @@
 
 {#snippet renderSection(section: AgenticSection, index: number)}
 	{#if section.type === AgenticSectionType.TEXT}
-		<div class="agentic-text">
+		<div
+			class="agentic-text"
+			{...{
+				[HIGHLIGHTS.REGION_ATTR]:
+					IS_PICO_BUILD && !isStreaming && section.messageId ? section.messageId : undefined
+			}}
+		>
 			<MarkdownContent
 				attachments={message?.extra}
 				content={section.content}

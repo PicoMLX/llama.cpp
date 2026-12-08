@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { ChatAttachmentsList, MarkdownContent, MentionText } from '$lib/components/app';
 	import { Card } from '$lib/components/ui/card';
+	import { HIGHLIGHTS } from '$lib/constants/highlights.constants';
 	import { settingsStore } from '$lib/stores';
 	import type { DatabaseMessageExtra } from '$lib/types/database';
 
@@ -11,12 +12,15 @@
 		textColorClass?: string;
 		cardBgClass?: string;
 		maxHeightStyle?: string;
+		/** Id of the stored message shown, so the reader can highlight its text */
+		highlightMessageId?: string;
 	}
 
 	let {
 		attachments = [],
 		cardBgClass = 'dark:bg-primary/15',
 		content,
+		highlightMessageId,
 		maxHeightStyle = '',
 		renderMarkdown = false,
 		textColorClass = 'text-foreground'
@@ -70,7 +74,7 @@
 		style="{maxHeightStyle} overflow-wrap: anywhere; word-break: break-word;"
 	>
 		{#if renderMarkdown && currentConfig.renderUserContentAsMarkdown}
-			<div bind:this={messageElement}>
+			<div bind:this={messageElement} {...{ [HIGHLIGHTS.REGION_ATTR]: highlightMessageId }}>
 				<MarkdownContent class="markdown-user-content" {content} />
 			</div>
 		{:else}

@@ -282,6 +282,7 @@
 		{#if !isEmpty || (IS_PICO_BUILD && conversationsStore.activeMessages.length > 0)}
 			<ChatMessages
 				messages={conversationsStore.activeMessages}
+				onAskAbout={(quote) => chatScreenForm?.appendQuote(quote)}
 				onMessagesReady={handleMessagesReady}
 			/>
 		{/if}

@@ -23,6 +23,7 @@ import {
 } from '$lib/stores/conversations/preferences.svelte';
 import { settingsStore } from '$lib/stores/settings/index.svelte';
 import { tabsStore } from '$lib/stores/tabs.svelte';
+import type { DatabaseMessageHighlight } from '$lib/types';
 import {
 	collectForkFamily,
 	filterByLeafNodeId,
@@ -840,6 +841,29 @@ class ConversationsStore implements ConversationsPreferencesHost {
 			}
 		} catch (error) {
 			console.error('Failed to move conversation to group:', error);
+		}
+	}
+
+	/**
+	 * Saves the reader's highlights on a message; an empty list clears the
+	 * field. Shown at once, and put back if the write fails.
+	 */
+	async setMessageHighlights(
+		messageId: string,
+		highlights: DatabaseMessageHighlight[]
+	): Promise<void> {
+		const value = highlights.length > 0 ? highlights : undefined;
+		const index = this.findMessageIndex(messageId);
+		const previous = index === -1 ? undefined : this.activeMessages[index].highlights;
+
+		this.updateMessageAtIndex(index, { highlights: value });
+
+		try {
+			await DatabaseService.updateMessage(messageId, { highlights: value });
+		} catch (error) {
+			this.updateMessageAtIndex(this.findMessageIndex(messageId), { highlights: previous });
+
+			throw error;
 		}
 	}
 

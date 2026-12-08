@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ChatMessageHighlights from './ChatMessageHighlights.svelte';
 	import LazyChatMessage from './LazyChatMessage.svelte';
 	import PicoInlineError from './PicoInlineError.svelte';
 	import { ChatMessageUserPending } from '$lib/components/app';
@@ -15,10 +16,14 @@
 
 	interface Props {
 		messages?: DatabaseMessage[];
+		/** Gets a highlighted passage as a Markdown quote, for the composer (Pico) */
+		onAskAbout?: (quote: string) => void;
 		onMessagesReady?: (messageCount: number) => void;
 	}
 
-	let { messages = [], onMessagesReady }: Props = $props();
+	let { messages = [], onAskAbout, onMessagesReady }: Props = $props();
+
+	let listElement = $state<HTMLElement>();
 
 	let allConversationMessages = $state<DatabaseMessage[]>([]);
 
@@ -300,7 +305,7 @@
 <!-- Re-created per conversation, so each one starts from fresh rows that
      mount eagerly at its bottom. -->
 {#key conversationsStore.activeConversation?.id ?? 'new'}
-	<div class="chat-messages">
+	<div bind:this={listElement} class="chat-messages">
 		{#each displayMessages as { isLastAssistantMessage, isLastUserMessage, message, nextAssistantMessage, siblingInfo, toolMessages }, index (message.id)}
 			<LazyChatMessage
 				{chatActions}
@@ -367,6 +372,10 @@
 			{/if}
 		{/if}
 	</div>
+
+	{#if IS_PICO_BUILD}
+		<ChatMessageHighlights {messages} onAsk={onAskAbout} root={listElement} />
+	{/if}
 {/key}
 
 <style>

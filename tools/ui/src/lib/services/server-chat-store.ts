@@ -56,6 +56,7 @@ type Body = Record<string, unknown>;
 const OPTIONAL_ITEM_FIELDS: Record<string, string> = {
 	completionId: 'completion_id',
 	extra: 'attachments',
+	highlights: 'highlights',
 	isSynthetic: 'is_synthetic',
 	kept: 'kept',
 	model: 'model',

@@ -200,6 +200,64 @@ describe('ServerChatStore records', () => {
 	});
 });
 
+describe('ServerChatStore highlights', () => {
+	const mark = {
+		createdAt: 1_700_000_000_000,
+		id: 'h-1',
+		prefix: 'The ',
+		quote: 'second 😀 passage',
+		start: 4,
+		suffix: ' ends.'
+	};
+
+	it('sends highlights as an item field, reads them back and clears them with null', async () => {
+		const { conversation, user } = await chatWithMessage();
+		const assistant = await DatabaseService.createMessageBranch(
+			message(conversation.id, {
+				content: 'The second 😀 passage ends.',
+				highlights: [mark],
+				role: MessageRole.ASSISTANT
+			}),
+			user.id
+		);
+		const sent = server.requests.at(-1)!.body!.items as Record<string, unknown>[];
+
+		// toItemInput
+		expect(sent[0].highlights).toEqual([mark]);
+
+		const read = async () =>
+			(await DatabaseService.getConversationMessages(conversation.id)).find(
+				(m) => m.id === assistant.id
+			);
+
+		// toMessage
+		expect((await read())?.highlights).toEqual([mark]);
+
+		const second = { ...mark, id: 'h-2', quote: 'passage', start: 14 };
+
+		server.requests = [];
+		await DatabaseService.updateMessage(assistant.id, { highlights: [mark, second] });
+
+		// toItemPatch
+		expect(server.requests.map((r) => r.body)).toEqual([{ highlights: [mark, second] }]);
+		expect((await read())?.highlights).toEqual([mark, second]);
+
+		server.requests = [];
+		await DatabaseService.updateMessage(assistant.id, { highlights: undefined });
+
+		expect(server.requests.map((r) => r.body)).toEqual([{ highlights: null }]);
+		expect((await read())?.highlights).toBeUndefined();
+	});
+
+	it('sends no highlights field for a message without any', async () => {
+		await chatWithMessage();
+		const sent = server.requests.find((r) => r.method === 'POST' && r.body?.items)!.body!
+			.items as Record<string, unknown>[];
+
+		expect(sent[0]).not.toHaveProperty('highlights');
+	});
+});
+
 describe('ServerChatStore scheduled tasks', () => {
 	const POST = {
 		due_at_ms: 1_800_000_060_000,

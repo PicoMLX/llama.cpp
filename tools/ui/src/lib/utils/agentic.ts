@@ -71,6 +71,7 @@ function deriveSingleTurnSections(
 		if (run.text.trim()) {
 			sections.push({
 				content: run.text,
+				messageId: message.id,
 				type: AgenticSectionType.TEXT
 			});
 		}
@@ -297,6 +298,22 @@ export function deriveAgenticSections(
 	}
 
 	return sections;
+}
+
+/**
+ * The text runs a message's bubble renders, each as markdown of its own: an
+ * assistant's text is cut where Pico's tool items appeared, like its TEXT
+ * sections.
+ */
+export function messageTextRuns(message: DatabaseMessage): string[] {
+	if (message.role !== MessageRole.ASSISTANT)
+		return message.content.trim() ? [message.content] : [];
+
+	const { mcpItems } = parseStoredToolCalls(message.toolCalls);
+
+	return mcpItemRuns(message.content ?? '', mcpItems)
+		.map((run) => run.text)
+		.filter((text) => text.trim());
 }
 
 /**
