@@ -317,6 +317,35 @@ describe.runIf(IS_PICO_BUILD)('Pico chat highlights', () => {
 			.toEqual([second.id]);
 	});
 
+	it('opens the menu of a mark on link text without following the link', async () => {
+		const answer = 'See [the docs](https://example.com) for more.';
+		const [mark] = await marksOn(answer, ['the docs']);
+
+		await seed([
+			message('hl-user', MessageRole.USER, 'Question?', '', ['hl-answer']),
+			message('hl-answer', MessageRole.ASSISTANT, answer, 'hl-user', [], [mark])
+		]);
+		const screen = render(PicoHighlightsHarness);
+		const linkClicks: boolean[] = [];
+		// runs after the list's own click handler, so it sees whether the link was cancelled
+		const onClick = (event: MouseEvent) => {
+			if ((event.target as Element).closest('a')) linkClicks.push(event.defaultPrevented);
+		};
+
+		document.addEventListener('click', onClick);
+
+		try {
+			await expect.poll(() => markedText('hl-answer')).toEqual(['the docs']);
+			expect(region('hl-answer').querySelector('a mark')).not.toBeNull();
+
+			await screen.getByRole('button', { name: 'Highlight: the docs' }).click();
+			await expect.element(page.getByRole('menuitem', { name: 'Ask about this' })).toBeVisible();
+			expect(linkClicks).toEqual([true]);
+		} finally {
+			document.removeEventListener('click', onClick);
+		}
+	});
+
 	it('copies marks with a fork and drops them with their message', async () => {
 		const answer = 'Keep this passage.';
 		const marks = await marksOn(answer, ['this passage']);

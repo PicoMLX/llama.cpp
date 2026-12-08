@@ -186,7 +186,13 @@
 			const mark = (event.target as Element | null)?.closest?.<HTMLElement>(MARK_SELECTOR);
 			const selection = document.getSelection();
 
-			if (!mark || (selection && !selection.isCollapsed)) return;
+			// a click with Cmd, Ctrl or Shift still follows a link under the mark
+			if (!mark || event.metaKey || event.ctrlKey || event.shiftKey) return;
+
+			// a mark on link text opens its menu, not the link
+			event.preventDefault();
+
+			if (selection && !selection.isCollapsed) return;
 
 			openMenu(mark, false);
 		};

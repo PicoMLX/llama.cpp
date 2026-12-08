@@ -846,20 +846,27 @@ class ConversationsStore implements ConversationsPreferencesHost {
 
 	/**
 	 * Saves the reader's highlights on a message; an empty list clears the
-	 * field. Shown at once, and put back if the write fails.
+	 * field. Shown at once, and put back if the write fails. The write carries
+	 * the version this window saw, so Pico Server refuses it when another
+	 * window changed the message since, instead of losing that change.
 	 */
 	async setMessageHighlights(
 		messageId: string,
 		highlights: DatabaseMessageHighlight[]
 	): Promise<void> {
-		const value = highlights.length > 0 ? highlights : undefined;
 		const index = this.findMessageIndex(messageId);
-		const previous = index === -1 ? undefined : this.activeMessages[index].highlights;
+
+		if (index === -1) throw new Error(`Message ${messageId} not found`);
+
+		const { highlights: previous, id, version } = this.activeMessages[index];
+		const value = highlights.length > 0 ? highlights : undefined;
 
 		this.updateMessageAtIndex(index, { highlights: value });
 
 		try {
-			await DatabaseService.updateMessage(messageId, { highlights: value });
+			const ifVersion = await DatabaseService.versionForEdit({ id, version });
+
+			await DatabaseService.updateMessage(messageId, { highlights: value }, { ifVersion });
 		} catch (error) {
 			this.updateMessageAtIndex(this.findMessageIndex(messageId), { highlights: previous });
 
