@@ -31,6 +31,7 @@
 	import {
 		chatStore,
 		conversationsStore,
+		deviceStore,
 		mcpStore,
 		modelsStore,
 		serverStore,
@@ -264,6 +265,14 @@
 
 	export function focus() {
 		inputRef?.focus();
+	}
+
+	/** Focuses the input with the caret after its text; on mobile the keyboard stays down. */
+	export function focusEnd() {
+		if (deviceStore.isMobile) return;
+
+		inputRef?.focus();
+		inputRef?.setCaretOffset(value.length);
 	}
 
 	export function resetTextareaHeight() {

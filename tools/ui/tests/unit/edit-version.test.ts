@@ -11,6 +11,7 @@ import { localChatStore } from '$lib/services/local-chat-store';
 import { ServerChatStore } from '$lib/services/server-chat-store';
 import { chatStore } from '$lib/stores/chat/index.svelte';
 import { conversationsStore } from '$lib/stores/conversations/index.svelte';
+import { createHighlight } from '$lib/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 let server: MockConversationsServer;
@@ -270,5 +271,47 @@ describe('chat renames', () => {
 
 		expect(onError).not.toHaveBeenCalled();
 		expect(server.conversations.get(conversation.id)!.name).toBe('Mine');
+	});
+});
+
+describe('highlight changes', () => {
+	const TEXT = 'one two three';
+	const storedHighlights = (convId: string, itemId: string) =>
+		server.items.get(convId)!.get(itemId)!.highlights;
+
+	it("start from this window's own saves", async () => {
+		const { conversation, reply } = await openChat(true);
+		const first = createHighlight(TEXT, 0, 3, 1);
+		const second = createHighlight(TEXT, 4, 7, 2);
+
+		server.requests = [];
+		await conversationsStore.setMessageHighlights(reply!.id, [first]);
+		await conversationsStore.setMessageHighlights(reply!.id, [first, second]);
+
+		expect(sentVersions()).toEqual([1, 2]);
+		expect(onError).not.toHaveBeenCalled();
+		expect(storedHighlights(conversation.id, reply!.id)).toEqual([first, second]);
+	});
+
+	it('are refused and put back when another window changed the message since', async () => {
+		const { conversation, reply, shown } = await openChat(true);
+		const theirs = createHighlight(TEXT, 0, 3, 1);
+		const mine = createHighlight(TEXT, 8, 13, 2);
+		const item = server.items.get(conversation.id)!.get(reply!.id)!;
+
+		// another window adds a highlight that this window has not read yet
+		item.highlights = [theirs];
+		item.version++;
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+
+		await expect(conversationsStore.setMessageHighlights(reply!.id, [mine])).rejects.toThrow(
+			ERROR_MESSAGES.CHAT_STORAGE.STALE_VERSION
+		);
+
+		expect(storedHighlights(conversation.id, reply!.id)).toEqual([theirs]);
+		expect(shown(reply!.id).highlights).toBeUndefined();
+		expect(onError).toHaveBeenCalledWith(
+			expect.objectContaining({ message: ERROR_MESSAGES.CHAT_STORAGE.STALE_VERSION })
+		);
 	});
 });

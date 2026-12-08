@@ -4,7 +4,7 @@
 	import { ChatForm } from '$lib/components/app';
 	import { useDraftMessages } from '$lib/hooks/use-draft-messages.svelte';
 	import { deviceStore } from '$lib/stores';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 
 	interface Props {
 		class?: string;
@@ -104,6 +104,15 @@
 
 	export function editInstructions() {
 		handleSystemPromptClick();
+	}
+
+	/** Adds a Markdown quote to the draft, on a paragraph of its own, for the reader's question. */
+	export async function appendQuote(quote: string) {
+		const draft = message.trimEnd();
+
+		message = draft ? `${draft}\n\n${quote}\n\n` : `${quote}\n\n`;
+		await tick();
+		chatFormRef?.focusEnd();
 	}
 
 	function handleUploadedFileRemove(fileId: string) {

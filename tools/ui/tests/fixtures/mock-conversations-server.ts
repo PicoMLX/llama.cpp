@@ -43,7 +43,8 @@ const ITEM_FIELDS = [
 	'request_id',
 	'kept',
 	'timings',
-	'attachments'
+	'attachments',
+	'highlights'
 ];
 
 class HttpError extends Error {

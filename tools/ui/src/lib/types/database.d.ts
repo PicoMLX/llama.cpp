@@ -151,6 +151,21 @@ export interface DatabaseMessage {
 	version?: number;
 	/** Set on a message a Pico Server scheduled task posted */
 	scheduledTask?: DatabaseMessageScheduledTask;
+	/** Passages the reader marked in this message; never sent to the model */
+	highlights?: DatabaseMessageHighlight[];
+}
+
+/** A passage the reader marked in a message's displayed text */
+export interface DatabaseMessageHighlight {
+	id: string;
+	quote: string;
+	/** Up to 32 characters of displayed text just before the quote */
+	prefix: string;
+	/** Up to 32 characters of displayed text just after the quote */
+	suffix: string;
+	/** UTF-16 offset of the quote in the message's displayed text */
+	start: number;
+	createdAt: number;
 }
 
 /** The scheduled task that posted a message, and how the post went */

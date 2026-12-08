@@ -110,6 +110,7 @@ export type {
 	DatabaseMessageExtraTextFile,
 	DatabaseMessageExtra,
 	DatabaseMessage,
+	DatabaseMessageHighlight,
 	ExportedConversation,
 	ExportedConversations
 } from './database';

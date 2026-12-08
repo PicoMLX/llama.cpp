@@ -1,4 +1,5 @@
 import type { ChatMessagePromptProgress, ChatMessageType, ChatRole } from './chat';
+import type { DatabaseMessageHighlight } from './database';
 import type { ResponsesMcpItem } from './pico-tools';
 import type { ModelSidecar } from '$lib/constants';
 import type {
@@ -598,6 +599,8 @@ export interface ApiConversationItem {
 	kept?: number;
 	timings?: Record<string, unknown>;
 	attachments?: Record<string, unknown>[];
+	/** The reader's marks, kept as the web UI writes them */
+	highlights?: DatabaseMessageHighlight[];
 	/** Set by Pico Server on the message a scheduled task posted */
 	scheduled_task?: ApiScheduledTaskPost;
 }

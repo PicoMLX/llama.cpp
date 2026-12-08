@@ -81,6 +81,7 @@
 			<ChatMessageUserBubble
 				attachments={message.extra}
 				content={message.content}
+				highlightMessageId={IS_PICO_BUILD && message.timestamp ? message.id : undefined}
 				renderMarkdown={true}
 			/>
 		</ChatMessageContextMenu>

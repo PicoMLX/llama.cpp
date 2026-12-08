@@ -292,8 +292,24 @@ export {
 	hasAgenticContent,
 	isSectionExpandedByDefault,
 	classifyToolResult,
-	classifyContinueIntent
+	classifyContinueIntent,
+	messageTextRuns
 } from './agentic';
+
+// Chat highlights (Pico build)
+export {
+	collectHighlightText,
+	createHighlight,
+	highlightQuoteMarkdown,
+	HighlightMarks,
+	highlightRegions,
+	locateHighlight,
+	plainHighlights,
+	rebaseHighlights,
+	renderHighlightMarks,
+	resolveHighlightSelection,
+	type HighlightSelection
+} from './highlights';
 
 // Line-level unified diff for tool result rendering (`edit_file` block)
 export { computeLineDiff, prefixFor, renderUnifiedDiff, type DiffLine } from './compute-line-diff';

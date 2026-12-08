@@ -7,6 +7,7 @@
  * per-conversation state setters these flows drive.
  */
 
+import { renderMarkdownText } from '$lib/components/app/content/MarkdownContent/markdown-text';
 import {
 	ContinueIntentKind,
 	MessageRole,
@@ -35,8 +36,23 @@ import {
 	findLeafNode,
 	findMessageById,
 	isAbortError,
+	messageTextRuns,
+	rebaseHighlights,
 	sliceAtLastCompaction
 } from '$lib/utils';
+
+/** The highlights that survive an in-place edit, saved in the same write as the new content. */
+async function highlightsAfterEdit(
+	message: DatabaseMessage,
+	content: string
+): Promise<Partial<DatabaseMessage>> {
+	if (!message.highlights?.length) return {};
+
+	const text = await renderMarkdownText(messageTextRuns({ ...message, content }));
+	const kept = rebaseHighlights(message.highlights, text);
+
+	return { highlights: kept.length > 0 ? kept : undefined };
+}
 
 export interface ChatRequestSnapshot {
 	options: Record<string, unknown>;
@@ -404,8 +420,13 @@ export class ChatMessageFlows {
 
 				await conversationsStore.updateCurrentNode(newMessage.id);
 			} else {
-				await DatabaseService.updateMessage(msg.id, { content: newContent }, { ifVersion });
-				conversationsStore.updateMessageAtIndex(idx, { content: newContent });
+				const updates: Partial<DatabaseMessage> = {
+					content: newContent,
+					...(await highlightsAfterEdit(msg, newContent))
+				};
+
+				await DatabaseService.updateMessage(msg.id, updates, { ifVersion });
+				conversationsStore.updateMessageAtIndex(idx, updates);
 			}
 
 			conversationsStore.updateConversationTimestamp();
@@ -459,7 +480,8 @@ export class ChatMessageFlows {
 				const updates: Partial<DatabaseMessage> = {
 					content: newContent,
 					extra: extrasToUse,
-					timestamp: Date.now()
+					timestamp: Date.now(),
+					...(await highlightsAfterEdit(msg, newContent))
 				};
 
 				await DatabaseService.updateMessage(msg.id, updates, { ifVersion });
@@ -524,7 +546,10 @@ export class ChatMessageFlows {
 		const { index: idx, message: msg } = result;
 
 		try {
-			const updateData: Partial<DatabaseMessage> = { content: newContent };
+			const updateData: Partial<DatabaseMessage> = {
+				content: newContent,
+				...(await highlightsAfterEdit(msg, newContent))
+			};
 
 			if (newExtras !== undefined) updateData.extra = JSON.parse(JSON.stringify(newExtras));
 
@@ -752,9 +777,13 @@ export class ChatMessageFlows {
 			const allMessages = await conversationsStore.getConversationMessages(activeConv.id);
 			const rootMessage = allMessages.find((m) => m.type === 'root' && m.parent === null);
 			const isFirstUserMessage = rootMessage && messageToUpdate.parent === rootMessage.id;
+			const updates: Partial<DatabaseMessage> = {
+				content: newContent,
+				...(await highlightsAfterEdit(messageToUpdate, newContent))
+			};
 
-			conversationsStore.updateMessageAtIndex(messageIndex, { content: newContent });
-			await DatabaseService.updateMessage(messageId, { content: newContent });
+			conversationsStore.updateMessageAtIndex(messageIndex, updates);
+			await DatabaseService.updateMessage(messageId, updates);
 
 			if (isFirstUserMessage && newContent.trim())
 				await conversationsStore.applyTitleFromContent(activeConv.id, newContent);

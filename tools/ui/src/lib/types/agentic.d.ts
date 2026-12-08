@@ -225,6 +225,8 @@ export interface SteeringMessage {
 export interface AgenticSection {
 	type: AgenticSectionType;
 	content: string;
+	/** For TEXT sections, the stored message the text belongs to */
+	messageId?: string;
 	toolName?: string;
 	toolArgs?: string;
 	toolResult?: string;
