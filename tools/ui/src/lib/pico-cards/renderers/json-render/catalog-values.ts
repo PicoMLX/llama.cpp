@@ -4,6 +4,20 @@ export function displayValue(value: unknown): string {
 	return typeof value === 'object' ? JSON.stringify(value) : String(value);
 }
 
+export function chartNumber(value: unknown): number {
+	if (typeof value === 'number') return value;
+
+	if (typeof value !== 'string') return NaN;
+
+	const text = value.replace(/[\p{Sc},%]/gu, '').trim();
+
+	if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) return Number(text);
+
+	const cleaned = text.replace(/[^0-9.-]/g, '');
+
+	return cleaned ? Number(cleaned) : NaN;
+}
+
 export function boundedNumber(value: unknown, fallback: number, min: number, max: number) {
 	return typeof value === 'number' && Number.isFinite(value)
 		? Math.max(min, Math.min(max, value))

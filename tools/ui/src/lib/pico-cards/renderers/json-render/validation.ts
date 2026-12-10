@@ -1,4 +1,5 @@
 import { componentNames } from './catalog-names';
+import { chartNumber } from './catalog-values';
 import { resolveElementProps, type Spec, type UIElement } from '@json-render/core';
 
 type Fields = Record<string, unknown>;
@@ -126,9 +127,9 @@ function checkComponentProps(type: string, props: Fields): void {
 
 		if (typeof value === 'string') requireValid(bytes(value) <= 128);
 
-		const number = typeof value === 'string' ? Number(value.replace(/[^0-9.-]/g, '')) : value;
+		const number = chartNumber(value);
 
-		if (typeof number === 'number') requireValid(Number.isNaN(number) || Math.abs(number) <= 1e12);
+		requireValid(Number.isNaN(number) || Math.abs(number) <= 1e12);
 	}
 }
 

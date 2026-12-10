@@ -81,6 +81,12 @@ describe('Pico JSON Render validation', () => {
 		expect(() => parseJSONRenderSpec(source(element))).toThrow();
 	});
 
+	it.each(['1e13', '-1E+13', '1e309'])('applies the chart magnitude limit to %s', (y) => {
+		const chart = { props: { data: [{ x: 'April', y }] }, type: 'LineChart' };
+
+		expect(() => parseJSONRenderSpec(source(chart))).toThrow();
+	});
+
 	it('validates state-derived props in hidden branches before they become visible', () => {
 		const spec = {
 			elements: {
