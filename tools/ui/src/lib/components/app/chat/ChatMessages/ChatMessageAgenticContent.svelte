@@ -252,6 +252,7 @@
 		/>
 	{:else if section.type === AgenticSectionType.PICO_TOOLS}
 		<ChatMessagePicoTools
+			conversationId={message.convId}
 			{isStreaming}
 			items={section.mcpItems ?? []}
 			onToggle={() => toggleExpanded(index, section)}

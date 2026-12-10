@@ -8,6 +8,8 @@ export interface PicoToolInfo {
 	icons?: MCPResourceIcon[];
 	inputSchema?: Record<string, unknown>;
 	readOnly?: boolean;
+	app?: { resourceUri: string; serverLabel: string; callable: boolean };
+	modelVisible?: boolean;
 	approvalRequired: boolean;
 	/** `_meta["pico/approval"]` is `"always"`: each call is approved, even when the user always allows the tool */
 	alwaysAsks?: boolean;
@@ -72,7 +74,11 @@ export type ResponsesMcpWireItem =
  * A stored MCP item.
  * `content_offset` is the WebUI's own field: the length of the text streamed before the item, so history keeps the model's order; it is never sent.
  */
-export type ResponsesMcpItem = ResponsesMcpWireItem & { content_offset?: number };
+export type ResponsesMcpItem = ResponsesMcpWireItem & {
+	content_offset?: number;
+	/** WebUI provenance of an authenticated Pico tool result. Never sent in Responses input. */
+	pico_app_scope?: string;
+};
 
 export type ResponsesMcpCallItem = Extract<ResponsesMcpItem, { type: 'mcp_call' }>;
 export type ResponsesMcpApprovalRequestItem = Extract<

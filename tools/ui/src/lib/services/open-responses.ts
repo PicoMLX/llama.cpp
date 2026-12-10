@@ -23,6 +23,8 @@ import type {
 import { isAbortError } from '$lib/utils/abort';
 import { getJsonHeaders } from '$lib/utils/api-headers';
 import { capImageDataURLSize } from '$lib/utils/cap-img-size';
+import { picoAccountScope } from '$lib/utils/pico-account';
+import { bindPicoAppCalls } from '$lib/utils/pico-apps';
 import { isMcpItem, mcpItemRuns, picoMcpUrl, splitStoredToolCalls } from '$lib/utils/pico-tools';
 import { createReasoningTiming } from '$lib/utils/reasoning-timing';
 
@@ -303,6 +305,7 @@ export class OpenResponsesService {
 			excludeReasoningFromContext
 		);
 		const headers = getJsonHeaders();
+		const caller = picoAccountScope(settingsStore.config.apiKey?.toString() ?? '');
 
 		if (IS_PICO_BUILD && options.foregroundChat) {
 			headers[HEADERS.X_PICO_CLIENT_HEADER] = 'pico-webui';
@@ -448,6 +451,14 @@ export class OpenResponsesService {
 			requestBody.model = modelsStore.activeModelId ?? undefined;
 		}
 
+		const receiveMcpItems =
+			onMcpItems &&
+			bindPicoAppCalls(
+				serverStore.isPicoServer ? requestBody.tools : undefined,
+				caller,
+				onMcpItems
+			);
+
 		try {
 			const response = await fetch(API_CHAT.RESPONSES, {
 				body: JSON.stringify(requestBody),
@@ -480,7 +491,7 @@ export class OpenResponsesService {
 					onTimings,
 					signal,
 					onReasoningEnd,
-					onMcpItems
+					receiveMcpItems
 				);
 
 				return;
@@ -492,7 +503,7 @@ export class OpenResponsesService {
 					onModel,
 					onCompletionId,
 					onTimings,
-					onMcpItems
+					receiveMcpItems
 				);
 
 				return result;
@@ -765,8 +776,11 @@ export class OpenResponsesService {
 				item.type === 'mcp_approval_response' ? [[item.approval_request_id, item] as const] : []
 			)
 		);
-		const withoutOffset = ({ content_offset: _offset, ...item }: ResponsesMcpItem) =>
-			item as ResponsesMcpWireItem;
+		const wireItem = ({
+			content_offset: _offset,
+			pico_app_scope: _scope,
+			...item
+		}: ResponsesMcpItem) => item as ResponsesMcpWireItem;
 
 		for (const run of mcpItemRuns(text, items)) {
 			if (run.text.trim()) {
@@ -785,7 +799,7 @@ export class OpenResponsesService {
 
 				if (item.type === 'mcp_call' && item.output == null && item.error == null) {
 					input.push({
-						...(withoutOffset(item) as ResponsesMcpCallItem),
+						...(wireItem(item) as ResponsesMcpCallItem),
 						error: MCP_CALL_INTERRUPTED,
 						status: 'failed'
 					});
@@ -793,7 +807,7 @@ export class OpenResponsesService {
 					continue;
 				}
 
-				input.push(withoutOffset(item));
+				input.push(wireItem(item));
 
 				if (item.type === 'mcp_approval_request') {
 					const response = responses.get(item.id);
@@ -801,7 +815,7 @@ export class OpenResponsesService {
 
 					input.push(
 						response
-							? withoutOffset(response)
+							? wireItem(response)
 							: { approval_request_id: item.id, approve, type: 'mcp_approval_response' }
 					);
 

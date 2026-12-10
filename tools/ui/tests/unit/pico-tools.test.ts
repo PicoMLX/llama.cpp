@@ -474,7 +474,7 @@ describe('Pico mcp items in history', () => {
 		};
 		const message = storedAssistant('Let me check.It is cloudy. Adding it.', [
 			{ ...listItem, content_offset: 0 },
-			{ ...weatherCall, content_offset: 13 },
+			{ ...weatherCall, content_offset: 13, pico_app_scope: 'local-only' },
 			{ ...running, content_offset: 13 },
 			{ ...reminderRequest, content_offset: 37 }
 		]);
