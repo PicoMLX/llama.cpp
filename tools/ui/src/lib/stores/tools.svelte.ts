@@ -68,7 +68,7 @@ class ToolsStore {
 	private _picoTools = $state<PicoToolInfo[]>([]);
 	private _picoToolsFailedAt = 0;
 	// API key of the listed tools, null until a listing succeeds; Pico answers as that caller
-	private _picoToolsKey: string | null = null;
+	private _picoToolsKey = $state<string | null>(null);
 	private _picoToolsListedAt = 0;
 	private _picoToolsRequest: { key: string; promise: Promise<void> } | null = null;
 	private _serverHome = $state<string | null | undefined>(undefined);
@@ -439,6 +439,7 @@ class ToolsStore {
 		const allowed = this.allTools.filter(
 			(entry) =>
 				entry.source === ToolSource.PICO &&
+				entry.pico?.modelVisible !== false &&
 				this.isEntryEnabled(entry, disabledTools, disabledCategories)
 		);
 		const never = allowed

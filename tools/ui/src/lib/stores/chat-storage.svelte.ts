@@ -11,7 +11,6 @@
  * closes its stream at once.
  */
 
-import { base } from '$app/paths';
 import { CHAT_STORAGE_LOCALSTORAGE_KEY } from '$lib/constants';
 import { ChatStorageLocation, ErrorDialogType } from '$lib/enums';
 import { DatabaseService } from '$lib/services/database.service';
@@ -26,34 +25,12 @@ import { conversationsStore } from '$lib/stores/conversations/index.svelte';
 import { groupsStore } from '$lib/stores/groups.svelte';
 import { serverStore } from '$lib/stores/server.svelte';
 import { settingsStore } from '$lib/stores/settings/index.svelte';
+import { picoAccountScope } from '$lib/utils/pico-account';
 
 const REPLY_POLL_INTERVAL_MS = 200;
 
-/** cyrb53, a short non-cryptographic hash: crypto.subtle is missing on pages served over plain HTTP. */
-function hashKey(value: string): string {
-	let h1 = 0xdeadbeef;
-	let h2 = 0x41c6ce57;
-
-	for (let i = 0; i < value.length; i++) {
-		const ch = value.charCodeAt(i);
-
-		h1 = Math.imul(h1 ^ ch, 2654435761);
-		h2 = Math.imul(h2 ^ ch, 1597334677);
-	}
-
-	h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-	h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-
-	return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
-}
-
 function currentApiKey(): string {
 	return settingsStore.config.apiKey?.toString().trim() ?? '';
-}
-
-/** The server and account a choice belongs to. */
-function scopeOf(apiKey: string): string {
-	return `${window.location.origin}${base}#${hashKey(apiKey)}`;
 }
 
 function readChoices(): Record<string, ChatStorageLocation> {
@@ -114,7 +91,7 @@ class ChatStorageStore {
 	async initialize(): Promise<void> {
 		const apiKey = currentApiKey();
 
-		if (!apiKey || this.choiceFor(scopeOf(apiKey)) !== ChatStorageLocation.SERVER) return;
+		if (!apiKey || this.choiceFor(picoAccountScope(apiKey)) !== ChatStorageLocation.SERVER) return;
 
 		if (!serverStore.props) await serverStore.fetch();
 
@@ -133,7 +110,7 @@ class ChatStorageStore {
 
 		if (!apiKey) return;
 
-		const scope = scopeOf(apiKey);
+		const scope = picoAccountScope(apiKey);
 		const choices = readChoices();
 
 		choices[scope] = target;
@@ -166,7 +143,7 @@ class ChatStorageStore {
 		if (!serverStore.props) return;
 
 		const apiKey = currentApiKey();
-		const scope = apiKey ? scopeOf(apiKey) : null;
+		const scope = apiKey ? picoAccountScope(apiKey) : null;
 		const target =
 			this.available && scope && this.choiceFor(scope) === ChatStorageLocation.SERVER
 				? ChatStorageLocation.SERVER
@@ -217,7 +194,7 @@ class ChatStorageStore {
 		}
 
 		this.location = target;
-		this.scope = isServer ? scopeOf(apiKey) : null;
+		this.scope = isServer ? picoAccountScope(apiKey) : null;
 	}
 }
 
