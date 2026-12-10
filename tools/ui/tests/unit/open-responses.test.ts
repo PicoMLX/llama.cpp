@@ -120,12 +120,12 @@ describe('OpenResponsesService', () => {
 	});
 
 	it.each([
-		{ isPico: true, foregroundChat: true, expected: 'pico-webui' },
-		{ isPico: true, foregroundChat: undefined, expected: null },
-		{ isPico: false, foregroundChat: true, expected: null }
+		{ expected: 'pico-webui', foregroundChat: true, isPico: true },
+		{ expected: null, foregroundChat: undefined, isPico: true },
+		{ expected: null, foregroundChat: true, isPico: false }
 	])(
 		'identifies foreground=$foregroundChat in a Pico build=$isPico',
-		async ({ isPico, foregroundChat, expected }) => {
+		async ({ expected, foregroundChat, isPico }) => {
 			build.isPico = isPico;
 			const fetchMock = vi.fn().mockResolvedValue(createStreamResponse(completedStreamFixture));
 
