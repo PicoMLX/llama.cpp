@@ -79,7 +79,7 @@
 </script>
 
 {#if uri}
-	<div bind:this={host}></div>
+	<div bind:this={host} class:calendar-app={uri === 'ui://pico/calendar'}></div>
 
 	{#if failed}
 		<p class="text-sm text-muted-foreground">
@@ -87,3 +87,17 @@
 		</p>
 	{/if}
 {/if}
+
+<style>
+	/* The row spans the chat pane. Its assistant content is a centered reading column. */
+	:global(.chat-message):has(.calendar-app) {
+		container: pico-calendar-row / inline-size;
+	}
+
+	@container pico-calendar-row (min-width: 0px) {
+		.calendar-app {
+			width: 100cqi;
+			margin-inline: calc((100% - 100cqi) / 2);
+		}
+	}
+</style>
