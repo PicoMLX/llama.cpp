@@ -1,0 +1,188 @@
+import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import { MCPService } from '$lib/services/mcp.service';
+import { callPicoAppTool, type PicoAppScope, readPicoApp } from '$lib/services/pico-app.service';
+import { ToolsService } from '$lib/services/tools.service';
+import type { MCPConnection, ResponsesMcpCallItem } from '$lib/types';
+import { appLink } from '$lib/utils/pico-app-frame';
+import {
+	appMetadata,
+	bindPicoAppCalls,
+	MCP_APP_MIME,
+	savedAppResult,
+	WEATHER_APP
+} from '$lib/utils/pico-apps';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const daily: Tool = {
+	_meta: { 'pico/approval': 'none', ui: { resourceUri: WEATHER_APP } },
+	annotations: { readOnlyHint: true },
+	inputSchema: { type: 'object' },
+	name: 'get_weather_daily'
+};
+const current: Tool = { ...daily, name: 'get_weather' };
+const scope = (): PicoAppScope => ({
+	enabled: () => true,
+	signal: new AbortController().signal,
+	source: current.name,
+	uri: WEATHER_APP
+});
+
+function mockConnection(target = daily) {
+	const client = {
+		callTool: vi.fn().mockResolvedValue({ content: [] }),
+		readResource: vi.fn().mockResolvedValue({
+			contents: [{ mimeType: MCP_APP_MIME, text: '<article>Weather</article>', uri: WEATHER_APP }]
+		})
+	};
+
+	vi.spyOn(ToolsService, 'connectPico').mockResolvedValue({
+		client,
+		tools: [current, target]
+	} as unknown as MCPConnection);
+	vi.spyOn(MCPService, 'disconnect').mockResolvedValue();
+
+	return client;
+}
+afterEach(() => vi.restoreAllMocks());
+
+describe('Pico MCP Apps discovery and tools', () => {
+	it('accepts the originating Pico resource and preserves model-only and app-only visibility', () => {
+		expect(
+			appMetadata({
+				...daily,
+				_meta: { ui: { resourceUri: 'ui://pico/future-view' } },
+				name: 'future_search'
+			}).app?.resourceUri
+		).toBe('ui://pico/future-view');
+		expect(
+			appMetadata({ ...daily, _meta: { ui: { resourceUri: 'ui://pico@elsewhere/view' } } }).app
+		).toBeUndefined();
+		expect(appMetadata(daily).app).toEqual({
+			callable: true,
+			resourceUri: WEATHER_APP,
+			serverLabel: 'pico'
+		});
+		expect(appMetadata({ ...daily, name: 'mcp__elsewhere__get_weather' })).toEqual({});
+		expect(
+			appMetadata({ ...daily, _meta: { ui: { resourceUri: WEATHER_APP, visibility: ['model'] } } })
+				.app?.callable
+		).toBe(false);
+		expect(
+			appMetadata({ ...daily, _meta: { ui: { resourceUri: WEATHER_APP, visibility: ['app'] } } })
+				.modelVisible
+		).toBe(false);
+	});
+
+	it('reads the advertised document and restores its saved result without a tool call', async () => {
+		const client = mockConnection();
+
+		expect(await readPicoApp(scope())).toContain('Weather');
+		const result = savedAppResult({
+			arguments: '{"location":"Paris"}',
+			output: '{"temperature":12}'
+		} as ResponsesMcpCallItem);
+
+		expect(result).toMatchObject({
+			args: { location: 'Paris' },
+			result: { structuredContent: { temperature: 12 } }
+		});
+		expect(client.callTool).not.toHaveBeenCalled();
+	});
+
+	it('runs an enabled, app-visible, approval-free forecast on the authenticated connection', async () => {
+		const client = mockConnection();
+		const context = scope();
+
+		await callPicoAppTool(context, daily.name, { location: 'Paris' });
+		expect(client.callTool).toHaveBeenCalledWith(
+			{ arguments: { location: 'Paris' }, name: daily.name },
+			undefined,
+			{ signal: context.signal }
+		);
+	});
+
+	it.each([
+		{ annotations: {} },
+		{ _meta: { 'pico/approval': 'always', ui: { resourceUri: WEATHER_APP } } },
+		{ _meta: { 'pico/approval': 'none', ui: { resourceUri: WEATHER_APP, visibility: ['model'] } } },
+		{ _meta: { 'pico/approval': 'none', ui: { resourceUri: 'ui://pico/documents' } } }
+	])('refuses a changed server policy before calling the tool', async (override) => {
+		const client = mockConnection({ ...daily, ...override });
+
+		await expect(callPicoAppTool(scope(), daily.name, {})).rejects.toThrow();
+		expect(client.callTool).not.toHaveBeenCalled();
+	});
+	it('refuses a disabled tool or an expired account or conversation', async () => {
+		const client = mockConnection();
+
+		await expect(
+			callPicoAppTool({ ...scope(), enabled: (name) => name !== daily.name }, daily.name, {})
+		).rejects.toThrow();
+		const controller = new AbortController();
+
+		controller.abort();
+		await expect(readPicoApp({ ...scope(), signal: controller.signal })).rejects.toThrow();
+		expect(client.callTool).not.toHaveBeenCalled();
+		expect(client.readResource).not.toHaveBeenCalled();
+	});
+});
+
+describe('saved MCP app identities', () => {
+	it('binds history to the caller that sent the request, and strips a forged or external binding', () => {
+		const saved = {
+			arguments: '{}',
+			id: 'id',
+			name: 'get_weather',
+			output: '{}',
+			pico_app_scope: 'forged',
+			server_label: 'pico',
+			type: 'mcp_call'
+		} as const;
+		const receive = vi.fn();
+		const local = { server_label: 'pico', server_url: 'http://localhost/mcp', type: 'mcp' };
+		const remote = { ...local, server_url: 'https://other.example/mcp' };
+
+		bindPicoAppCalls([local], 'account-a', receive)([saved]);
+		bindPicoAppCalls([local], 'account-b', receive)([saved]);
+		expect(receive.mock.calls[0][0][0].pico_app_scope).toBe('account-a');
+		expect(receive.mock.calls[1][0][0].pico_app_scope).toBe('account-b');
+		for (const entries of [[remote], [local, remote], []]) {
+			bindPicoAppCalls(entries, 'account-b', receive)([saved]);
+			expect(receive.mock.lastCall?.[0][0]).not.toHaveProperty('pico_app_scope');
+		}
+	});
+});
+
+describe('external links from MCP apps', () => {
+	const maps = 'ui://pico/maps';
+	const place = 'https://maps.apple.com/place?coordinate=37.77,-122.42&name=Mission+Park';
+	const route =
+		'https://maps.apple.com/directions?source=Union+Square&destination=Ferry+Building&mode=walking';
+
+	it.each([place, route])('allows actionable Apple Maps place and directions links', (url) => {
+		expect(appLink(maps, url)).toBe(url);
+		expect(appLink(WEATHER_APP, url)).toBeUndefined();
+		expect(appLink('ui://pico/calendar', url)).toBeUndefined();
+	});
+	it('keeps Weather attribution links available only to Weather', () => {
+		const credit = 'https://weatherkit.apple.com/legal-attribution.html';
+
+		expect(appLink(WEATHER_APP, credit)).toBe(credit);
+		expect(appLink(maps, credit)).toBeUndefined();
+	});
+	it.each([
+		place.replace('https:', 'http:'),
+		place.replace('maps.apple.com', 'maps.apple.com.example.org'),
+		place.replace('maps.apple.com', 'name@maps.apple.com'),
+		place.replace('maps.apple.com', 'maps.apple.com:8443'),
+		place.replace('/place?', '/another-path?'),
+		place + '#fragment',
+		place + '&unexpected=value',
+		place + '&coordinate=1,2',
+		place.replace('37.77', '500'),
+		route.replace('walking', 'invalid'),
+		route.replace('Ferry+Building', '')
+	])('rejects destinations outside the map link contract', (url) => {
+		expect(appLink(maps, url)).toBeUndefined();
+	});
+});

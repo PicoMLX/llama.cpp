@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PicoMcpApp from './PicoMcpApp.svelte';
 	import { Wrench } from '@lucide/svelte';
 	import { CollapsibleContentBlock } from '$lib/components/app';
 	import { IS_PICO_BUILD } from '$lib/constants/app.constants';
@@ -14,12 +15,13 @@
 
 	interface Props {
 		items: ResponsesMcpItem[];
+		conversationId?: string;
 		isStreaming: boolean;
 		onToggle?: () => void;
 		open: boolean;
 	}
 
-	let { isStreaming, items, onToggle, open }: Props = $props();
+	let { conversationId, isStreaming, items, onToggle, open }: Props = $props();
 
 	const calls = $derived(
 		items.filter((item): item is ResponsesMcpCallItem => item.type === 'mcp_call')
@@ -127,6 +129,14 @@
 		{/each}
 	</div>
 </CollapsibleContentBlock>
+
+{#if conversationId}
+	{#each calls as call (call.id)}
+		{#if call.output && call.error == null && (!call.status || call.status === 'completed')}
+			<PicoMcpApp {call} {conversationId} />
+		{/if}
+	{/each}
+{/if}
 
 <style>
 	.pico-tool-text {

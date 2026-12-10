@@ -7,6 +7,7 @@
 
 import { base } from '$app/paths';
 import { API_TOOLS, HEADERS, HOME_TILDE, PICO_MCP, SEARCH } from '$lib/constants';
+import { DEFAULT_MCP_CONFIG } from '$lib/constants/mcp.constants';
 import { BuiltInTool, GlobSearchType, MCPTransportType, ToolResponseField } from '$lib/enums';
 import { MCPService } from '$lib/services/mcp.service';
 import type { GlobEntry, PicoToolInfo, ServerToolInfo, ToolExecutionResult } from '$lib/types';
@@ -18,9 +19,27 @@ import {
 	picoMcpUrl
 } from '$lib/utils';
 import { getAuthHeaders, getJsonHeaders } from '$lib/utils/api-headers';
+import { appMetadata, MCP_APP_MIME } from '$lib/utils/pico-apps';
 import { parseSseJsonStream, type SseJsonEvent } from '$lib/utils/sse';
 
 export class ToolsService {
+	/** Connect to the Pico endpoint that owns Responses items labeled "pico". */
+	static connectPico() {
+		return MCPService.connect(
+			PICO_MCP.SERVER_LABEL,
+			{
+				headers: getAuthHeaders(),
+				transport: MCPTransportType.STREAMABLE_HTTP,
+				url: picoMcpUrl()
+			},
+			undefined,
+			{
+				...DEFAULT_MCP_CONFIG.capabilities,
+				extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [MCP_APP_MIME] } }
+			}
+		);
+	}
+
 	/**
 	 * Execute a server tool on the server.
 	 *
@@ -90,16 +109,9 @@ export class ToolsService {
 		return apiFetch<ServerToolInfo[]>(API_TOOLS.LIST);
 	}
 
-	/**
-	 * List Pico Server's own tools through its `/mcp`, which answers as the caller.
-	 * `_meta["pico/approval"]` carries the approval decision; a tool without one needs approval.
-	 */
+	/** List Pico tools with the authenticated caller's approval and app metadata. */
 	static async listPicoTools(): Promise<PicoToolInfo[]> {
-		const connection = await MCPService.connect(PICO_MCP.SERVER_LABEL, {
-			headers: getAuthHeaders(),
-			transport: MCPTransportType.STREAMABLE_HTTP,
-			url: picoMcpUrl()
-		});
+		const connection = await ToolsService.connectPico();
 
 		try {
 			// connect reports a failed list as no tools; list again so a failure throws
@@ -109,6 +121,7 @@ export class ToolsService {
 					: (await connection.client.listTools()).tools;
 
 			return tools.map((tool) => ({
+				...appMetadata(tool),
 				alwaysAsks: tool._meta?.[PICO_MCP.APPROVAL_META_KEY] === PICO_MCP.APPROVAL_ALWAYS,
 				approvalRequired: tool._meta?.[PICO_MCP.APPROVAL_META_KEY] !== PICO_MCP.APPROVAL_NONE,
 				description: tool.description,

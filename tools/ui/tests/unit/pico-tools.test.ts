@@ -463,6 +463,44 @@ describe('Pico mcp tool entry', () => {
 });
 
 describe('Pico mcp items in history', () => {
+	it('sends only a summary for a saved Pico map PNG while keeping the full chat result', () => {
+		const imageData =
+			'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
+		const output = JSON.stringify({ imageData, mimeType: 'image/png' });
+		const call: ResponsesMcpItem = { ...weatherCall, name: 'maps_generate', output };
+		const scope = 'bound-pico-chat';
+		const saved = { ...call, pico_app_scope: scope };
+		const message = storedAssistant('', [saved]);
+		const followup = { content: 'What is nearby?', role: 'user' as const };
+
+		expect(OpenResponsesService.convertMessagesToInput([message, followup])).toEqual([
+			{ ...call, output: '{"generated":true,"mimeType":"image/png"}' },
+			followup
+		]);
+		expect(splitStoredToolCalls(message.toolCalls).mcpItems).toEqual([saved]);
+
+		for (const change of [
+			{ name: 'mcp__thirdparty__maps_generate' },
+			{ server_label: 'other' },
+			{ pico_app_scope: undefined },
+			{ status: 'failed' as const },
+			{ error: 'Denied' },
+			{ output: 'not JSON' },
+			{ output: JSON.stringify({ imageData, mimeType: 'image/jpeg' }) },
+			{ output: JSON.stringify({ imageData: 'broken PNG', mimeType: 'image/png' }) },
+			{ output: JSON.stringify({ caption: 'Map metadata', imageData, mimeType: 'image/png' }) }
+		]) {
+			const { pico_app_scope: _scope, ...wire } = { ...saved, ...change };
+
+			expect(
+				OpenResponsesService.convertMessagesToInput([
+					storedAssistant('', [{ ...saved, ...change }]),
+					followup
+				])
+			).toEqual([wire, followup]);
+		}
+	});
+
 	it('sends stored items in model order, marks a cut-off call and denies an unanswered approval', () => {
 		const running: ResponsesMcpItem = {
 			arguments: '{}',
@@ -474,7 +512,7 @@ describe('Pico mcp items in history', () => {
 		};
 		const message = storedAssistant('Let me check.It is cloudy. Adding it.', [
 			{ ...listItem, content_offset: 0 },
-			{ ...weatherCall, content_offset: 13 },
+			{ ...weatherCall, content_offset: 13, pico_app_scope: 'local-only' },
 			{ ...running, content_offset: 13 },
 			{ ...reminderRequest, content_offset: 37 }
 		]);
