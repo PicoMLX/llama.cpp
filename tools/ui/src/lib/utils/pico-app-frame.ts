@@ -3,10 +3,61 @@ import type { PicoToolInfo, ResponsesMcpCallItem } from '$lib/types/pico-tools';
 
 const policy =
 	"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'";
+const MAPS_APP = 'ui://pico/maps';
 const weatherLinks = new Set([
 	'https://weatherkit.apple.com/legal-attribution.html',
 	'https://open-meteo.com/'
 ]);
+
+// A view may open only the external destinations used by its own UI.
+export function appLink(resourceUri: string | undefined, value: unknown): string | undefined {
+	if (typeof value !== 'string') return;
+
+	if (resourceUri === WEATHER_APP) return weatherLinks.has(value) ? value : undefined;
+
+	if (resourceUri !== MAPS_APP) return;
+
+	let url: URL;
+
+	try {
+		url = new URL(value);
+	} catch {
+		return;
+	}
+
+	if (url.origin !== 'https://maps.apple.com' || url.username || url.password || url.hash) return;
+
+	const query = url.searchParams;
+	const place = url.pathname === '/place';
+	const directions = url.pathname === '/directions';
+
+	if (!place && !directions) return;
+
+	const fields = place ? ['coordinate', 'name'] : ['source', 'destination', 'mode'];
+
+	for (const key of query.keys()) {
+		if (!fields.includes(key) || query.getAll(key).length !== 1) return;
+	}
+
+	if (place) {
+		const coordinates = query.get('coordinate')?.split(',');
+
+		if (!coordinates || coordinates.length !== 2 || coordinates.some((part) => !part.trim()))
+			return;
+
+		const [latitude, longitude] = coordinates.map(Number);
+
+		if (!(Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180)) return;
+	} else {
+		if (!query.get('source')?.trim() || !query.get('destination')?.trim()) return;
+
+		const mode = query.get('mode');
+
+		if (mode !== null && !['driving', 'walking', 'transit'].includes(mode)) return;
+	}
+
+	return url.href;
+}
 
 interface AppFrameOptions {
 	call: ResponsesMcpCallItem;
@@ -21,6 +72,11 @@ interface AppFrameOptions {
 /** One opaque-origin document, one completed tool call and one bridge lifetime. */
 export function mountPicoApp(host: HTMLElement, options: AppFrameOptions) {
 	const { call, html, signal, tool } = options;
+	const resourceUri = tool.app?.resourceUri;
+	const hostCapabilities = {
+		...(resourceUri === WEATHER_APP || resourceUri === MAPS_APP ? { openLinks: {} } : {}),
+		...(resourceUri === WEATHER_APP ? { serverTools: {} } : {})
+	};
 	const saved = savedAppResult(call);
 	const frame = document.createElement('iframe');
 
@@ -117,8 +173,7 @@ export function mountPicoApp(host: HTMLElement, options: AppFrameOptions) {
 			send({
 				id,
 				result: {
-					hostCapabilities:
-						tool.app?.resourceUri === WEATHER_APP ? { openLinks: {}, serverTools: {} } : {},
+					hostCapabilities,
 					hostContext: {
 						availableDisplayModes: ['inline'],
 						displayMode: 'inline',
@@ -141,16 +196,17 @@ export function mountPicoApp(host: HTMLElement, options: AppFrameOptions) {
 
 		if (method === 'ping') return send({ id, result: {} });
 
-		if (method === 'ui/open-link' && tool.app?.resourceUri === WEATHER_APP) {
-			if (!activated() || typeof params.url !== 'string' || !weatherLinks.has(params.url))
-				return error(-32000, 'Link is unavailable');
+		if (method === 'ui/open-link' && hostCapabilities.openLinks) {
+			const url = appLink(resourceUri, params.url);
 
-			window.open(params.url, '_blank', 'noopener,noreferrer');
+			if (!url || !activated()) return error(-32000, 'Link is unavailable');
+
+			window.open(url, '_blank', 'noopener,noreferrer');
 
 			return send({ id, result: {} });
 		}
 
-		if (method !== 'tools/call' || tool.app?.resourceUri !== WEATHER_APP)
+		if (method !== 'tools/call' || !hostCapabilities.serverTools)
 			return error(-32601, 'Unsupported app method');
 
 		if (!activated() || pendingTool) return error(-32000, 'Select a forecast to request it');

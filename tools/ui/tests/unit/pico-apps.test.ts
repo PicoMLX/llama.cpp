@@ -3,6 +3,7 @@ import { MCPService } from '$lib/services/mcp.service';
 import { callPicoAppTool, type PicoAppScope, readPicoApp } from '$lib/services/pico-app.service';
 import { ToolsService } from '$lib/services/tools.service';
 import type { MCPConnection, ResponsesMcpCallItem } from '$lib/types';
+import { appLink } from '$lib/utils/pico-app-frame';
 import {
 	appMetadata,
 	bindPicoAppCalls,
@@ -149,5 +150,39 @@ describe('saved MCP app identities', () => {
 			bindPicoAppCalls(entries, 'account-b', receive)([saved]);
 			expect(receive.mock.lastCall?.[0][0]).not.toHaveProperty('pico_app_scope');
 		}
+	});
+});
+
+describe('external links from MCP apps', () => {
+	const maps = 'ui://pico/maps';
+	const place = 'https://maps.apple.com/place?coordinate=37.77,-122.42&name=Mission+Park';
+	const route =
+		'https://maps.apple.com/directions?source=Union+Square&destination=Ferry+Building&mode=walking';
+
+	it.each([place, route])('allows actionable Apple Maps place and directions links', (url) => {
+		expect(appLink(maps, url)).toBe(url);
+		expect(appLink(WEATHER_APP, url)).toBeUndefined();
+		expect(appLink('ui://pico/calendar', url)).toBeUndefined();
+	});
+	it('keeps Weather attribution links available only to Weather', () => {
+		const credit = 'https://weatherkit.apple.com/legal-attribution.html';
+
+		expect(appLink(WEATHER_APP, credit)).toBe(credit);
+		expect(appLink(maps, credit)).toBeUndefined();
+	});
+	it.each([
+		place.replace('https:', 'http:'),
+		place.replace('maps.apple.com', 'maps.apple.com.example.org'),
+		place.replace('maps.apple.com', 'name@maps.apple.com'),
+		place.replace('maps.apple.com', 'maps.apple.com:8443'),
+		place.replace('/place?', '/another-path?'),
+		place + '#fragment',
+		place + '&unexpected=value',
+		place + '&coordinate=1,2',
+		place.replace('37.77', '500'),
+		route.replace('walking', 'invalid'),
+		route.replace('Ferry+Building', '')
+	])('rejects destinations outside the map link contract', (url) => {
+		expect(appLink(maps, url)).toBeUndefined();
 	});
 });

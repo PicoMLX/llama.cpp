@@ -7,6 +7,7 @@ import { picoAccountScope } from '$lib/utils/pico-account';
 import { mountPicoApp } from '$lib/utils/pico-app-frame';
 import { WEATHER_APP } from '$lib/utils/pico-apps';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
 const resultCall = {
@@ -92,6 +93,72 @@ describe('MCP app iframe', () => {
 		controller.abort();
 		expect(host.querySelector('iframe')).toBeNull();
 		host.remove();
+	});
+	it('opens an Apple Maps place only after a click in the map frame', async () => {
+		const controller = new AbortController();
+		const host = document.createElement('div');
+
+		document.body.append(host);
+		const url = 'https://maps.apple.com/place?coordinate=37,-122';
+		const open = vi.spyOn(window, 'open').mockReturnValue(null);
+		const invoke = vi.fn();
+		const replies: Record<string, unknown> = {};
+		const markup = `<button style="position:fixed;inset:0">Open in Apple Maps</button><script>
+			const send = m => parent.postMessage({jsonrpc:'2.0',...m}, '*');
+			const openMap = id => send({id,method:'ui/open-link',params:{url:${JSON.stringify(url)}}});
+			document.querySelector('button').onclick = () => openMap(3);
+			addEventListener('message', ({data}) => {
+				if (data.id === 1 && data.result) {
+					parent.postMessage({key:'capabilities',value:data.result.hostCapabilities},'*');
+					send({method:'ui/notifications/initialized'});
+				} else if (data.method === 'ui/notifications/tool-result') {
+					openMap(2);
+					send({id:4,method:'tools/call',params:{name:'get_weather'}});
+				} else if ([2,3,4].includes(data.id)) {
+					parent.postMessage({key:String(data.id),value:data.error?.code ?? 'opened'},'*');
+				}
+			});
+			send({id:1,method:'ui/initialize',params:{protocolVersion:'2026-01-26'}});
+		</script>`;
+
+		try {
+			mountPicoApp(host, {
+				call: { ...resultCall, name: 'maps_search' },
+				enabled: () => true,
+				failed: vi.fn(),
+				html: markup,
+				invoke,
+				signal: controller.signal,
+				tool: {
+					app: { callable: true, resourceUri: 'ui://pico/maps', serverLabel: 'pico' },
+					approvalRequired: false,
+					name: 'maps_search'
+				}
+			});
+			const frame = host.querySelector('iframe')!;
+
+			window.addEventListener(
+				'message',
+				(event) => {
+					if (event.source === frame.contentWindow && event.data?.key) {
+						replies[event.data.key] = event.data.value;
+					}
+				},
+				{ signal: controller.signal }
+			);
+			await vi.waitFor(() =>
+				expect(replies).toEqual({ '2': -32000, '4': -32601, capabilities: { openLinks: {} } })
+			);
+			expect(invoke).not.toHaveBeenCalled();
+			expect(open).not.toHaveBeenCalled();
+			await userEvent.click(frame);
+			await vi.waitFor(() => expect(replies['3']).toBe('opened'));
+			expect(open).toHaveBeenCalledExactlyOnceWith(url, '_blank', 'noopener,noreferrer');
+		} finally {
+			controller.abort();
+			open.mockRestore();
+			host.remove();
+		}
 	});
 });
 

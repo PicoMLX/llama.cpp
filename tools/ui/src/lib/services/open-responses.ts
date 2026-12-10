@@ -24,7 +24,7 @@ import { isAbortError } from '$lib/utils/abort';
 import { getJsonHeaders } from '$lib/utils/api-headers';
 import { capImageDataURLSize } from '$lib/utils/cap-img-size';
 import { picoAccountScope } from '$lib/utils/pico-account';
-import { bindPicoAppCalls } from '$lib/utils/pico-apps';
+import { bindPicoAppCalls, isRecord } from '$lib/utils/pico-apps';
 import { isMcpItem, mcpItemRuns, picoMcpUrl, splitStoredToolCalls } from '$lib/utils/pico-tools';
 import { createReasoningTiming } from '$lib/utils/reasoning-timing';
 
@@ -92,6 +92,43 @@ type ResponsesInputItem =
 
 const MCP_CALL_INTERRUPTED = 'The call was interrupted before Pico reported its result.';
 const MCP_CALL_DECLINED = 'The user declined this tool call.';
+
+/** Strip local chat metadata and keep a saved map's pixels out of later model requests. */
+function mcpWireItem({
+	content_offset: _offset,
+	pico_app_scope: scope,
+	...item
+}: ResponsesMcpItem): ResponsesMcpWireItem {
+	if (
+		!scope ||
+		item.type !== 'mcp_call' ||
+		item.server_label !== PICO_MCP.SERVER_LABEL ||
+		item.name !== 'maps_generate' ||
+		item.status !== 'completed' ||
+		item.error != null ||
+		typeof item.output !== 'string'
+	)
+		return item;
+
+	try {
+		const result: unknown = JSON.parse(item.output);
+
+		if (
+			isRecord(result) &&
+			Object.keys(result).length === 2 &&
+			result.mimeType === 'image/png' &&
+			typeof result.imageData === 'string' &&
+			result.imageData.length % 4 === 0 &&
+			/^iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(result.imageData)
+		) {
+			item.output = '{"generated":true,"mimeType":"image/png"}';
+		}
+	} catch {
+		// Preserve text output from older servers.
+	}
+
+	return item;
+}
 
 type ReportedOpenResponsesError = Error & {
 	__openResponsesHandled?: boolean;
@@ -776,11 +813,6 @@ export class OpenResponsesService {
 				item.type === 'mcp_approval_response' ? [[item.approval_request_id, item] as const] : []
 			)
 		);
-		const wireItem = ({
-			content_offset: _offset,
-			pico_app_scope: _scope,
-			...item
-		}: ResponsesMcpItem) => item as ResponsesMcpWireItem;
 
 		for (const run of mcpItemRuns(text, items)) {
 			if (run.text.trim()) {
@@ -799,7 +831,7 @@ export class OpenResponsesService {
 
 				if (item.type === 'mcp_call' && item.output == null && item.error == null) {
 					input.push({
-						...(wireItem(item) as ResponsesMcpCallItem),
+						...(mcpWireItem(item) as ResponsesMcpCallItem),
 						error: MCP_CALL_INTERRUPTED,
 						status: 'failed'
 					});
@@ -807,7 +839,7 @@ export class OpenResponsesService {
 					continue;
 				}
 
-				input.push(wireItem(item));
+				input.push(mcpWireItem(item));
 
 				if (item.type === 'mcp_approval_request') {
 					const response = responses.get(item.id);
@@ -815,7 +847,7 @@ export class OpenResponsesService {
 
 					input.push(
 						response
-							? wireItem(response)
+							? mcpWireItem(response)
 							: { approval_request_id: item.id, approve, type: 'mcp_approval_response' }
 					);
 
