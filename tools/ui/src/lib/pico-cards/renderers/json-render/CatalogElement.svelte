@@ -81,7 +81,8 @@
 		><strong>{displayValue(p.value)}</strong>
 
 		{#if string(p.detail)}
-			<small>{p.trend === 'up' ? 'Up ' : p.trend === 'down' ? 'Down ' : ''}{string(p.detail)}</small>
+			<small>{p.trend === 'up' ? 'Up ' : p.trend === 'down' ? 'Down ' : ''}{string(p.detail)}</small
+			>
 		{/if}
 	</div>
 {:else if kind === 'List'}
