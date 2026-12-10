@@ -1,15 +1,18 @@
 <script lang="ts">
+	import PicoCalendarFrame from './PicoCalendarFrame.svelte';
 	import { ToolSource } from '$lib/enums';
 	import { callPicoAppTool, readPicoApp } from '$lib/services/pico-app.service';
 	import { conversationsStore, settingsStore, toolsStore } from '$lib/stores';
 	import type { ResponsesMcpCallItem } from '$lib/types';
 	import { picoAccountScope } from '$lib/utils/pico-account';
-	import { mountPicoApp } from '$lib/utils/pico-app-frame';
+	import { type AppDisplayContext, mountPicoApp } from '$lib/utils/pico-app-frame';
 	import { untrack } from 'svelte';
 
 	let { call, conversationId }: { call: ResponsesMcpCallItem; conversationId: string } = $props();
 	let host = $state<HTMLDivElement>();
 	let failed = $state(false);
+	let calendar = $state<ReturnType<typeof PicoCalendarFrame>>();
+	let notifyDisplay: ((context: AppDisplayContext) => void) | undefined;
 
 	function enabled(name: string) {
 		const prefs = conversationsStore.preferences;
@@ -57,17 +60,26 @@
 				.then((html) => {
 					if (signal.aborted || !scope.enabled(completed.name)) return;
 
-					mountPicoApp(element, {
-						call: completed,
-						enabled: () => scope.enabled(completed.name),
-						failed: () => {
-							failed = true;
-						},
-						html,
-						invoke: (name, args) => callPicoAppTool(scope, name, args),
-						signal,
-						tool: listed
-					});
+					const calendarFrame = uri === 'ui://pico/calendar' ? calendar : undefined;
+
+					notifyDisplay =
+						mountPicoApp(element, {
+							call: completed,
+							display: calendarFrame
+								? {
+										context: calendarFrame.displayContext,
+										request: calendarFrame.requestDisplayMode
+									}
+								: undefined,
+							enabled: () => scope.enabled(completed.name),
+							failed: () => {
+								failed = true;
+							},
+							html,
+							invoke: (name, args) => callPicoAppTool(scope, name, args),
+							signal,
+							tool: listed
+						}) ?? undefined;
 				})
 				.catch(() => {
 					if (!signal.aborted) failed = true;
@@ -79,7 +91,13 @@
 </script>
 
 {#if uri}
-	<div bind:this={host} class:calendar-app={uri === 'ui://pico/calendar'}></div>
+	{#if uri === 'ui://pico/calendar'}
+		<PicoCalendarFrame bind:this={calendar} onDisplayChange={(context) => notifyDisplay?.(context)}>
+			<div bind:this={host} class="mcp-app"></div>
+		</PicoCalendarFrame>
+	{:else}
+		<div bind:this={host} class="mcp-app standard-app"></div>
+	{/if}
 
 	{#if failed}
 		<p class="text-sm text-muted-foreground">
@@ -89,15 +107,16 @@
 {/if}
 
 <style>
-	/* The row spans the chat pane. Its assistant content is a centered reading column. */
-	:global(.chat-message):has(.calendar-app) {
-		container: pico-calendar-row / inline-size;
+	/* Apps can use the chat pane while the surrounding conversation keeps its reading width. */
+	:global(.chat-message):has(.mcp-app) {
+		container: pico-app-row / inline-size;
 	}
 
-	@container pico-calendar-row (min-width: 0px) {
-		.calendar-app {
-			width: 100cqi;
-			margin-inline: calc((100% - 100cqi) / 2);
+	@container pico-app-row (min-width: 0px) {
+		.standard-app {
+			--app-width: min(100cqi, 64rem);
+			width: var(--app-width);
+			margin-inline: calc((100% - var(--app-width)) / 2);
 		}
 	}
 </style>
