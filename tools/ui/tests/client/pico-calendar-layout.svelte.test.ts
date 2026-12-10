@@ -6,7 +6,7 @@ import { readPicoApp } from '$lib/services/pico-app.service';
 import { conversationsStore, serverStore, settingsStore, toolsStore } from '$lib/stores';
 import { picoAccountScope } from '$lib/utils/pico-account';
 import { expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
 vi.mock('$app/navigation', async (importOriginal) => ({
@@ -16,7 +16,7 @@ vi.mock('$app/navigation', async (importOriginal) => ({
 vi.mock('$lib/services/pico-app.service', { spy: true });
 
 it.runIf(IS_PICO_BUILD)(
-	'sizes Calendar to the chat pane while preserving prose and other app widths',
+	'sizes MCP Apps to the pane while preserving prose width and the expanded calendar',
 	async () => {
 		const previous = conversationsStore.activeConversation;
 		const previousMessages = conversationsStore.activeMessages;
@@ -91,22 +91,54 @@ it.runIf(IS_PICO_BUILD)(
 
 				expect(frame.left).toBeCloseTo(bounds.left, 0);
 				expect(frame.right).toBeCloseTo(bounds.right, 0);
-				expect(weather.getBoundingClientRect().width).toBeCloseTo(readingWidth, 0);
+				const other = weather.getBoundingClientRect();
+
+				expect(other.width).toBeCloseTo(Math.min(1024, bounds.width), 0);
+				expect(other.left + other.width / 2).toBeCloseTo(bounds.left + bounds.width / 2, 0);
 				expect(prose.getBoundingClientRect().width).toBeCloseTo(readingWidth, 0);
 				expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 
 				return frame.width;
 			}
 
+			const expand = screen.getByRole('button', { name: 'Expand calendar' });
+
 			expect(checkGeometry()).toBe(1248);
+			await expect.element(expand).not.toBeInTheDocument();
 			// A sidebar and a second panel reduce the chat pane at the same window width.
 			pane.style.marginInlineStart = '256px';
 			expect(checkGeometry()).toBe(992);
 			pane.style.marginInlineEnd = '320px';
 			expect(checkGeometry()).toBe(672);
+			const frameWindow = (calendar as HTMLIFrameElement).contentWindow;
+			const reads = vi.mocked(readPicoApp).mock.calls.length;
+
+			await expect.element(expand).toBeVisible();
+			expand.element().focus();
+			await userEvent.keyboard('{Enter}');
+			const close = screen.getByRole('button', { name: 'Close calendar' });
+
+			await expect.element(close).toHaveFocus();
+			const dialog = calendar.closest('dialog')!;
+
+			expect(dialog.matches(':modal')).toBe(true);
+			expect(calendar.getBoundingClientRect().width).toBeGreaterThanOrEqual(900);
+			await userEvent.keyboard('{Escape}');
+			await expect.element(expand).toHaveFocus();
+			expect(dialog.matches(':modal')).toBe(false);
+			expect(checkGeometry()).toBe(672);
+
+			await expand.click();
+			await close.click();
+			await expect.element(expand).toHaveFocus();
+			expect(pane.querySelector('iframe[title="calendar_query"]')).toBe(calendar);
+			expect((calendar as HTMLIFrameElement).contentWindow).toBe(frameWindow);
+			expect(vi.mocked(readPicoApp).mock.calls).toHaveLength(reads);
+
 			pane.style.marginInline = '0';
 			await page.viewport(390, 844);
 			expect(checkGeometry()).toBe(358);
+			await expect.element(expand).not.toBeInTheDocument();
 			await screen.unmount();
 		} finally {
 			conversationsStore.activeMessages = previousMessages;

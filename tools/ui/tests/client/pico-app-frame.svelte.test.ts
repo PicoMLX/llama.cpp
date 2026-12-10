@@ -94,72 +94,112 @@ describe('MCP app iframe', () => {
 		expect(host.querySelector('iframe')).toBeNull();
 		host.remove();
 	});
-	it('opens an Apple Maps place only after a click in the map frame', async () => {
-		const controller = new AbortController();
-		const host = document.createElement('div');
+	it.each([
+		{
+			allowLinks: true,
+			name: 'maps_search',
+			output: '{}',
+			resourceUri: 'ui://pico/maps',
+			url: 'https://maps.apple.com/place?coordinate=37,-122'
+		},
+		{
+			allowLinks: true,
+			name: 'search_web',
+			output: JSON.stringify({
+				results: [{ snippet: 'A result', title: 'Source', url: 'https://SOURCE.example' }],
+				sourceURLs: ['[Other](https://other.example/)']
+			}),
+			resourceUri: 'ui://pico/web-search',
+			url: 'https://source.example/'
+		},
+		{
+			allowLinks: false,
+			name: 'search_files',
+			output: JSON.stringify({ results: [{ url: 'https://source.example/' }] }),
+			resourceUri: 'ui://pico/web-search',
+			url: 'https://source.example/'
+		}
+	])(
+		'enforces link capabilities and user gestures for $name',
+		async ({ allowLinks, name, output, resourceUri, url }) => {
+			const controller = new AbortController();
+			const host = document.createElement('div');
 
-		document.body.append(host);
-		const url = 'https://maps.apple.com/place?coordinate=37,-122';
-		const open = vi.spyOn(window, 'open').mockReturnValue(null);
-		const invoke = vi.fn();
-		const replies: Record<string, unknown> = {};
-		const markup = `<button style="position:fixed;inset:0">Open in Apple Maps</button><script>
+			document.body.append(host);
+			const open = vi.spyOn(window, 'open').mockReturnValue(null);
+			const invoke = vi.fn();
+			const replies: Record<string, unknown> = {};
+			const markup = `<button style="position:fixed;inset:0">Open link</button><script>
 			const send = m => parent.postMessage({jsonrpc:'2.0',...m}, '*');
-			const openMap = id => send({id,method:'ui/open-link',params:{url:${JSON.stringify(url)}}});
-			document.querySelector('button').onclick = () => openMap(3);
+			const openLink = (id, url) => send({id,method:'ui/open-link',params:{url}});
+			document.querySelector('button').onclick = () => {
+				openLink(5, 'https://other.example/');
+				openLink(3, ${JSON.stringify(url)});
+			};
 			addEventListener('message', ({data}) => {
 				if (data.id === 1 && data.result) {
 					parent.postMessage({key:'capabilities',value:data.result.hostCapabilities},'*');
 					send({method:'ui/notifications/initialized'});
 				} else if (data.method === 'ui/notifications/tool-result') {
-					openMap(2);
+					openLink(2, ${JSON.stringify(url)});
 					send({id:4,method:'tools/call',params:{name:'get_weather'}});
-				} else if ([2,3,4].includes(data.id)) {
+				} else if ([2,3,4,5].includes(data.id)) {
 					parent.postMessage({key:String(data.id),value:data.error?.code ?? 'opened'},'*');
 				}
 			});
 			send({id:1,method:'ui/initialize',params:{protocolVersion:'2026-01-26'}});
 		</script>`;
 
-		try {
-			mountPicoApp(host, {
-				call: { ...resultCall, name: 'maps_search' },
-				enabled: () => true,
-				failed: vi.fn(),
-				html: markup,
-				invoke,
-				signal: controller.signal,
-				tool: {
-					app: { callable: true, resourceUri: 'ui://pico/maps', serverLabel: 'pico' },
-					approvalRequired: false,
-					name: 'maps_search'
-				}
-			});
-			const frame = host.querySelector('iframe')!;
-
-			window.addEventListener(
-				'message',
-				(event) => {
-					if (event.source === frame.contentWindow && event.data?.key) {
-						replies[event.data.key] = event.data.value;
+			try {
+				mountPicoApp(host, {
+					call: { ...resultCall, name, output },
+					enabled: () => true,
+					failed: vi.fn(),
+					html: markup,
+					invoke,
+					signal: controller.signal,
+					tool: {
+						app: { callable: true, resourceUri, serverLabel: 'pico' },
+						approvalRequired: false,
+						name
 					}
-				},
-				{ signal: controller.signal }
-			);
-			await vi.waitFor(() =>
-				expect(replies).toEqual({ '2': -32000, '4': -32601, capabilities: { openLinks: {} } })
-			);
-			expect(invoke).not.toHaveBeenCalled();
-			expect(open).not.toHaveBeenCalled();
-			await userEvent.click(frame);
-			await vi.waitFor(() => expect(replies['3']).toBe('opened'));
-			expect(open).toHaveBeenCalledExactlyOnceWith(url, '_blank', 'noopener,noreferrer');
-		} finally {
-			controller.abort();
-			open.mockRestore();
-			host.remove();
+				});
+				const frame = host.querySelector('iframe')!;
+
+				window.addEventListener(
+					'message',
+					(event) => {
+						if (event.source === frame.contentWindow && event.data?.key) {
+							replies[event.data.key] = event.data.value;
+						}
+					},
+					{ signal: controller.signal }
+				);
+				await vi.waitFor(() =>
+					expect(replies).toEqual({
+						'2': allowLinks ? -32000 : -32601,
+						'4': -32601,
+						capabilities: allowLinks ? { openLinks: {} } : {}
+					})
+				);
+				expect(invoke).not.toHaveBeenCalled();
+				expect(open).not.toHaveBeenCalled();
+				await userEvent.click(frame);
+
+				if (allowLinks) {
+					await vi.waitFor(() => expect(replies).toMatchObject({ '3': 'opened', '5': -32000 }));
+					expect(open).toHaveBeenCalledExactlyOnceWith(url, '_blank', 'noopener,noreferrer');
+				} else {
+					await vi.waitFor(() => expect(replies).toMatchObject({ '3': -32601, '5': -32601 }));
+					expect(open).not.toHaveBeenCalled();
+				}
+			} finally {
+				controller.abort();
+				open.mockRestore();
+				host.remove();
+			}
 		}
-	});
+	);
 });
 
 it('loads a saved app after caller discovery and keeps it closed for a second valid account', async () => {

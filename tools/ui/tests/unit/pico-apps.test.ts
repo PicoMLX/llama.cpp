@@ -164,6 +164,26 @@ describe('external links from MCP apps', () => {
 		expect(appLink(WEATHER_APP, url)).toBeUndefined();
 		expect(appLink('ui://pico/calendar', url)).toBeUndefined();
 	});
+	it('opens only matching HTTP(S) results without credentials from Web Search', () => {
+		const app = 'ui://pico/web-search';
+		const source = 'https://source.example/story#part';
+		const http = 'http://archive.example/';
+
+		for (const url of [source, http]) {
+			expect(appLink(app, url, new Set([url]))).toBe(url);
+			expect(appLink(app, url, new Set())).toBeUndefined();
+			expect(appLink('ui://pico/files', url, new Set([url]))).toBeUndefined();
+		}
+		for (const url of [
+			'https://user:secret@source.example/story',
+			'file:///document',
+			'javascript:alert(1)',
+			'//source.example/story',
+			'/story'
+		]) {
+			expect(appLink(app, url, new Set([url]))).toBeUndefined();
+		}
+	});
 	it('keeps Weather attribution links available only to Weather', () => {
 		const credit = 'https://weatherkit.apple.com/legal-attribution.html';
 

@@ -4,16 +4,40 @@ import type { PicoToolInfo, ResponsesMcpCallItem } from '$lib/types/pico-tools';
 const policy =
 	"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'";
 const MAPS_APP = 'ui://pico/maps';
+const WEB_SEARCH_APP = 'ui://pico/web-search';
 const weatherLinks = new Set([
 	'https://weatherkit.apple.com/legal-attribution.html',
 	'https://open-meteo.com/'
 ]);
 
+function webSourceUrl(value: unknown): string | undefined {
+	if (typeof value !== 'string') return;
+
+	try {
+		const url = new URL(value);
+
+		if ((url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password)
+			return url.href;
+	} catch {
+		// A malformed result is still displayed as text.
+	}
+}
+
 // A view may open only the external destinations used by its own UI.
-export function appLink(resourceUri: string | undefined, value: unknown): string | undefined {
+export function appLink(
+	resourceUri: string | undefined,
+	value: unknown,
+	searchLinks?: ReadonlySet<string>
+): string | undefined {
 	if (typeof value !== 'string') return;
 
 	if (resourceUri === WEATHER_APP) return weatherLinks.has(value) ? value : undefined;
+
+	if (resourceUri === WEB_SEARCH_APP) {
+		const url = webSourceUrl(value);
+
+		return url && searchLinks?.has(url) ? url : undefined;
+	}
 
 	if (resourceUri !== MAPS_APP) return;
 
@@ -59,7 +83,18 @@ export function appLink(resourceUri: string | undefined, value: unknown): string
 	return url.href;
 }
 
+export type AppDisplayMode = 'inline' | 'fullscreen';
+
+export interface AppDisplayContext {
+	displayMode: AppDisplayMode;
+	availableDisplayModes: AppDisplayMode[];
+}
+
 interface AppFrameOptions {
+	display?: {
+		context: () => AppDisplayContext;
+		request: (mode: AppDisplayMode) => AppDisplayMode;
+	};
 	call: ResponsesMcpCallItem;
 	tool: PicoToolInfo;
 	html: string;
@@ -73,11 +108,29 @@ interface AppFrameOptions {
 export function mountPicoApp(host: HTMLElement, options: AppFrameOptions) {
 	const { call, html, signal, tool } = options;
 	const resourceUri = tool.app?.resourceUri;
+	const saved = savedAppResult(call);
+	const searchLinks = new Set<string>();
+	const results = saved.result.structuredContent?.results;
+
+	if (
+		resourceUri === WEB_SEARCH_APP &&
+		tool.name === 'search_web' &&
+		call.name === tool.name &&
+		Array.isArray(results)
+	) {
+		for (const result of results) {
+			const url = isRecord(result) && webSourceUrl(result.url);
+
+			if (url) searchLinks.add(url);
+		}
+	}
+
 	const hostCapabilities = {
-		...(resourceUri === WEATHER_APP || resourceUri === MAPS_APP ? { openLinks: {} } : {}),
+		...(resourceUri === WEATHER_APP || resourceUri === MAPS_APP || searchLinks.size > 0
+			? { openLinks: {} }
+			: {}),
 		...(resourceUri === WEATHER_APP ? { serverTools: {} } : {})
 	};
-	const saved = savedAppResult(call);
 	const frame = document.createElement('iframe');
 
 	frame.setAttribute('sandbox', 'allow-scripts');
@@ -175,8 +228,10 @@ export function mountPicoApp(host: HTMLElement, options: AppFrameOptions) {
 				result: {
 					hostCapabilities,
 					hostContext: {
-						availableDisplayModes: ['inline'],
-						displayMode: 'inline',
+						...(options.display?.context() ?? {
+							availableDisplayModes: ['inline'],
+							displayMode: 'inline'
+						}),
 						locale: navigator.language,
 						theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
 						toolInfo: {
@@ -196,8 +251,20 @@ export function mountPicoApp(host: HTMLElement, options: AppFrameOptions) {
 
 		if (method === 'ping') return send({ id, result: {} });
 
+		if (method === 'ui/request-display-mode' && options.display) {
+			const { mode } = params;
+
+			if (mode !== 'inline' && mode !== 'fullscreen') return error(-32602, 'Invalid display mode');
+
+			// Escape does not grant transient activation. A focused app can always dismiss itself.
+			if (document.activeElement !== frame || (mode === 'fullscreen' && !activated()))
+				return error(-32000, 'Select the calendar to change its display mode');
+
+			return send({ id, result: { mode: options.display.request(mode) } });
+		}
+
 		if (method === 'ui/open-link' && hostCapabilities.openLinks) {
-			const url = appLink(resourceUri, params.url);
+			const url = appLink(resourceUri, params.url, searchLinks);
 
 			if (!url || !activated()) return error(-32000, 'Link is unavailable');
 
@@ -241,4 +308,9 @@ export function mountPicoApp(host: HTMLElement, options: AppFrameOptions) {
 	);
 	window.addEventListener('message', receive, { signal: listeners.signal });
 	host.append(frame);
+
+	return (context: AppDisplayContext) => {
+		if (phase === 'ready')
+			send({ method: 'ui/notifications/host-context-changed', params: context });
+	};
 }
