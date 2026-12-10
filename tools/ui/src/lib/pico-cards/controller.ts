@@ -1,4 +1,4 @@
-import { getPicoCardLabels } from './labels';
+import { getPicoCardLabels, PICO_CARD_NAMES } from './labels';
 import {
 	PICO_CARD_KIND_ATTR,
 	PICO_CARD_SELECTOR,
@@ -24,6 +24,7 @@ interface CardState {
 	handle?: PicoCardHandle;
 	host: HTMLElement;
 	kind: PicoCardKind;
+	forwardAction: NonNullable<PicoCardContext['onAction']>;
 	listener: (event: MouseEvent) => void;
 	pendingContext?: PicoCardContext;
 	preview: HTMLElement;
@@ -38,6 +39,15 @@ interface CardState {
 }
 
 let nextCardId = 0;
+
+function sameCardContext(a: PicoCardContext | undefined, b: PicoCardContext): boolean {
+	return (
+		a?.dark === b.dark &&
+		a.width === b.width &&
+		a.onAction === b.onAction &&
+		a.resolveImage === b.resolveImage
+	);
+}
 
 export class PicoCardController {
 	private cards = new Map<HTMLElement, CardState>();
@@ -105,7 +115,7 @@ export class PicoCardController {
 			const kind = element.getAttribute(PICO_CARD_KIND_ATTR) as PicoCardKind;
 			const source = element.getAttribute(PICO_CARD_SOURCE_ATTR);
 
-			if (source === null || !['vega-lite', 'html-preview', 'openui'].includes(kind)) continue;
+			if (source === null || !Object.hasOwn(PICO_CARD_NAMES, kind)) continue;
 
 			let state = this.cards.get(element);
 
@@ -200,6 +210,7 @@ export class PicoCardController {
 		const context: PicoCardContext = {
 			dark: this.options.dark,
 			id: `pico-card-${++nextCardId}`,
+			resolveImage: this.options.resolveImage,
 			signal: abort.signal,
 			width: element.clientWidth
 		};
@@ -216,6 +227,9 @@ export class PicoCardController {
 			expandButton,
 			expanded: false,
 			expandMode: 'none',
+			forwardAction: (action) => {
+				if (this.isCurrent(state)) this.options.onAction?.(action);
+			},
 			generation: ++this.generation,
 			host,
 			kind,
@@ -230,9 +244,7 @@ export class PicoCardController {
 			updating: false
 		};
 
-		context.onAction = (action) => {
-			if (this.isCurrent(state)) this.options.onAction?.(action);
-		};
+		context.onAction = this.options.onAction ? state.forwardAction : undefined;
 		host.className = 'pico-card-render pico-card-render--pending';
 		host.setAttribute('aria-busy', 'true');
 		host.setAttribute('aria-hidden', 'true');
@@ -348,6 +360,8 @@ export class PicoCardController {
 		const context: PicoCardContext = {
 			...state.context,
 			dark: this.options.dark,
+			onAction: this.options.onAction ? state.forwardAction : undefined,
+			resolveImage: this.options.resolveImage,
 			width: state.element.clientWidth
 		};
 
@@ -355,12 +369,7 @@ export class PicoCardController {
 
 		if (!state.handle?.update || !state.renderedContext) return;
 
-		if (
-			!state.updating &&
-			context.dark === state.renderedContext.dark &&
-			context.width === state.renderedContext.width
-		)
-			return;
+		if (!state.updating && sameCardContext(state.renderedContext, context)) return;
 
 		state.pendingContext = context;
 
@@ -501,11 +510,7 @@ export class PicoCardController {
 
 				state.pendingContext = undefined;
 
-				if (
-					state.renderedContext?.dark === context.dark &&
-					state.renderedContext.width === context.width
-				)
-					continue;
+				if (sameCardContext(state.renderedContext, context)) continue;
 
 				await state.handle.update(context);
 				state.renderedContext = context;

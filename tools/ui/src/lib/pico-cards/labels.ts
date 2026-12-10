@@ -3,6 +3,7 @@ import { t } from '$lib/i18n';
 
 export const PICO_CARD_NAMES: Record<PicoCardKind, string> = {
 	'html-preview': 'HTML',
+	'json-render': 'JSON Render',
 	openui: 'OpenUI',
 	'vega-lite': 'Vega-Lite'
 };

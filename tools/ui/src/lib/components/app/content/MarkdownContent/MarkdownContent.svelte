@@ -8,6 +8,7 @@
 		getMdastNodeHash,
 		isAppendMode
 	} from './markdown-utils';
+	import { attachmentImageResolver } from './plugins/rehype/resolve-attachment-images';
 	import { SAFE_HTML_CONFIG } from './safe-html-config';
 	import {
 		ActionIconCopyToClipboard,
@@ -86,6 +87,7 @@
 
 	let containerRef = $state<HTMLDivElement>();
 	const picoCards = new PicoCardController(picoCardRenderers);
+	const resolveCardImage = $derived(attachmentImageResolver(attachments));
 	const peleRenders = new SvelteMap<HTMLElement, AbortController>();
 	let renderedBlocks = $state<MarkdownBlock[]>([]);
 	let unstableBlockHtml = $state('');
@@ -870,7 +872,8 @@
 		if (containerRef) {
 			picoCards.sync(containerRef, {
 				dark: mode.current === ColorMode.DARK,
-				onAction: onCardAction
+				onAction: onCardAction,
+				resolveImage: resolveCardImage
 			});
 		}
 	});

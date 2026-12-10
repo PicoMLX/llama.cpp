@@ -10,7 +10,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-24.04
     env:
       BRANCH_NAME: ${{ github.head_ref || github.ref_name }}
 
@@ -31,6 +31,7 @@ jobs:
 
       - name: Build application
         env:
+          NODE_OPTIONS: --max-old-space-size=6144
           HF_UI_VERSION: ${{ inputs.hf_ui_version || '' }}
           LLAMA_BUILD_NUMBER: ${{ inputs.hf_ui_version || 'b0000' }}
         run: npm run build

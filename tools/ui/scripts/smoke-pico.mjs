@@ -16,6 +16,19 @@ const cardKinds = (process.env.PICO_SMOKE_CARDS ?? '').split(',').filter(Boolean
 const cardSources = {
 	'html-preview':
 		'<section style="padding:20px"><h2>Packaged HTML</h2><p>Local static preview</p></section>',
+	'json-render': JSON.stringify({
+		elements: {
+			card: { children: ['next'], props: { title: 'Packaged JSON Render' }, type: 'Card' },
+			next: {
+				on: {
+					press: { action: 'sendMessage', params: { message: 'Review the packaged summary' } }
+				},
+				props: { label: 'Review summary' },
+				type: 'Button'
+			}
+		},
+		root: 'card'
+	}),
 	openui:
 		'root = Stack([TextContent("Packaged OpenUI"), Button("Continue packaging", @ToAssistant("Continue packaging", {viewId: "packaging-smoke"}), "primary")])',
 	'vega-lite': JSON.stringify({
@@ -878,7 +891,7 @@ try {
 				await expect(metrics).toHaveCSS('opacity', '1', { timeout: 1000 });
 			}).toPass({ timeout: 10000 });
 			for (const kind of cardKinds) {
-				const card = page.locator(`[data-pico-card="${kind}"]`);
+				const card = page.locator(`[data-pico-card="${kind}"]`).first();
 
 				if (kind === 'vega-lite')
 					await card.locator('.pico-card-render svg').waitFor({ timeout: 15000 });
@@ -887,7 +900,21 @@ try {
 						.frameLocator('iframe')
 						.getByText('Packaged HTML', { exact: true })
 						.waitFor({ timeout: 15000 });
-				else
+				else if (kind === 'json-render') {
+					await expect(card.getByText('Packaged JSON Render', { exact: true })).toBeVisible();
+					const continuation = page.waitForRequest(
+						(request) =>
+							new URL(request.url()).pathname === '/v1/responses' &&
+							request
+								.postDataJSON()
+								?.input?.some(
+									(item) => item.role === 'user' && item.content === 'Review the packaged summary'
+								)
+					);
+
+					await card.getByRole('button', { name: 'Review summary' }).click();
+					await continuation;
+				} else
 					await card
 						.frameLocator('iframe')
 						.getByText('Packaged OpenUI', { exact: true })

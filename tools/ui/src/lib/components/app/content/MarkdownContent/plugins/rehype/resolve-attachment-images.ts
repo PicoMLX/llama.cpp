@@ -3,11 +3,22 @@ import type { DatabaseMessageExtra, DatabaseMessageExtraImageFile } from '$lib/t
 import type { Root as HastRoot } from 'hast';
 import { visit } from 'unist-util-visit';
 
+export function attachmentImageResolver(attachments: DatabaseMessageExtra[] | undefined) {
+	if (!attachments?.length) return undefined;
+
+	return (name: string) =>
+		attachments.find(
+			(a): a is DatabaseMessageExtraImageFile => a.type === AttachmentType.IMAGE && a.name === name
+		)?.base64Url;
+}
+
 /**
  * Rehype plugin to resolve attachment image sources.
  * Converts attachment names (e.g., "mcp-attachment-xxx.png") to base64 data URLs.
  */
 export function rehypeResolveAttachmentImages(options: { attachments?: DatabaseMessageExtra[] }) {
+	const resolveImage = attachmentImageResolver(options.attachments);
+
 	return (tree: HastRoot) => {
 		visit(tree, 'element', (node) => {
 			if (node.tagName === 'img' && node.properties?.src) {
@@ -18,16 +29,9 @@ export function rehypeResolveAttachmentImages(options: { attachments?: DatabaseM
 					return;
 				}
 
-				// Find matching attachment
-				const attachment = options.attachments?.find(
-					(a): a is DatabaseMessageExtraImageFile =>
-						a.type === AttachmentType.IMAGE && a.name === src
-				);
+				const data = resolveImage?.(src);
 
-				// Replace with base64 URL if found
-				if (attachment?.base64Url) {
-					node.properties.src = attachment.base64Url;
-				}
+				if (data) node.properties.src = data;
 			}
 		});
 	};
