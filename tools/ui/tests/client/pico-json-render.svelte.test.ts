@@ -46,12 +46,16 @@ describe('JSON Render in the chat Markdown pipeline', () => {
 	});
 
 	it.each(['BarChart', 'LineChart'])(
-		'renders signed %s values and their accessible data table',
+		'renders signed, scientific, and formatted %s values in the accessible data table',
 		async (type) => {
 			const props = {
 				data: [
 					{ x: 'Before', y: -3 },
-					{ x: 'After', y: 5 }
+					{ x: 'After', y: 5 },
+					{ x: 'Large', y: '1e3' },
+					{ x: 'Small', y: '2.5e-3' },
+					{ x: 'Signed', y: '-2E+2' },
+					{ x: 'Amount', y: '$1,234.50' }
 				],
 				title: 'Net change'
 			};
@@ -62,6 +66,10 @@ describe('JSON Render in the chat Markdown pipeline', () => {
 			await page.getByText('Chart data', { exact: true }).click();
 			await expect.element(page.getByRole('row', { name: 'Before -3' })).toBeVisible();
 			await expect.element(page.getByRole('row', { name: 'After 5' })).toBeVisible();
+			await expect.element(page.getByRole('row', { name: 'Large 1000' })).toBeVisible();
+			await expect.element(page.getByRole('row', { name: 'Small 0.0025' })).toBeVisible();
+			await expect.element(page.getByRole('row', { name: 'Signed -200' })).toBeVisible();
+			await expect.element(page.getByRole('row', { name: 'Amount 1234.5' })).toBeVisible();
 		}
 	);
 

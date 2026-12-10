@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { boundedNumber, displayValue, tint } from './catalog-values';
+	import { boundedNumber, chartNumber, displayValue, tint } from './catalog-values';
 
 	let { line, props }: { props: Record<string, unknown>; line: boolean } = $props();
 	let clientWidth = $state(0);
@@ -16,11 +16,7 @@
 
 			const record = row as Record<string, unknown>;
 			const y = Object.hasOwn(record, yKey) ? record[yKey] : undefined;
-			const numeric = typeof y === 'string' ? y.replace(/[^0-9.-]/g, '') : y;
-			const value =
-				typeof numeric === 'number' || (typeof numeric === 'string' && numeric.length)
-					? Number(numeric)
-					: NaN;
+			const value = chartNumber(y);
 
 			return Number.isFinite(value)
 				? [{ label: displayValue(Object.hasOwn(record, xKey) ? record[xKey] : index + 1), value }]
