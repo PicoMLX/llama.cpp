@@ -29,9 +29,10 @@ function fallbackCanonicalize(value: string): string {
 }
 
 export function canonicalizeLocale(input: string): string {
-	const trimmed = input.trim();
+	// POSIX codesets and modifiers are not part of the catalog's language tag.
+	const trimmed = input.split(/[.@]/, 1)[0].trim();
 
-	if (!trimmed) return DEFAULT_LOCALE;
+	if (!trimmed || /^(?:C|POSIX)$/i.test(trimmed)) return DEFAULT_LOCALE;
 
 	const normalized = trimmed.replace(/_/g, '-');
 

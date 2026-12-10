@@ -2,6 +2,15 @@ import { canonicalizeLocale, getLocaleCandidates } from '$lib/i18n/locale-utils'
 import { describe, expect, it } from 'vitest';
 
 describe('canonicalizeLocale', () => {
+	it.each([
+		['en-US@posix', 'en-US'],
+		['fr_CA.UTF-8', 'fr-CA'],
+		['C.UTF-8', 'en'],
+		['POSIX', 'en']
+	])('resolves POSIX locale %s to %s', (input, expected) => {
+		expect(getLocaleCandidates(input)[0]).toBe(expected);
+	});
+
 	it('canonicalizes locale casing', () => {
 		expect(canonicalizeLocale('en-us')).toBe('en-US');
 		expect(canonicalizeLocale('es-419')).toBe('es-419');
