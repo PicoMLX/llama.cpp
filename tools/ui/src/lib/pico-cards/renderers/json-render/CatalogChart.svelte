@@ -37,7 +37,7 @@
 	const shortLabel = (value: string) => {
 		const characters = Array.from(value);
 
-		return characters.length > 8 ? characters.slice(0, 7).join('') + '…' : value;
+		return characters.length > 8 ? characters.slice(0, 5).join('') + '...' : value;
 	};
 	let low = $derived(Math.min(0, ...points.map((p) => p.value)));
 	let high = $derived(Math.max(0, ...points.map((p) => p.value)));
@@ -77,7 +77,7 @@
 
 			{#each points as p, i (i)}
 				<g>
-					<title>{p.label} — {p.value}</title>
+					<title>{p.label} - {p.value}</title>
 
 					{#if line}
 						<circle cx={x(i)} cy={y(p.value)} fill="var(--mark)" r="4" />

@@ -148,8 +148,7 @@ export function parseJSONRenderSpec(source: string): Spec {
 	requireValid(record(state) && Object.keys(state).length <= 16);
 	requireValid(Object.keys(state).every((key) => identifier.test(key)));
 
-	// A shared state value can be referenced many times. Charge its resolved size at
-	// every occurrence, including elements hidden by a switch at mount time.
+	// Count resolved state values at each use, including elements hidden at mount time.
 	let slots = 0;
 	let textBytes = 0;
 

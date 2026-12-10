@@ -68,7 +68,7 @@ describe('Pico JSON Render validation', () => {
 		[
 			'overlong chat text',
 			{
-				on: { press: { ...press, params: { message: 'é'.repeat(257) } } },
+				on: { press: { ...press, params: { message: '\u00e9'.repeat(257) } } },
 				props: { label: 'Send' },
 				type: 'Button'
 			}
@@ -110,7 +110,7 @@ describe('Pico JSON Render validation', () => {
 		const oversized = JSON.stringify({
 			elements: { item: text },
 			root: 'item',
-			state: { padding: '📌'.repeat(8192) }
+			state: { padding: '\u{1F4CC}'.repeat(8192) }
 		});
 
 		expect(oversized.length).toBeLessThan(32 * 1024);
