@@ -2,7 +2,7 @@ export const PICO_CARD_KIND_ATTR = 'data-pico-card';
 export const PICO_CARD_SOURCE_ATTR = 'data-pico-source';
 export const PICO_CARD_SELECTOR = `[${PICO_CARD_KIND_ATTR}]`;
 
-export type PicoCardKind = 'vega-lite' | 'html-preview' | 'openui';
+export type PicoCardKind = 'vega-lite' | 'html-preview' | 'json-render' | 'openui';
 
 export interface PicoCardAction {
 	type: string;
@@ -12,12 +12,10 @@ export interface PicoCardAction {
 	formName?: string;
 }
 
-export interface PicoCardContext {
+export interface PicoCardContext extends PicoCardSyncOptions {
 	id: string;
-	dark: boolean;
 	width: number;
 	signal: AbortSignal;
-	onAction?: (action: PicoCardAction) => void;
 }
 
 export interface PicoCardHandle {
@@ -36,4 +34,5 @@ export type PicoCardRegistry = Partial<Record<PicoCardKind, PicoCardRenderer>>;
 export interface PicoCardSyncOptions {
 	dark: boolean;
 	onAction?: (action: PicoCardAction) => void;
+	resolveImage?: (name: string) => string | undefined;
 }
