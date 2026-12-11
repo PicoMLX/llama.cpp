@@ -25,6 +25,8 @@ it.runIf(IS_PICO_BUILD)(
 		const names = ['calendar_query', 'get_weather'];
 		const content = 'Here is your week.';
 
+		// A server discovery request can replace the mounted chat with its loading screen.
+		vi.spyOn(serverStore, 'fetch').mockResolvedValue(undefined);
 		vi.spyOn(toolsStore, 'hasListedPicoTools', 'get').mockReturnValue(true);
 		vi.spyOn(toolsStore, 'getPicoTool').mockImplementation((name) => ({
 			app: {
