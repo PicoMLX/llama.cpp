@@ -12,12 +12,15 @@ import type {
 	DatabaseMessage,
 	MCPConnection,
 	PicoToolInfo,
+	ResponsesMcpCallItem,
 	ResponsesMcpItem
 } from '$lib/types';
 import {
 	isPicoMcpUrl,
 	mcpCallErrorText,
 	mcpItemRuns,
+	picoToolFilePath,
+	picoToolFiles,
 	serializeStoredToolCalls,
 	splitStoredToolCalls,
 	unansweredApprovalRequests
@@ -501,6 +504,21 @@ describe('Pico mcp items in history', () => {
 		}
 	});
 
+	it('keeps the files Pico named on a call out of later requests, and in the saved chat', () => {
+		const files = [
+			{ bytes: 68, id: `pfile-${'a1'.repeat(16)}`, mime_type: 'image/png', name: 'chart.png' }
+		];
+		const saved: ResponsesMcpItem = { ...weatherCall, metadata: { pico_files: files } };
+		const message = storedAssistant('', [saved]);
+		const followup = { content: 'Thanks', role: 'user' as const };
+
+		expect(OpenResponsesService.convertMessagesToInput([message, followup])).toEqual([
+			weatherCall,
+			followup
+		]);
+		expect(splitStoredToolCalls(message.toolCalls).mcpItems).toEqual([saved]);
+	});
+
 	it('sends stored items in model order, marks a cut-off call and denies an unanswered approval', () => {
 		const running: ResponsesMcpItem = {
 			arguments: '{}',
@@ -804,5 +822,44 @@ describe('Pico mcp item helpers', () => {
 		).toBe('[{"text":"disk full"}]');
 		expect(mcpCallErrorText('timed out')).toBe('timed out');
 		expect(mcpCallErrorText(null)).toBeNull();
+	});
+});
+
+describe('Pico tool files', () => {
+	const chart = {
+		bytes: 68,
+		id: `pfile-${'a1'.repeat(16)}`,
+		mime_type: 'image/png',
+		name: 'chart.png'
+	};
+	const naming = (pico_files: unknown, metadata?: Record<string, unknown> | null) =>
+		({
+			...weatherCall,
+			metadata: metadata === undefined ? { pico_files } : metadata
+		}) as ResponsesMcpCallItem;
+
+	it('reads the files Pico named on a call and skips entries of another shape', () => {
+		expect(
+			picoToolFiles(
+				naming([
+					chart,
+					{ ...chart, id: 'pfile-chart' },
+					{ ...chart, id: `PFILE-${'A1'.repeat(16)}` },
+					{ ...chart, bytes: '68' },
+					{ ...chart, mime_type: undefined },
+					null,
+					'chart.png'
+				])
+			)
+		).toEqual([chart]);
+		expect(picoToolFiles(naming('chart.png'))).toEqual([]);
+		expect(picoToolFiles(naming(undefined, null))).toEqual([]);
+		expect(picoToolFiles(weatherCall as ResponsesMcpCallItem)).toEqual([]);
+	});
+
+	it("names the chat's route for a file's bytes", () => {
+		expect(picoToolFilePath('6f1c2a7e-0d4b-4e8f-9a3c-1b2d3e4f5a6b', chart.id)).toBe(
+			`/v1/conversations/6f1c2a7e-0d4b-4e8f-9a3c-1b2d3e4f5a6b/files/${chart.id}/content`
+		);
 	});
 });

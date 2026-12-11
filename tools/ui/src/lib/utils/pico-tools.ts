@@ -1,6 +1,8 @@
+import { API_CONVERSATIONS } from '$lib/constants/api-endpoints.constants';
 import { PICO_MCP } from '$lib/constants/mcp.constants';
 import type { ApiChatCompletionToolCall } from '$lib/types/api';
 import type {
+	PicoToolFile,
 	ResponsesMcpApprovalRequestItem,
 	ResponsesMcpCallError,
 	ResponsesMcpCallItem,
@@ -114,6 +116,31 @@ export function mcpCallErrorText(error: ResponsesMcpCallError | null | undefined
 	}
 
 	return error.type;
+}
+
+const PICO_FILE_ID = /^pfile-[0-9a-f]{32}$/;
+
+/** The files Pico Server kept for a finished call, from its `metadata.pico_files`. Entries of another shape are skipped. */
+export function picoToolFiles(call: ResponsesMcpCallItem): PicoToolFile[] {
+	const files = call.metadata?.pico_files;
+
+	if (!Array.isArray(files)) return [];
+
+	return files.filter(
+		(file): file is PicoToolFile =>
+			typeof file === 'object' &&
+			file !== null &&
+			typeof file.id === 'string' &&
+			PICO_FILE_ID.test(file.id) &&
+			typeof file.name === 'string' &&
+			typeof file.mime_type === 'string' &&
+			typeof file.bytes === 'number'
+	);
+}
+
+/** Pico Server's route for the bytes of a file a tool sent in a chat. */
+export function picoToolFilePath(conversationId: string, fileId: string): string {
+	return `${API_CONVERSATIONS.CONVERSATIONS}/${encodeURIComponent(conversationId)}/files/${encodeURIComponent(fileId)}/content`;
 }
 
 /**

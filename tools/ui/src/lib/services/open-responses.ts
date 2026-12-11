@@ -97,6 +97,7 @@ const MCP_CALL_DECLINED = 'The user declined this tool call.';
 /** Strip local chat metadata and keep a saved map's pixels out of later model requests. */
 function mcpWireItem({
 	content_offset: _offset,
+	metadata: _metadata,
 	pico_app_scope: scope,
 	pico_connector_app: _connector,
 	...item

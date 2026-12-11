@@ -268,6 +268,7 @@ export type {
 
 // Pico tools types
 export type {
+	PicoToolFile,
 	PicoToolInfo,
 	ResponsesMcpApprovalRequestItem,
 	ResponsesMcpCallError,

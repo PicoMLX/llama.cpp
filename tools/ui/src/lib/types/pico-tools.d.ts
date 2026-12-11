@@ -80,7 +80,18 @@ export type ResponsesMcpItem = ResponsesMcpWireItem & {
 	pico_app_scope?: string;
 	/** Pico's configured server, integration and original tool at the time of the call. Local only. */
 	pico_connector_app?: string;
+	/** Pico Server's metadata of a finished call, such as the files its tool sent (`pico_files`). Never sent. */
+	metadata?: Record<string, unknown> | null;
 };
+
+/** A file a Pico tool sent, as Pico Server names it in a finished call's `metadata.pico_files`. */
+export interface PicoToolFile {
+	/** `pfile-` and 32 hex digits; the chat's files route serves its bytes. */
+	id: string;
+	name: string;
+	mime_type: string;
+	bytes: number;
+}
 
 export type ResponsesMcpCallItem = Extract<ResponsesMcpItem, { type: 'mcp_call' }>;
 export type ResponsesMcpApprovalRequestItem = Extract<
