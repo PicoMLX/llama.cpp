@@ -267,3 +267,84 @@ it('loads a saved app after caller discovery and keeps it closed for a second va
 		vi.restoreAllMocks();
 	}
 });
+
+it('ignores an imported call missing its server label', () => {
+	const call = JSON.parse(JSON.stringify({ ...resultCall, server_label: undefined }));
+	const screen = render(PicoMcpApp, { call, conversationId: 'imported' });
+
+	expect(screen.container.querySelector('iframe')).toBeNull();
+});
+
+it('shows a saved connector result only while the original configured server is listed', async () => {
+	const previousConversation = conversationsStore.activeConversation;
+	const previousProps = serverStore.props;
+	const name = 'mcp__studio__list_servers';
+	const resourceUri = 'ui://pico/dbngin';
+	const serverID = '12345678-aabb-4444-aaaa-123456789012';
+	const binding = { integrationID: 'dbngin', serverID, toolName: 'list_servers' };
+	const resource = vi.fn().mockResolvedValue({
+		contents: [
+			{
+				mimeType: 'text/html;profile=mcp-app',
+				text: `<script>
+			const send = m => parent.postMessage({jsonrpc:'2.0', ...m}, '*');
+			addEventListener('message', ({data}) => {
+				if (data.result?.hostContext) send({method:'ui/notifications/initialized'});
+				if (data.method==='ui/notifications/tool-result' && data.params.content[0].text === '[]')
+					send({method:'ui/notifications/size-changed',params:{height:148}});
+			});
+			send({id:1,method:'ui/initialize',params:{protocolVersion:'2026-01-26'}});
+		</script>`,
+				uri: resourceUri
+			}
+		]
+	});
+	const connection = {
+		client: { readResource: resource },
+		tools: [
+			{
+				_meta: {
+					'pico/approval': 'required',
+					'pico/connectorApp': binding,
+					ui: { resourceUri, visibility: ['model'] }
+				},
+				inputSchema: { type: 'object' },
+				name
+			}
+		]
+	};
+
+	vi.spyOn(ToolsService, 'connectPico').mockResolvedValue(connection as unknown as MCPConnection);
+	vi.spyOn(MCPService, 'disconnect').mockResolvedValue();
+	try {
+		conversationsStore.activeConversation = {
+			currNode: null,
+			id: 'connector-chat',
+			lastModified: 0,
+			name: 'Servers'
+		};
+		serverStore.props = { server_name: 'Pico AI Server' } as ApiLlamaCppServerProps;
+		await toolsStore.fetchPicoTools();
+		const screen = render(PicoMcpApp, {
+			call: {
+				...resultCall,
+				arguments: '{}',
+				name,
+				output: '[]',
+				pico_app_scope: picoAccountScope(settingsStore.config.apiKey?.toString() ?? ''),
+				pico_connector_app: 'dbngin:' + serverID + ':list_servers'
+			},
+			conversationId: 'connector-chat'
+		});
+
+		await expect.poll(() => screen.container.querySelector('iframe')?.style.height).toBe('148px');
+		binding.serverID = '99999999-aabb-4444-aaaa-123456789012';
+		await toolsStore.fetchPicoTools();
+		await expect.poll(() => screen.container.querySelector('iframe')).toBeNull();
+		expect(resource).toHaveBeenCalledTimes(1);
+	} finally {
+		serverStore.props = previousProps;
+		conversationsStore.activeConversation = previousConversation;
+		vi.restoreAllMocks();
+	}
+});

@@ -27,7 +27,11 @@
 	}
 	const tool = $derived(enabled(call.name) ? toolsStore.getPicoTool(call.name) : null);
 	const uri = $derived(
-		tool?.app?.serverLabel === call.server_label ? tool?.app?.resourceUri : undefined
+		tool?.app &&
+			tool.app.serverLabel === call.server_label &&
+			tool.app.connectorKey === call.pico_connector_app
+			? tool.app.resourceUri
+			: undefined
 	);
 	const storedOutput = $derived(call.output);
 	const storedArguments = $derived(call.arguments);
@@ -48,6 +52,7 @@
 		const controller = new AbortController();
 		const { signal } = controller;
 		const scope = {
+			connectorKey: completed.pico_connector_app,
 			enabled: (name: string) => settingsStore.config.apiKey === key && enabled(name),
 			signal,
 			source: completed.name,

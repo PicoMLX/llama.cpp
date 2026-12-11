@@ -8,7 +8,7 @@ export interface PicoToolInfo {
 	icons?: MCPResourceIcon[];
 	inputSchema?: Record<string, unknown>;
 	readOnly?: boolean;
-	app?: { resourceUri: string; serverLabel: string; callable: boolean };
+	app?: { resourceUri: string; serverLabel: string; callable: boolean; connectorKey?: string };
 	modelVisible?: boolean;
 	approvalRequired: boolean;
 	/** `_meta["pico/approval"]` is `"always"`: each call is approved, even when the user always allows the tool */
@@ -78,6 +78,8 @@ export type ResponsesMcpItem = ResponsesMcpWireItem & {
 	content_offset?: number;
 	/** WebUI provenance of an authenticated Pico tool result. Never sent in Responses input. */
 	pico_app_scope?: string;
+	/** Pico's configured server, integration and original tool at the time of the call. Local only. */
+	pico_connector_app?: string;
 };
 
 export type ResponsesMcpCallItem = Extract<ResponsesMcpItem, { type: 'mcp_call' }>;

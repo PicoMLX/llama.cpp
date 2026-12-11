@@ -10,6 +10,7 @@ import { AttachmentType, MessageRole, StreamConnectionState } from '$lib/enums';
 import { modelsStore } from '$lib/stores/models/index.svelte';
 import { serverStore } from '$lib/stores/server.svelte';
 import { settingsStore } from '$lib/stores/settings/index.svelte';
+import { toolsStore } from '$lib/stores/tools.svelte';
 import type {
 	ApiChatCompletionToolCall,
 	DatabaseMessageExtraMcpPrompt,
@@ -97,6 +98,7 @@ const MCP_CALL_DECLINED = 'The user declined this tool call.';
 function mcpWireItem({
 	content_offset: _offset,
 	pico_app_scope: scope,
+	pico_connector_app: _connector,
 	...item
 }: ResponsesMcpItem): ResponsesMcpWireItem {
 	if (
@@ -493,7 +495,8 @@ export class OpenResponsesService {
 			bindPicoAppCalls(
 				serverStore.isPicoServer ? requestBody.tools : undefined,
 				caller,
-				onMcpItems
+				onMcpItems,
+				toolsStore.hasListedPicoTools ? toolsStore.picoTools : []
 			);
 
 		try {
