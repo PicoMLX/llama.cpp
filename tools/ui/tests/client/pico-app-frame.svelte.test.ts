@@ -41,7 +41,7 @@ describe('MCP app iframe', () => {
 			'<button style="position:fixed;inset:0">Browse</button><script>' +
 			"const send=m=>parent.postMessage({jsonrpc:'2.0',...m},'*');" +
 			"let name;const call=(id,server)=>send({id,method:'tools/call',params:{name,arguments:{server}}});" +
-			"addEventListener('message',({data})=>{if (data.result?.hostContext) {name=data.result.hostContext.toolInfo.tool._meta['pico/browseTool'];send({method:'ui/notifications/initialized'});}" +
+			"addEventListener('message',({data})=>{if (data.result?.hostContext) {const tool=data.result.hostContext.toolInfo.tool;if(tool._meta)return;name=tool.name.replace(/__list_servers$/,'__browse_postgres');send({method:'ui/notifications/initialized'});}" +
 			"if(data.method==='ui/notifications/tool-result'){call(2,'primary');send({method:'ui/notifications/size-changed',params:{height:151}})}});" +
 			"document.querySelector('button').onclick=()=>{call(3,'foreign');call(4,'stopped');call(5,'primary')};" +
 			"send({id:1,method:'ui/initialize',params:{protocolVersion:'2026-01-26'}});</script>";

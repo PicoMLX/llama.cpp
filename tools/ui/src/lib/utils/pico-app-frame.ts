@@ -271,8 +271,7 @@ export function mountPicoApp(host: HTMLElement, options: AppFrameOptions) {
 							id: call.id,
 							tool: {
 								inputSchema: tool.inputSchema ?? { type: 'object' },
-								name: tool.name,
-								...(browser ? { _meta: { 'pico/browseTool': browser } } : {})
+								name: tool.name
 							}
 						}
 					},
