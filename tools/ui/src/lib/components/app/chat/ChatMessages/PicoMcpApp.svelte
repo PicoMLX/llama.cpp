@@ -27,7 +27,8 @@
 	}
 	const tool = $derived(enabled(call.name) ? toolsStore.getPicoTool(call.name) : null);
 	const uri = $derived(
-		tool?.app?.serverLabel === call.server_label &&
+		tool?.app &&
+			tool.app.serverLabel === call.server_label &&
 			tool.app.connectorKey === call.pico_connector_app
 			? tool.app.resourceUri
 			: undefined

@@ -268,6 +268,13 @@ it('loads a saved app after caller discovery and keeps it closed for a second va
 	}
 });
 
+it('ignores an imported call missing its server label', () => {
+	const call = JSON.parse(JSON.stringify({ ...resultCall, server_label: undefined }));
+	const screen = render(PicoMcpApp, { call, conversationId: 'imported' });
+
+	expect(screen.container.querySelector('iframe')).toBeNull();
+});
+
 it('shows a saved connector result only while the original configured server is listed', async () => {
 	const previousConversation = conversationsStore.activeConversation;
 	const previousProps = serverStore.props;
