@@ -4,6 +4,7 @@ import { PICO_MCP } from '$lib/constants/mcp.constants';
 import type { PicoToolInfo, ResponsesMcpCallItem, ResponsesMcpItem } from '$lib/types/pico-tools';
 
 export const MCP_APP_MIME = 'text/html;profile=mcp-app';
+export const DBNGIN_APP = 'ui://pico/dbngin';
 export const WEATHER_APP = 'ui://pico/weather';
 
 const forecasts = new Set([
@@ -23,7 +24,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 // Pico serves these views from its own bundle. Connectors may be renamed by the administrator.
 const connectorApps = new Map([
-	['ui://pico/dbngin', { id: 'dbngin', tools: ['list_servers', 'get_server'] }],
+	[DBNGIN_APP, { id: 'dbngin', tools: ['list_servers', 'get_server', 'browse_postgres'] }],
 	[
 		'ui://pico/xcode',
 		{
@@ -47,11 +48,13 @@ function connectorKey(tool: Tool, uri: string, visibility: unknown): string | un
 	if (!app || !isRecord(binding) || binding.integrationID !== app.id) return;
 
 	const { serverID, toolName } = binding;
+	const browser = uri === DBNGIN_APP && toolName === 'browse_postgres';
 
 	if (
 		!Array.isArray(visibility) ||
-		visibility.length !== 1 ||
-		visibility[0] !== 'model' ||
+		visibility.length !== (browser ? 2 : 1) ||
+		!visibility.includes('model') ||
+		(browser && !visibility.includes('app')) ||
 		typeof serverID !== 'string' ||
 		!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(serverID) ||
 		typeof toolName !== 'string' ||
@@ -99,13 +102,66 @@ export function appMetadata(tool: Tool): Pick<PicoToolInfo, 'app' | 'modelVisibl
 	return info;
 }
 
-export function canCallFromView(sourceUri: string, tool: Tool | undefined): boolean {
-	if (!tool || !isForecastTool(tool.name) || sourceUri !== WEATHER_APP) return false;
+// The namespace is administrator-configurable. Only the final tool component changes.
+export function dbnginBrowser(source: string, connectorKey?: string) {
+	const parts = connectorKey?.split(':');
+
+	if (!parts || parts.length !== 3 || parts[0] !== 'dbngin') return;
+
+	const [, id, tool] = parts;
+
+	if (
+		!['list_servers', 'get_server', 'browse_postgres'].includes(tool) ||
+		!source.endsWith('__' + tool)
+	)
+		return;
+
+	return {
+		connectorKey: 'dbngin:' + id + ':browse_postgres',
+		name: source.slice(0, -tool.length) + 'browse_postgres'
+	};
+}
+
+export function validBrowseArguments(args: Record<string, unknown>) {
+	const { database, offset, schema, server, table } = args;
+	const field = (value: unknown) => typeof value === 'string' && value.length > 0;
+
+	if (
+		!field(server) ||
+		Object.keys(args).some(
+			(key) => !['server', 'database', 'schema', 'table', 'offset'].includes(key)
+		)
+	)
+		return false;
+
+	if (schema === undefined && table === undefined)
+		return (database === undefined || field(database)) && offset === undefined;
+
+	return (
+		field(database) &&
+		field(schema) &&
+		field(table) &&
+		(offset === undefined ||
+			(typeof offset === 'number' && Number.isInteger(offset) && offset >= 0 && offset <= 100000))
+	);
+}
+
+export function canCallFromView(
+	sourceUri: string,
+	tool: Tool | undefined,
+	connectorKey?: string
+): boolean {
+	if (!tool) return false;
+
+	if (sourceUri === WEATHER_APP) {
+		if (!isForecastTool(tool.name)) return false;
+	} else if (sourceUri !== DBNGIN_APP || !connectorKey) return false;
 
 	const { app } = appMetadata(tool);
 
 	return (
 		app?.resourceUri === sourceUri &&
+		app.connectorKey === connectorKey &&
 		app.callable &&
 		tool.annotations?.readOnlyHint === true &&
 		tool._meta?.[PICO_MCP.APPROVAL_META_KEY] === PICO_MCP.APPROVAL_NONE
