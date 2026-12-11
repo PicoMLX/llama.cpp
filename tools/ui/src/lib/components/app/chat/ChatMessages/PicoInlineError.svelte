@@ -16,23 +16,31 @@
 	const tooLong = $derived(
 		Boolean(error.contextInfo && error.contextInfo.n_prompt_tokens > error.contextInfo.n_ctx)
 	);
+	// Pico Server refused the request for lack of memory. Its message says how much is missing and how to free it.
+	const noMemory = $derived(error.code === 'insufficient_memory');
 	const title = $derived(
 		tooLong
 			? 'This chat is too long for the selected model.'
 			: error.operation === 'compaction'
-				? 'Pico could not summarize this chat.'
-				: error.type === ErrorDialogType.TIMEOUT
-					? 'The response timed out.'
-					: 'Pico could not finish this response.'
+				? noMemory
+					? "Pico doesn't have enough memory to summarize this chat."
+					: 'Pico could not summarize this chat.'
+				: noMemory
+					? "Pico doesn't have enough memory for this response."
+					: error.type === ErrorDialogType.TIMEOUT
+						? 'The response timed out.'
+						: 'Pico could not finish this response.'
 	);
 	const hint = $derived(
 		tooLong
 			? onSummarize
 				? 'Summarize earlier messages or start a new chat.'
 				: 'Shorten your message or start a new chat.'
-			: error.type === ErrorDialogType.SERVER
-				? 'Pico ran into a problem. Try again, or open Technical details.'
-				: 'Check the connection, then try again.'
+			: noMemory
+				? error.message
+				: error.type === ErrorDialogType.SERVER
+					? 'Pico ran into a problem. Try again, or open Technical details.'
+					: 'Check the connection, then try again.'
 	);
 
 	async function run(action: (() => Promise<void> | void) | undefined) {

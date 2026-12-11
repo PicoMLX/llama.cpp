@@ -30,6 +30,7 @@ import type {
 import type { AgenticToolPolicy } from '$lib/types/agentic';
 import {
 	classifyContinueIntent,
+	errorCode,
 	errorDialogType,
 	filterByLeafNodeId,
 	findDescendantMessages,
@@ -276,6 +277,7 @@ export class ChatMessageFlows {
 
 						this.host.cleanupStreaming(msg.convId);
 						this.host.showErrorDialog({
+							code: errorCode(error),
 							conversationId: msg.convId,
 							message: error.message,
 							messageId: msg.id,

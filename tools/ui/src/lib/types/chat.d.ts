@@ -192,6 +192,8 @@ export interface ErrorDialogState {
 	type: ErrorDialogType;
 	message: string;
 	contextInfo?: { n_prompt_tokens: number; n_ctx: number };
+	/** The server's machine-readable error code, such as Pico's `insufficient_memory` */
+	code?: string;
 }
 
 /**

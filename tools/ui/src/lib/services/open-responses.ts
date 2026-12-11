@@ -1640,9 +1640,13 @@ export class OpenResponsesService {
 			const errorText = await response.text();
 			const errorData = JSON.parse(errorText);
 			const message = errorData.error?.message || 'Unknown server error';
-			const error = new Error(message);
+			const error: Error & { code?: string } = new Error(message);
 
 			error.name = response.status === 400 ? 'ServerError' : 'HttpError';
+
+			if (typeof errorData.error?.code === 'string') {
+				error.code = errorData.error.code;
+			}
 
 			return error;
 		} catch {
@@ -1703,10 +1707,11 @@ export class OpenResponsesService {
 			OpenResponsesService.stringField(responseError, 'code') ||
 			OpenResponsesService.stringField(nestedError, 'code') ||
 			OpenResponsesService.stringField(parsed, 'code');
-		const error = new Error(message);
+		const error: Error & { code?: string } = new Error(message);
 
 		if (code) {
 			error.name = code;
+			error.code = code;
 		}
 
 		return error;

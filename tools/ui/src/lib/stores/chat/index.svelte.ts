@@ -51,6 +51,7 @@ import type { AgenticToolPolicy } from '$lib/types/agentic';
 import {
 	canCompactMessages,
 	compactionCut,
+	errorCode,
 	errorDialogType,
 	filterByLeafNodeId,
 	findMessageById,
@@ -923,6 +924,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			).contextInfo;
 
 			this.showErrorDialog({
+				code: errorCode(error),
 				contextInfo,
 				conversationId: currentConv.id,
 				message: error instanceof Error ? error.message : 'Unknown error',
@@ -1328,6 +1330,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 				).contextInfo;
 
 				this.showErrorDialog({
+					code: errorCode(error),
 					contextInfo,
 					conversationId: convId,
 					message: error.message,
@@ -1954,6 +1957,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			} else {
 				console.error('Failed to compact conversation:', error);
 				this.showErrorDialog({
+					code: errorCode(error),
 					conversationId: convId,
 					message: error instanceof Error ? error.message : 'Unknown error',
 					operation: 'compaction',

@@ -1,6 +1,6 @@
 import { ErrorDialogType } from '$lib/enums';
 import { OpenResponsesService } from '$lib/services/open-responses';
-import { errorDialogType } from '$lib/utils';
+import { errorCode, errorDialogType } from '$lib/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const encoder = new TextEncoder();
@@ -93,5 +93,59 @@ describe('errorDialogType', () => {
 			ErrorDialogType.TIMEOUT
 		);
 		expect(errorDialogType('failed')).toBe(ErrorDialogType.SERVER);
+	});
+});
+
+describe('errorCode', () => {
+	// Pico Server's refusal for lack of memory, as PicoCore words it.
+	const memoryMessage =
+		'This needs 61.35 GB of memory, but only 58.38 GB is available to Pico. Quit other apps or unload other models to free up at least 2.97 GB, then try again.';
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
+	});
+
+	it.each([
+		{
+			body: `event: error\ndata: ${JSON.stringify({ code: 'insufficient_memory', message: memoryMessage, param: null, sequence_number: 1, type: 'error' })}\n\n`,
+			name: 'an error event'
+		},
+		{
+			body: `event: response.failed\ndata: ${JSON.stringify({ response: { error: { code: 'insufficient_memory', message: memoryMessage } }, type: 'response.failed' })}\n\n`,
+			name: 'a response.failed event'
+		}
+	])('reads the code of $name', async ({ body }) => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const error = await reportedError(vi.fn().mockResolvedValue(streamResponse(body)));
+
+		expect(errorCode(error)).toBe('insufficient_memory');
+		expect(error.message).toBe(memoryMessage);
+	});
+
+	it('reads the code of an HTTP error body', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const reply = new Response(
+			JSON.stringify({
+				error: { code: 'insufficient_memory', message: memoryMessage, type: 'api_error' }
+			}),
+			{ status: 503 }
+		);
+		const error = await reportedError(vi.fn().mockResolvedValue(reply));
+
+		expect(errorCode(error)).toBe('insufficient_memory');
+		expect(error.message).toBe(memoryMessage);
+	});
+
+	it('has no code for an error that carries none', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const reply = new Response(JSON.stringify({ error: { message: 'Model not found' } }), {
+			status: 500
+		});
+		const error = await reportedError(vi.fn().mockResolvedValue(reply));
+
+		expect(errorCode(error)).toBeUndefined();
+		expect(errorCode(new DOMException('The operation was aborted.', 'AbortError'))).toBeUndefined();
+		expect(errorCode('failed')).toBeUndefined();
 	});
 });
