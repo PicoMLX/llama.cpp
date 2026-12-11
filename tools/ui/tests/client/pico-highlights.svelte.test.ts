@@ -1,14 +1,22 @@
 // Chat highlights in the real message list, kept in this browser's IndexedDB:
 // what a reader can mark, where the mark is drawn after a reload, the mark's
-// menu, and how deletes, forks and edits carry the marks along.
+// menu, how deletes, forks and edits carry the marks along, and marks made
+// while an answer streams.
 
 import PicoChatScreenHarness from './components/PicoChatScreenHarness.svelte';
 import PicoHighlightsHarness from './components/PicoHighlightsHarness.svelte';
 import { renderMarkdownText } from '$lib/components/app/content/MarkdownContent/markdown-text';
 import { HIGHLIGHTS, IS_PICO_BUILD } from '$lib/constants';
 import { MessageRole, MessageType } from '$lib/enums';
+import { ChatService } from '$lib/services/chat.service';
 import { DatabaseService } from '$lib/services/database.service';
-import { chatStore, conversationsStore } from '$lib/stores';
+import {
+	agenticStore,
+	chatStore,
+	conversationsStore,
+	heldHighlightsStore,
+	settingsStore
+} from '$lib/stores';
 import type { DatabaseMessage, DatabaseMessageHighlight, ExportedConversation } from '$lib/types';
 import {
 	collectHighlightText,
@@ -235,7 +243,7 @@ describe.runIf(IS_PICO_BUILD)('Pico chat highlights', () => {
 		);
 	});
 
-	it('offers Highlight only for plain text of one finished message', async () => {
+	it('offers Highlight only for plain text of one message', async () => {
 		const answer = [
 			'Plain paragraph with `inline code` here.',
 			'```js\nconst x = 1;\n```',
@@ -274,15 +282,6 @@ describe.runIf(IS_PICO_BUILD)('Pico chat highlights', () => {
 			selectRefused();
 			await expect.element(highlightButton, { message: name }).not.toBeInTheDocument();
 		}
-
-		// a message that is still streaming is not tagged, so offers nothing
-		chatStore.setChatLoading(CONV, true);
-		chatStore.setChatStreaming(CONV, 'partial', 'hl-answer');
-		await expect
-			.poll(() => document.querySelector(`[${HIGHLIGHTS.REGION_ATTR}="hl-answer"]`))
-			.toBeNull();
-		chatStore.clearChatStreaming(CONV);
-		chatStore.setChatLoading(CONV, false);
 	});
 
 	it('asks about a mark in the composer, once per click, and removes a mark', async () => {
@@ -453,5 +452,224 @@ describe.runIf(IS_PICO_BUILD)('Pico chat highlights', () => {
 		expect(branch.highlights).toBeUndefined();
 		saved = (await stored('hl-user'))!;
 		expect(saved.highlights).toEqual([firstIdea]);
+	});
+});
+
+describe.runIf(IS_PICO_BUILD)('Pico chat highlights while the answer streams', () => {
+	type StreamOptions = NonNullable<Parameters<typeof ChatService.sendMessage>[1]>;
+
+	const QUOTE = 'paragraph of the answer';
+
+	let previousConfig: SettingsConfigType;
+	/** Highlight lists written to storage */
+	let writes: { highlights: unknown; id: string }[];
+
+	/** Sends a prompt and keeps its answer streaming: the test sends the tokens and ends it. */
+	async function startAnswer(onAskAbout?: (quote: string) => void) {
+		let open!: (options: StreamOptions) => void;
+		let release!: () => void;
+
+		const opened = new Promise<StreamOptions>((resolve) => (open = resolve));
+		const released = new Promise<void>((resolve) => (release = resolve));
+
+		vi.spyOn(ChatService, 'sendMessage').mockImplementation(async (_messages, options = {}) => {
+			open(options);
+			await released;
+		});
+		await seed([
+			message('hl-user', MessageRole.USER, 'Question?', '', ['hl-answer']),
+			message('hl-answer', MessageRole.ASSISTANT, 'Earlier answer here.', 'hl-user')
+		]);
+		const screen = render(PicoHighlightsHarness, { onAskAbout });
+		const sending = chatStore.sendMessage('Tell me more.');
+		const stream = await opened;
+		const id = conversationsStore.activeMessages.at(-1)!.id;
+
+		return {
+			/** The stream call returns and the send finishes. */
+			end: async () => {
+				release();
+				await sending;
+			},
+			id,
+			screen,
+			stream
+		};
+	}
+
+	async function highlight(id: string, from: string, to: string) {
+		await expect.poll(() => region(id).textContent).toContain(to);
+		const paragraph = [...region(id).querySelectorAll('p')].find((p) =>
+			p.textContent!.includes(from)
+		)!;
+
+		select(point(paragraph, from), point(paragraph, to, 'end'));
+		await highlightButton.click();
+	}
+
+	function writesOf(id: string) {
+		return writes.filter((write) => write.id === id);
+	}
+
+	beforeEach(() => {
+		const update = DatabaseService.updateMessage.bind(DatabaseService);
+
+		previousConfig = { ...settingsStore.config };
+		settingsStore.config = { ...settingsStore.config, preEncodeConversation: false };
+		writes = [];
+		vi.spyOn(DatabaseService, 'updateMessage').mockImplementation(async (id, updates, options) => {
+			if ('highlights' in updates) writes.push({ highlights: updates.highlights, id });
+
+			return update(id, updates, options);
+		});
+		vi.spyOn(agenticStore, 'runAgenticFlow').mockResolvedValue({ handled: false });
+		vi.spyOn(ChatService, 'cancelServerStream').mockResolvedValue();
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+	});
+
+	afterEach(() => {
+		chatStore.cleanupStreaming(CONV);
+		chatStore.dismissResponseError(CONV);
+		settingsStore.config = previousConfig;
+	});
+
+	it('draws a mark made while the answer streams, keeps it as tokens arrive, and saves it once the answer finishes', async () => {
+		const answer = await startAnswer();
+		const final = 'First paragraph of the answer.\n\nSecond paragraph grows.\n\nThird paragraph.';
+
+		answer.stream.onChunk!('First paragraph of the answer.\n\nSecond para');
+		await highlight(answer.id, 'paragraph of', 'the answer');
+		await expect.poll(() => markedText(answer.id)).toEqual([QUOTE]);
+
+		// more tokens render the text again; the mark is drawn again on it
+		answer.stream.onChunk!('graph grows.\n\nThird paragraph.');
+		await expect.poll(() => region(answer.id).querySelectorAll('p').length).toBe(3);
+		await expect.poll(() => markedText(answer.id)).toEqual([QUOTE]);
+
+		// an earlier, finished answer is saved at once
+		await highlight('hl-answer', 'Earlier', 'answer');
+		await expect.poll(() => writesOf('hl-answer').length).toBe(1);
+
+		// nothing is written to the streaming message
+		expect(writesOf(answer.id)).toEqual([]);
+		expect((await stored(answer.id))?.highlights).toBeUndefined();
+
+		await answer.stream.onComplete!();
+		await answer.end();
+
+		await expect.poll(async () => (await stored(answer.id))?.highlights?.length).toBe(1);
+		const [saved] = (await stored(answer.id))!.highlights!;
+		const text = await renderMarkdownText([final]);
+		const start = text.indexOf(QUOTE);
+
+		expect((await stored(answer.id))?.content).toBe(final);
+		// found again in the final text, with the context around it there
+		expect(saved).toMatchObject({
+			prefix: 'First ',
+			quote: QUOTE,
+			start,
+			suffix: text.slice(start + QUOTE.length, start + QUOTE.length + 32)
+		});
+		expect(saved.suffix).toBe('.\nSecond paragraph grows.\nThird ');
+		expect(writesOf(answer.id)).toHaveLength(1);
+		expect(markedText(answer.id)).toEqual([QUOTE]);
+	});
+
+	it('saves a mark made while the answer streams when the reader stops it', async () => {
+		const answer = await startAnswer();
+		const partial = 'First paragraph of the answer.\n\nSecond';
+
+		answer.stream.onChunk!(partial);
+		await highlight(answer.id, 'paragraph of', 'the answer');
+		await expect.poll(() => markedText(answer.id)).toEqual([QUOTE]);
+		expect(writesOf(answer.id)).toEqual([]);
+
+		await chatStore.stopGenerationForChat(CONV);
+		await answer.end();
+
+		await expect.poll(async () => (await stored(answer.id))?.highlights?.length).toBe(1);
+		const text = await renderMarkdownText([partial]);
+
+		expect((await stored(answer.id))?.content).toBe(partial);
+		expect((await stored(answer.id))!.highlights![0]).toMatchObject({
+			quote: QUOTE,
+			start: text.indexOf(QUOTE)
+		});
+		expect(writesOf(answer.id)).toHaveLength(1);
+	});
+
+	it('asks about a mark made while the answer streams, and never saves one removed then', async () => {
+		const asked: string[] = [];
+		const answer = await startAnswer((quote) => asked.push(quote));
+
+		answer.stream.onChunk!('First paragraph of the answer.\n\nSecond paragraph here.\n\nThird');
+		await highlight(answer.id, 'paragraph of', 'the answer');
+		await highlight(answer.id, 'Second', 'paragraph here');
+		await expect.poll(() => markedText(answer.id)).toEqual([QUOTE, 'Second paragraph here']);
+
+		const second = answer.screen.getByRole('button', { name: 'Highlight: Second paragraph here' });
+		const removedId = second.element().getAttribute(HIGHLIGHTS.MARK_ATTR)!;
+
+		await second.click();
+		await page.getByRole('menuitem', { name: 'Ask about this' }).click();
+		expect(asked).toEqual(['> Second paragraph here']);
+
+		await second.click();
+		await page.getByRole('menuitem', { name: 'Remove' }).click();
+		await expect.poll(() => markedText(answer.id)).toEqual([QUOTE]);
+
+		answer.stream.onChunk!(' paragraph.');
+		await answer.stream.onComplete!();
+		await answer.end();
+
+		await expect
+			.poll(async () => (await stored(answer.id))?.highlights?.map((h) => h.quote))
+			.toEqual([QUOTE]);
+		expect(writesOf(answer.id)).toHaveLength(1);
+		expect(JSON.stringify(writes)).not.toContain(removedId);
+	});
+
+	it('drops the marks made while the answer streams when the stream fails', async () => {
+		const answer = await startAnswer();
+
+		answer.stream.onChunk!('First paragraph of the answer.\n\nSecond');
+		await highlight(answer.id, 'paragraph of', 'the answer');
+		await expect.poll(() => markedText(answer.id)).toEqual([QUOTE]);
+
+		await answer.stream.onError!(new Error('Model crashed'));
+		await answer.end();
+
+		await expect.poll(() => chatStore.getResponseError(CONV)?.message).toBe('Model crashed');
+		await expect.poll(() => markedText(answer.id)).toEqual([]);
+		// the partial answer is kept, without the marks
+		expect((await stored(answer.id))?.content).toBe('First paragraph of the answer.\n\nSecond');
+		expect((await stored(answer.id))?.highlights).toBeUndefined();
+		expect(heldHighlightsStore.shown(answer.id, undefined)).toBeUndefined();
+		expect(writes).toEqual([]);
+	});
+
+	it('saves the marks made while the answer streams after the reader leaves the chat', async () => {
+		const answer = await startAnswer();
+		const final = 'First paragraph of the answer.\n\nSecond paragraph.';
+
+		answer.stream.onChunk!('First paragraph of the answer.\n\nSecond');
+		await highlight(answer.id, 'paragraph of', 'the answer');
+		await expect.poll(() => markedText(answer.id)).toEqual([QUOTE]);
+
+		conversationsStore.activeConversation = null;
+		conversationsStore.activeMessages = [];
+		answer.stream.onChunk!(' paragraph.');
+		await answer.stream.onComplete!();
+		await answer.end();
+
+		await expect.poll(async () => (await stored(answer.id))?.highlights?.length).toBe(1);
+		const text = await renderMarkdownText([final]);
+
+		expect((await stored(answer.id))!.highlights![0]).toMatchObject({
+			quote: QUOTE,
+			start: text.indexOf(QUOTE),
+			suffix: '.\nSecond paragraph.'
+		});
+		expect(writesOf(answer.id)).toHaveLength(1);
 	});
 });

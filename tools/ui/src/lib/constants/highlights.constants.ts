@@ -1,4 +1,4 @@
-/** Chat highlights: passages a reader marks in a finished message (Pico build only). */
+/** Chat highlights: passages a reader marks in a message (Pico build only). */
 export const HIGHLIGHTS = {
 	/** Elements with no text that still show content: a selection that covers one is refused */
 	ATOMIC_TAGS: new Set([
