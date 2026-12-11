@@ -14,3 +14,13 @@ export function errorDialogType(error: unknown): ErrorDialogType {
 		? ErrorDialogType.NETWORK
 		: ErrorDialogType.SERVER;
 }
+
+/**
+ * The machine-readable code the server sent with a failed request, such as Pico's `insufficient_memory`.
+ * The services copy it onto the error from an HTTP error body or a stream's `error` or `response.failed` event.
+ */
+export function errorCode(error: unknown): string | undefined {
+	const code = error instanceof Error ? (error as Error & { code?: unknown }).code : undefined;
+
+	return typeof code === 'string' ? code : undefined;
+}

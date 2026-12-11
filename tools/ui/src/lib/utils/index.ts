@@ -360,7 +360,7 @@ export {
 	createTimeoutSignal,
 	withAbortSignal
 } from './abort';
-export { errorDialogType } from './error-dialog-type';
+export { errorCode, errorDialogType } from './error-dialog-type';
 
 // Tool-call meta utilities. Parsers for each server tool live next to
 // their renderer family under
