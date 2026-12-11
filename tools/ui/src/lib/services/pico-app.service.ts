@@ -4,8 +4,11 @@ import type { ReadResourceResult } from '@modelcontextprotocol/sdk/types.js';
 import {
 	appMetadata,
 	canCallFromView,
+	DBNGIN_APP,
+	dbnginBrowser,
 	isForecastTool,
 	MCP_APP_MIME,
+	validBrowseArguments,
 	WEATHER_APP
 } from '$lib/utils/pico-apps';
 
@@ -75,14 +78,20 @@ export function readPicoApp(scope: PicoAppScope) {
 }
 
 export function callPicoAppTool(scope: PicoAppScope, name: string, args: Record<string, unknown>) {
-	if (scope.uri !== WEATHER_APP || !isForecastTool(name))
+	const browser = scope.uri === DBNGIN_APP && dbnginBrowser(scope.source, scope.connectorKey);
+
+	if (
+		!(scope.uri === WEATHER_APP && isForecastTool(name)) &&
+		!(browser && browser.name === name && validBrowseArguments(args))
+	)
 		throw new Error('Tool unavailable for this app');
 
 	return withPicoApp(scope, name, async ({ client, tools }) => {
 		if (
 			!canCallFromView(
 				scope.uri,
-				tools.find((tool) => tool.name === name)
+				tools.find((tool) => tool.name === name),
+				browser ? browser.connectorKey : undefined
 			)
 		) {
 			throw new Error('This app cannot call that tool');

@@ -6,6 +6,7 @@
 	import type { ResponsesMcpCallItem } from '$lib/types';
 	import { picoAccountScope } from '$lib/utils/pico-account';
 	import { type AppDisplayContext, mountPicoApp } from '$lib/utils/pico-app-frame';
+	import { DBNGIN_APP, dbnginBrowser } from '$lib/utils/pico-apps';
 	import { untrack } from 'svelte';
 
 	let { call, conversationId }: { call: ResponsesMcpCallItem; conversationId: string } = $props();
@@ -33,12 +34,30 @@
 			? tool.app.resourceUri
 			: undefined
 	);
+	const browseTool = $derived.by(() => {
+		if (uri !== DBNGIN_APP) return;
+
+		const browser = dbnginBrowser(call.name, call.pico_connector_app);
+
+		if (!browser || !enabled(browser.name)) return;
+
+		const target = toolsStore.getPicoTool(browser.name);
+
+		if (
+			target?.app?.connectorKey === browser.connectorKey &&
+			target.app.callable &&
+			target.readOnly &&
+			!target.approvalRequired
+		)
+			return browser.name;
+	});
 	const storedOutput = $derived(call.output);
 	const storedArguments = $derived(call.arguments);
 
 	$effect(() => {
 		const listed = untrack(() => $state.snapshot(tool));
 		const element = host;
+		const browser = browseTool;
 
 		if (!uri || !listed || !element || storedOutput == null) return;
 
@@ -69,6 +88,7 @@
 
 					notifyDisplay =
 						mountPicoApp(element, {
+							browseTool: browser,
 							call: completed,
 							display: calendarFrame
 								? {
