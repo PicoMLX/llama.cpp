@@ -11,6 +11,7 @@ import {
 
 export interface PicoAppScope {
 	source: string;
+	connectorKey?: string;
 	uri: string;
 	signal: AbortSignal;
 	enabled: (name: string) => boolean;
@@ -33,8 +34,9 @@ async function withPicoApp<T>(
 	try {
 		checkScope(scope, name);
 		const source = connection.tools.find((tool) => tool.name === scope.source);
+		const app = source && appMetadata(source).app;
 
-		if (!source || appMetadata(source).app?.resourceUri !== scope.uri)
+		if (app?.resourceUri !== scope.uri || app.connectorKey !== scope.connectorKey)
 			throw new Error('App is unavailable');
 
 		const result = await run(connection);

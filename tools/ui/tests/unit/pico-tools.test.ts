@@ -677,6 +677,53 @@ describe("Pico Server's MCP streams", () => {
 		return { content, items, toolCalls: toolCalls ? JSON.parse(toolCalls) : [] };
 	}
 
+	it('retains the connector identity locally after approval and omits it from follow-up input', async () => {
+		usePicoServer();
+		const name = 'mcp__my_mac__BuildProject';
+		const connectorKey = 'xcode:aabbccdd-1234-4567-abcd-123456789012:BuildProject';
+
+		vi.spyOn(ToolsService, 'listPicoTools').mockResolvedValue([
+			{
+				app: { callable: false, connectorKey, resourceUri: 'ui://pico/xcode', serverLabel: 'pico' },
+				approvalRequired: true,
+				name
+			}
+		]);
+		await toolsStore.fetchPicoTools();
+		const entry = toolsStore.getPicoMcpTool(new Set(), new Set())!;
+
+		expect(entry.allowed_tools).toEqual([name]);
+		expect(entry.require_approval).toBeUndefined();
+		const stream = fixture('pico-mcp-resume.sse').replaceAll('write_file', name);
+
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(streamResponse(stream)));
+		let items: ResponsesMcpItem[] = [];
+
+		await OpenResponsesService.sendMessage([{ content: 'Build the project', role: 'user' }], {
+			onMcpItems: (next: ResponsesMcpItem[]) => (items = next),
+			picoMcpTool: entry,
+			stream: true
+		});
+		const call = items.find((item) => item.type === 'mcp_call' && item.name === name)!;
+
+		expect(call).toMatchObject({
+			approval_request_id: 'mcpr_fixture1',
+			pico_connector_app: connectorKey,
+			status: 'completed'
+		});
+		const stored = storedAssistant('', [call]);
+
+		expect(splitStoredToolCalls(stored.toolCalls).mcpItems).toEqual([call]);
+		const {
+			content_offset: _offset,
+			pico_app_scope: _scope,
+			pico_connector_app: _key,
+			...wire
+		} = call;
+
+		expect(OpenResponsesService.convertMessagesToInput([stored])).toEqual([wire]);
+	});
+
 	it('reads a call Pico ran without asking', async () => {
 		const { content, items, toolCalls } = await parse('pico-mcp-call.sse');
 

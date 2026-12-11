@@ -21,6 +21,49 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+// Pico serves these views from its own bundle. Connectors may be renamed by the administrator.
+const connectorApps = new Map([
+	['ui://pico/dbngin', { id: 'dbngin', tools: ['list_servers', 'get_server'] }],
+	[
+		'ui://pico/xcode',
+		{
+			id: 'xcode',
+			tools: [
+				'GetBuildLog',
+				'BuildProject',
+				'RunSomeTests',
+				'RunAllTests',
+				'XcodeRefreshCodeIssuesInFile'
+			]
+		}
+	],
+	['ui://pico/sandbox', { id: 'pico-sandbox', tools: ['list_files', 'find', 'list_checkpoints'] }]
+]);
+
+function connectorKey(tool: Tool, uri: string, visibility: unknown): string | undefined {
+	const app = connectorApps.get(uri);
+	const binding = tool._meta?.['pico/connectorApp'];
+
+	if (!app || !isRecord(binding) || binding.integrationID !== app.id) return;
+
+	const { serverID, toolName } = binding;
+
+	if (
+		!Array.isArray(visibility) ||
+		visibility.length !== 1 ||
+		visibility[0] !== 'model' ||
+		typeof serverID !== 'string' ||
+		!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(serverID) ||
+		typeof toolName !== 'string' ||
+		!app.tools.includes(toolName) ||
+		!tool.name.endsWith('__' + toolName) ||
+		!/^mcp__[\p{L}\p{M}\p{N}_]+$/u.test(tool.name.slice(0, -toolName.length - 2))
+	)
+		return;
+
+	return [app.id, serverID.toLowerCase(), toolName].join(':');
+}
+
 export function appMetadata(tool: Tool): Pick<PicoToolInfo, 'app' | 'modelVisible'> {
 	const ui = tool._meta?.ui;
 
@@ -29,21 +72,31 @@ export function appMetadata(tool: Tool): Pick<PicoToolInfo, 'app' | 'modelVisibl
 	const visibility = ui.visibility;
 	const visibleTo = (audience: string) =>
 		visibility === undefined || (Array.isArray(visibility) && visibility.includes(audience));
+	const info: Pick<PicoToolInfo, 'app' | 'modelVisible'> = visibleTo('model')
+		? {}
+		: { modelVisible: false };
+	const uri = ui.resourceUri;
 
-	return {
-		...(typeof ui.resourceUri === 'string' &&
-		/^ui:\/\/pico\/[a-zA-Z0-9_-]+$/.test(ui.resourceUri) &&
-		!tool.name.startsWith('mcp__')
-			? {
-					app: {
-						callable: visibleTo('app'),
-						resourceUri: ui.resourceUri,
-						serverLabel: PICO_MCP.SERVER_LABEL
-					}
-				}
-			: {}),
-		...(!visibleTo('model') ? { modelVisible: false } : {})
+	if (typeof uri !== 'string' || !/^ui:\/\/pico\/[a-zA-Z0-9_-]+$/.test(uri)) return info;
+
+	const key = connectorKey(tool, uri, visibility);
+
+	if (
+		!key &&
+		(tool.name.startsWith('mcp__') ||
+			connectorApps.has(uri) ||
+			tool._meta?.['pico/connectorApp'] !== undefined)
+	)
+		return info;
+
+	info.app = {
+		callable: visibleTo('app'),
+		resourceUri: uri,
+		serverLabel: PICO_MCP.SERVER_LABEL,
+		...(key ? { connectorKey: key } : {})
 	};
+
+	return info;
 }
 
 export function canCallFromView(sourceUri: string, tool: Tool | undefined): boolean {
@@ -89,7 +142,8 @@ export function savedAppResult(call: ResponsesMcpCallItem) {
 export function bindPicoAppCalls(
 	tools: unknown,
 	caller: string,
-	receive: (items: ResponsesMcpItem[]) => void
+	receive: (items: ResponsesMcpItem[]) => void,
+	catalog: readonly PicoToolInfo[] = []
 ) {
 	const matching = Array.isArray(tools)
 		? tools.filter(
@@ -100,17 +154,30 @@ export function bindPicoAppCalls(
 	const entry: unknown = matching.length === 1 ? matching[0] : null;
 	const ownsCalls =
 		isRecord(entry) && typeof entry.server_url === 'string' && isPicoMcpUrl(entry.server_url);
+	const connectors = new Map<string, string>();
+
+	if (ownsCalls && Array.isArray(entry.allowed_tools)) {
+		const allowed = new Set(entry.allowed_tools);
+
+		for (const tool of catalog) {
+			if (tool.app?.connectorKey && allowed.has(tool.name)) {
+				connectors.set(tool.name, tool.app.connectorKey);
+			}
+		}
+	}
 
 	return (items: ResponsesMcpItem[]) =>
 		receive(
 			items.map((item) => {
 				if (item.type !== 'mcp_call') return item;
 
-				const { pico_app_scope: _untrusted, ...call } = item;
+				const { pico_app_scope: _untrusted, pico_connector_app: _connector, ...call } = item;
 
-				return ownsCalls && call.server_label === PICO_MCP.SERVER_LABEL
-					? { ...call, pico_app_scope: caller }
-					: call;
+				if (!ownsCalls || call.server_label !== PICO_MCP.SERVER_LABEL) return call;
+
+				const key = connectors.get(call.name);
+
+				return { ...call, pico_app_scope: caller, ...(key ? { pico_connector_app: key } : {}) };
 			})
 		);
 }

@@ -127,6 +127,107 @@ describe('Pico MCP Apps discovery and tools', () => {
 	});
 });
 
+describe('Pico-owned connector views', () => {
+	const serverID = 'ABCDEF12-1234-4567-ABCD-123456789012';
+	const binding = { integrationID: 'dbngin', serverID, toolName: 'list_servers' };
+	const uri = 'ui://pico/dbngin';
+	const name = 'mcp__my__local_databases__list_servers';
+
+	function connector(meta: unknown = binding, resourceUri = uri, visibility = ['model']): Tool {
+		return {
+			_meta: { 'pico/connectorApp': meta, ui: { resourceUri, visibility } },
+			inputSchema: { type: 'object' },
+			name
+		};
+	}
+
+	it.each([
+		['dbngin', 'list_servers', 'dbngin'],
+		['xcode', 'GetBuildLog', 'xcode'],
+		['pico-sandbox', 'list_checkpoints', 'sandbox']
+	])(
+		'recognizes a renamed %s connector without permitting app-initiated calls',
+		(integrationID, toolName, slug) => {
+			const resourceUri = 'ui://pico/' + slug;
+			const tool = {
+				...connector({ integrationID, serverID, toolName }, resourceUri),
+				name: 'mcp__renamed__' + toolName
+			};
+
+			expect(appMetadata(tool).app).toEqual({
+				callable: false,
+				connectorKey: [integrationID, serverID.toLowerCase(), toolName].join(':'),
+				resourceUri,
+				serverLabel: 'pico'
+			});
+		}
+	);
+
+	it('requires a Pico-issued connector, listing tool and model-only view to agree', () => {
+		for (const tool of [
+			{ ...connector(), name: 'list_servers' },
+			{ ...connector(), name: 'mcp__dbngin__get_server' },
+			{
+				...connector({ ...binding, toolName: 'delete_server' }),
+				name: 'mcp__dbngin__delete_server'
+			},
+			{ ...connector(), _meta: { ui: { resourceUri: uri, visibility: ['model'] } } },
+			connector({ ...binding, serverID: 'wrong' }),
+			connector({ ...binding, integrationID: 'xcode' }),
+			connector(binding, WEATHER_APP),
+			connector(binding, uri, ['model', 'app'])
+		])
+			expect(appMetadata(tool).app).toBeUndefined();
+	});
+
+	it('rejects a replacement server even when the tool name and URI are reused', async () => {
+		const client = mockConnection(
+			connector({ ...binding, serverID: '11111111-1234-4567-ABCD-123456789012' })
+		);
+		const context = {
+			...scope(),
+			connectorKey: appMetadata(connector()).app?.connectorKey,
+			source: name,
+			uri
+		};
+
+		await expect(readPicoApp(context)).rejects.toThrow('unavailable');
+		expect(() => callPicoAppTool(context, name, {})).toThrow('Tool unavailable for this app');
+		expect(client.readResource).not.toHaveBeenCalled();
+		expect(client.callTool).not.toHaveBeenCalled();
+	});
+
+	it('ignores stream-provided connector identity and requires a local allowed tool', () => {
+		const receive = vi.fn();
+		const catalog = [{ ...appMetadata(connector()), approvalRequired: true, name }];
+		const call = {
+			arguments: '{}',
+			id: 'call',
+			name,
+			output: '[]',
+			pico_connector_app: 'forged',
+			server_label: 'pico',
+			type: 'mcp_call'
+		} as const;
+		const local = {
+			allowed_tools: [name],
+			server_label: 'pico',
+			server_url: 'http://localhost/mcp',
+			type: 'mcp'
+		};
+
+		bindPicoAppCalls([local], 'caller', receive, catalog)([call]);
+		expect(receive.mock.lastCall?.[0][0].pico_connector_app).toBe(catalog[0].app?.connectorKey);
+		for (const entry of [
+			{ ...local, allowed_tools: [] },
+			{ ...local, server_url: 'https://elsewhere.example/mcp' }
+		]) {
+			bindPicoAppCalls([entry], 'caller', receive, catalog)([call]);
+			expect(receive.mock.lastCall?.[0][0]).not.toHaveProperty('pico_connector_app');
+		}
+	});
+});
+
 describe('saved MCP app identities', () => {
 	it('binds history to the caller that sent the request, and strips a forged or external binding', () => {
 		const saved = {
