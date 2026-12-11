@@ -34,6 +34,7 @@ export { agenticStore } from './agentic/index.svelte';
 // CONVERSATIONS
 export { sidebarDragStore } from './sidebar-drag.svelte';
 export { conversationsStore } from './conversations/index.svelte';
+export { heldHighlightsStore } from './conversations/held-highlights.svelte';
 
 // MCP
 export { mcpStore } from './mcp/index.svelte';

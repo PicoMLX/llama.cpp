@@ -1,6 +1,5 @@
 /**
- * Chat highlights: find, make and draw the passages a reader marks in a
- * finished message.
+ * Chat highlights: find, make and draw the passages a reader marks in a message, finished or still streaming.
  *
  * A message's displayed text is the text of its rendered blocks (those tagged
  * with HIGHLIGHTS.REGION_ATTR), in document order, with a "\n" between blocks.
@@ -303,9 +302,8 @@ function containsWhole(range: Range, element: Element): boolean {
 }
 
 /**
- * The highlight a selection would make, or null when it is not only plain
- * text of one finished message: text that touches code, math, a table, an
- * image, a card, a tool call, reasoning or a second message is refused.
+ * The highlight a selection would make, or null when it is not only plain text of one message.
+ * Text that touches code, math, a table, an image, a card, a tool call, reasoning or a second message is refused.
  */
 export function resolveHighlightSelection(range: Range, root: Element): HighlightSelection | null {
 	if (range.collapsed || !root.contains(range.commonAncestorContainer)) return null;

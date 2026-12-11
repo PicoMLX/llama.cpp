@@ -2,7 +2,7 @@
 	import { Highlighter, MessageSquareQuote, Trash2 } from '@lucide/svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { HIGHLIGHTS } from '$lib/constants/highlights.constants';
-	import { conversationsStore } from '$lib/stores';
+	import { conversationsStore, heldHighlightsStore } from '$lib/stores';
 	import type { DatabaseMessage } from '$lib/types';
 	import {
 		collectHighlightText,
@@ -45,6 +45,11 @@
 	let menuEl = $state<HTMLElement>();
 	let marks: HighlightMarks | null = null;
 	let selecting = false;
+
+	/** Saved highlights with the changes held while the answer streams */
+	function shownHighlights(messageId: string) {
+		return heldHighlightsStore.shown(messageId, messageById.get(messageId)?.highlights);
+	}
 
 	function regionId(element: Element | null | undefined): string | null {
 		return element?.closest(REGION_SELECTOR)?.getAttribute(HIGHLIGHTS.REGION_ATTR) ?? null;
@@ -104,14 +109,26 @@
 
 		document.getSelection()?.removeAllRanges();
 
-		const existing = plainHighlights(message.highlights);
+		if (
+			shownHighlights(message.id)?.some(
+				(h) => h.start === current.start && h.quote === current.quote
+			)
+		)
+			return;
 
-		if (existing.some((h) => h.start === current.start && h.quote === current.quote)) return;
+		const highlight = createHighlight(text, current.start, current.end);
+
+		// the stream is the only writer of a message while it runs
+		if (heldHighlightsStore.isHeld(message, messages)) {
+			heldHighlightsStore.add(message, highlight);
+
+			return;
+		}
 
 		try {
 			await conversationsStore.setMessageHighlights(message.id, [
-				...existing,
-				createHighlight(text, current.start, current.end)
+				...plainHighlights(message.highlights),
+				highlight
 			]);
 		} catch {
 			toast.error('Could not save the highlight.');
@@ -145,7 +162,7 @@
 		if (!menu) return null;
 
 		const message = messageById.get(menu.messageId);
-		const highlight = message?.highlights?.find((h) => h.id === menu?.highlightId);
+		const highlight = shownHighlights(menu.messageId)?.find((h) => h.id === menu?.highlightId);
 
 		return message && highlight ? { highlight, message } : null;
 	}
@@ -165,6 +182,12 @@
 
 		if (!found) return;
 
+		if (heldHighlightsStore.isHeld(found.message, messages)) {
+			heldHighlightsStore.remove(found.message, found.highlight.id);
+
+			return;
+		}
+
 		try {
 			await conversationsStore.setMessageHighlights(
 				found.message.id,
@@ -181,7 +204,7 @@
 
 		if (!element) return;
 
-		const current = new HighlightMarks(element, (id) => messageById.get(id)?.highlights);
+		const current = new HighlightMarks(element, shownHighlights);
 		const onClick = (event: MouseEvent) => {
 			const mark = (event.target as Element | null)?.closest?.<HTMLElement>(MARK_SELECTOR);
 			const selection = document.getSelection();
@@ -218,10 +241,10 @@
 		};
 	});
 
-	// Reads every message's highlights, so a change to any of them redraws its marks
+	// Reads every message's highlights, held ones too, so a change to any of them redraws its marks
 	$effect(() => {
 		const highlights = messages.map((message) => ({
-			highlights: message.highlights,
+			highlights: shownHighlights(message.id),
 			id: message.id
 		}));
 

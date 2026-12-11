@@ -231,8 +231,7 @@
 		<div
 			class="agentic-text"
 			{...{
-				[HIGHLIGHTS.REGION_ATTR]:
-					IS_PICO_BUILD && !isStreaming && section.messageId ? section.messageId : undefined
+				[HIGHLIGHTS.REGION_ATTR]: IS_PICO_BUILD && section.messageId ? section.messageId : undefined
 			}}
 		>
 			<MarkdownContent
