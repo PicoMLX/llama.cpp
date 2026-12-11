@@ -25,6 +25,55 @@ afterEach(() => {
 	for (const controller of disposers.splice(0)) controller.abort();
 });
 describe('MCP app iframe', () => {
+	it('allows a click to browse only the running PostgreSQL instance in the saved result', async () => {
+		const controller = new AbortController();
+		const host = document.createElement('div');
+
+		document.body.append(host);
+		const invoke = vi.fn().mockResolvedValue({ content: [] });
+		const name = 'mcp__db__list_servers';
+		const browseTool = 'mcp__db__browse_postgres';
+		const server = { group: 'services', id: 'primary', status: 'started', type: 'PostgreSQL' };
+		const output = JSON.stringify({
+			servers: [server, { ...server, id: 'stopped', status: 'stopped' }]
+		});
+		const html =
+			'<button style="position:fixed;inset:0">Browse</button><script>' +
+			"const send=m=>parent.postMessage({jsonrpc:'2.0',...m},'*');" +
+			"let name;const call=(id,server)=>send({id,method:'tools/call',params:{name,arguments:{server}}});" +
+			"addEventListener('message',({data})=>{if (data.result?.hostContext) {name=data.result.hostContext.toolInfo.tool._meta['pico/browseTool'];send({method:'ui/notifications/initialized'});}" +
+			"if(data.method==='ui/notifications/tool-result'){call(2,'primary');send({method:'ui/notifications/size-changed',params:{height:151}})}});" +
+			"document.querySelector('button').onclick=()=>{call(3,'foreign');call(4,'stopped');call(5,'primary')};" +
+			"send({id:1,method:'ui/initialize',params:{protocolVersion:'2026-01-26'}});</script>";
+
+		try {
+			mountPicoApp(host, {
+				browseTool,
+				call: { ...resultCall, arguments: '{}', name, output },
+				enabled: () => true,
+				failed: vi.fn(),
+				html,
+				invoke,
+				signal: controller.signal,
+				tool: {
+					app: { callable: false, resourceUri: 'ui://pico/dbngin', serverLabel: 'pico' },
+					approvalRequired: false,
+					name
+				}
+			});
+			const frame = host.querySelector('iframe')!;
+
+			await expect.poll(() => frame.style.height).toBe('151px');
+			expect(invoke).not.toHaveBeenCalled();
+			await userEvent.click(frame);
+			await vi.waitFor(() =>
+				expect(invoke).toHaveBeenCalledExactlyOnceWith(browseTool, { server: 'primary' })
+			);
+		} finally {
+			controller.abort();
+			host.remove();
+		}
+	});
 	it('delivers one saved result after initialization, ignores neighbors, and tears down on account change', async () => {
 		const controller = new AbortController();
 

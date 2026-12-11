@@ -27,7 +27,7 @@ const scope = (): PicoAppScope => ({
 	uri: WEATHER_APP
 });
 
-function mockConnection(target = daily) {
+function mockConnection(target = daily, source = current) {
 	const client = {
 		callTool: vi.fn().mockResolvedValue({ content: [] }),
 		readResource: vi.fn().mockResolvedValue({
@@ -37,7 +37,7 @@ function mockConnection(target = daily) {
 
 	vi.spyOn(ToolsService, 'connectPico').mockResolvedValue({
 		client,
-		tools: [current, target]
+		tools: [source, target]
 	} as unknown as MCPConnection);
 	vi.spyOn(MCPService, 'disconnect').mockResolvedValue();
 
@@ -194,6 +194,61 @@ describe('Pico-owned connector views', () => {
 		await expect(readPicoApp(context)).rejects.toThrow('unavailable');
 		expect(() => callPicoAppTool(context, name, {})).toThrow('Tool unavailable for this app');
 		expect(client.readResource).not.toHaveBeenCalled();
+		expect(client.callTool).not.toHaveBeenCalled();
+	});
+
+	const browser = (id = serverID, approval = 'none', readOnly = true): Tool => ({
+		_meta: {
+			'pico/approval': approval,
+			'pico/connectorApp': { ...binding, serverID: id, toolName: 'browse_postgres' },
+			ui: { resourceUri: uri, visibility: ['model', 'app'] }
+		},
+		annotations: { readOnlyHint: readOnly },
+		inputSchema: { type: 'object' },
+		name: 'mcp__my__local_databases__browse_postgres'
+	});
+	const dbScope = () => ({
+		...scope(),
+		connectorKey: appMetadata(connector()).app?.connectorKey,
+		source: name,
+		uri
+	});
+
+	it('permits only bounded reads on the same DBngin connector', async () => {
+		const target = browser();
+		const client = mockConnection(target, connector());
+		const context = dbScope();
+		const args = { database: 'sales', offset: 25, schema: 'public', server: 'db', table: 'orders' };
+
+		await callPicoAppTool(context, target.name, args);
+		expect(client.callTool).toHaveBeenCalledExactlyOnceWith(
+			{ arguments: args, name: target.name },
+			undefined,
+			{ signal: context.signal }
+		);
+		for (const extra of [
+			{ sql: 'select 1' },
+			{ host: 'localhost' },
+			{ offset: -1 },
+			{ offset: 100001 },
+			{ schema: '' }
+		])
+			expect(() => callPicoAppTool(context, target.name, { ...args, ...extra })).toThrow();
+		expect(() => callPicoAppTool(context, 'mcp__other__browse_postgres', args)).toThrow();
+		expect(() =>
+			callPicoAppTool(context, 'mcp__my__local_databases__delete_server', args)
+		).toThrow();
+		expect(client.callTool).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		browser('11111111-1234-4567-ABCD-123456789012'),
+		browser(serverID, 'required'),
+		browser(serverID, 'none', false)
+	])('checks the current identity, approval and read-only status on each page', async (target) => {
+		const client = mockConnection(target, connector());
+
+		await expect(callPicoAppTool(dbScope(), target.name, { server: 'db' })).rejects.toThrow();
 		expect(client.callTool).not.toHaveBeenCalled();
 	});
 

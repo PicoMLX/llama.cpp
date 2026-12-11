@@ -1,4 +1,10 @@
-import { isRecord, savedAppResult, WEATHER_APP } from './pico-apps';
+import {
+	DBNGIN_APP,
+	isRecord,
+	savedAppResult,
+	validBrowseArguments,
+	WEATHER_APP
+} from './pico-apps';
 import type { PicoToolInfo, ResponsesMcpCallItem } from '$lib/types/pico-tools';
 
 const policy =
@@ -91,6 +97,7 @@ export interface AppDisplayContext {
 }
 
 interface AppFrameOptions {
+	browseTool?: string;
 	display?: {
 		context: () => AppDisplayContext;
 		request: (mode: AppDisplayMode) => AppDisplayMode;
@@ -125,11 +132,37 @@ export function mountPicoApp(host: HTMLElement, options: AppFrameOptions) {
 		}
 	}
 
+	const browser = resourceUri === DBNGIN_APP ? options.browseTool : undefined;
+	const servers = new Set<string>();
+
+	if (browser) {
+		const result = saved.result.structuredContent;
+
+		if (
+			call.name === browser &&
+			typeof result?.server === 'string' &&
+			result.server === saved.args.server
+		) {
+			servers.add(result.server);
+		} else {
+			for (const server of Array.isArray(result?.servers) ? result.servers : [result]) {
+				if (
+					isRecord(server) &&
+					server.group === 'services' &&
+					server.status === 'started' &&
+					server.type === 'PostgreSQL' &&
+					typeof server.id === 'string'
+				)
+					servers.add(server.id);
+			}
+		}
+	}
+
 	const hostCapabilities = {
 		...(resourceUri === WEATHER_APP || resourceUri === MAPS_APP || searchLinks.size > 0
 			? { openLinks: {} }
 			: {}),
-		...(resourceUri === WEATHER_APP ? { serverTools: {} } : {})
+		...(resourceUri === WEATHER_APP || browser ? { serverTools: {} } : {})
 	};
 	const frame = document.createElement('iframe');
 
@@ -236,7 +269,11 @@ export function mountPicoApp(host: HTMLElement, options: AppFrameOptions) {
 						theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
 						toolInfo: {
 							id: call.id,
-							tool: { inputSchema: tool.inputSchema ?? { type: 'object' }, name: tool.name }
+							tool: {
+								inputSchema: tool.inputSchema ?? { type: 'object' },
+								name: tool.name,
+								...(browser ? { _meta: { 'pico/browseTool': browser } } : {})
+							}
 						}
 					},
 					hostInfo: { name: 'Pico WebUI', version: '1.0' },
@@ -276,10 +313,20 @@ export function mountPicoApp(host: HTMLElement, options: AppFrameOptions) {
 		if (method !== 'tools/call' || !hostCapabilities.serverTools)
 			return error(-32601, 'Unsupported app method');
 
-		if (!activated() || pendingTool) return error(-32000, 'Select a forecast to request it');
+		if (!activated() || pendingTool) return error(-32000, 'Select an item to request it');
 
 		if (typeof params.name !== 'string' || !isRecord(params.arguments ?? {}))
 			return error(-32602, 'Invalid tool arguments');
+
+		if (
+			browser &&
+			(params.name !== browser ||
+				!isRecord(params.arguments) ||
+				!validBrowseArguments(params.arguments) ||
+				typeof params.arguments.server !== 'string' ||
+				!servers.has(params.arguments.server))
+		)
+			return error(-32602, 'Invalid database request');
 
 		pendingTool = true;
 		try {
