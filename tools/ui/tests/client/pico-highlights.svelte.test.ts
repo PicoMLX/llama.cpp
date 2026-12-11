@@ -1,7 +1,5 @@
-// Chat highlights in the real message list, kept in this browser's IndexedDB:
-// what a reader can mark, where the mark is drawn after a reload, the mark's
-// menu, how deletes, forks and edits carry the marks along, and marks made
-// while an answer streams.
+// Chat highlights in the real message list, kept in this browser's IndexedDB.
+// Covers what a reader can mark, where a mark is drawn after a reload, the mark's menu, how deletes, forks and edits carry marks along, and marks made while an answer streams.
 
 import PicoChatScreenHarness from './components/PicoChatScreenHarness.svelte';
 import PicoHighlightsHarness from './components/PicoHighlightsHarness.svelte';
@@ -464,8 +462,8 @@ describe.runIf(IS_PICO_BUILD)('Pico chat highlights while the answer streams', (
 	/** Highlight lists written to storage */
 	let writes: { highlights: unknown; id: string }[];
 
-	/** Sends a prompt and keeps its answer streaming: the test sends the tokens and ends it. */
-	async function startAnswer(onAskAbout?: (quote: string) => void) {
+	/** Replaces the network call with a stream the test writes and ends. */
+	function stubStream() {
 		let open!: (options: StreamOptions) => void;
 		let release!: () => void;
 
@@ -476,6 +474,14 @@ describe.runIf(IS_PICO_BUILD)('Pico chat highlights while the answer streams', (
 			open(options);
 			await released;
 		});
+
+		return { opened, release };
+	}
+
+	/** Sends a prompt and keeps its answer streaming: the test sends the tokens and ends it. */
+	async function startAnswer(onAskAbout?: (quote: string) => void) {
+		const { opened, release } = stubStream();
+
 		await seed([
 			message('hl-user', MessageRole.USER, 'Question?', '', ['hl-answer']),
 			message('hl-answer', MessageRole.ASSISTANT, 'Earlier answer here.', 'hl-user')
@@ -573,7 +579,82 @@ describe.runIf(IS_PICO_BUILD)('Pico chat highlights while the answer streams', (
 		expect(saved.suffix).toBe('.\nSecond paragraph grows.\nThird ');
 		expect(writesOf(answer.id)).toHaveLength(1);
 		expect(markedText(answer.id)).toEqual([QUOTE]);
+		expect(heldHighlightsStore.isWatching(CONV)).toBe(false);
 	});
+
+	it('stops watching the chat once the last change held in it is removed', async () => {
+		const answer = await startAnswer();
+
+		answer.stream.onChunk!('First paragraph of the answer.\n\nSecond');
+		await highlight(answer.id, 'paragraph of', 'the answer');
+		await expect.poll(() => markedText(answer.id)).toEqual([QUOTE]);
+		expect(heldHighlightsStore.isWatching(CONV)).toBe(true);
+
+		await answer.screen.getByRole('button', { name: `Highlight: ${QUOTE}` }).click();
+		await page.getByRole('menuitem', { name: 'Remove' }).click();
+		await expect.poll(() => markedText(answer.id)).toEqual([]);
+		expect(heldHighlightsStore.isWatching(CONV)).toBe(false);
+
+		await answer.stream.onComplete!();
+		await answer.end();
+
+		expect(heldHighlightsStore.isWatching(CONV)).toBe(false);
+		expect(writes).toEqual([]);
+	});
+
+	it.each(['finishes', 'fails'] as const)(
+		'holds marks on an earlier response while a Continue writes it, until the Continue %s',
+		async (ending) => {
+			const { opened, release } = stubStream();
+
+			await seed([
+				message('hl-user', MessageRole.USER, 'Question?', '', ['hl-answer']),
+				message('hl-answer', MessageRole.ASSISTANT, 'Earlier answer here.', 'hl-user', ['hl-next']),
+				message('hl-next', MessageRole.USER, 'Next question?', 'hl-answer', ['hl-later']),
+				message('hl-later', MessageRole.ASSISTANT, 'Later answer here.', 'hl-next')
+			]);
+			// in the order the chat shows them, not the order storage returns them
+			conversationsStore.activeMessages = ['hl-user', 'hl-answer', 'hl-next', 'hl-later'].map(
+				(id) => conversationsStore.activeMessages.find((m) => m.id === id)!
+			);
+			render(PicoHighlightsHarness);
+			await expect.poll(() => region('hl-answer').textContent).toContain('Earlier');
+			const continuing = chatStore.continueAssistantMessage('hl-answer');
+			const stream = await opened;
+
+			stream.onChunk!(' More text follows.');
+			await highlight('hl-answer', 'More', 'follows');
+			await expect.poll(() => markedText('hl-answer')).toEqual(['More text follows']);
+
+			// the later answer is finished, so it is saved at once
+			await highlight('hl-later', 'Later', 'answer');
+			await expect.poll(() => writesOf('hl-later').length).toBe(1);
+			expect(writesOf('hl-answer')).toEqual([]);
+
+			if (ending === 'finishes') await stream.onComplete!();
+			else await stream.onError!(new Error('Model crashed'));
+
+			release();
+			await continuing;
+
+			if (ending === 'finishes') {
+				await expect
+					.poll(async () => (await stored('hl-answer'))?.highlights?.map((h) => h.quote))
+					.toEqual(['More text follows']);
+				expect((await stored('hl-answer'))?.content).toBe(
+					'Earlier answer here. More text follows.'
+				);
+				expect(writesOf('hl-answer')).toHaveLength(1);
+			} else {
+				await expect.poll(() => chatStore.getResponseError(CONV)?.message).toBe('Model crashed');
+				await expect.poll(() => markedText('hl-answer')).toEqual([]);
+				expect((await stored('hl-answer'))?.highlights).toBeUndefined();
+				expect(writesOf('hl-answer')).toEqual([]);
+			}
+
+			expect((await stored('hl-later'))?.highlights?.map((h) => h.quote)).toEqual(['Later answer']);
+		}
+	);
 
 	it('saves a mark made while the answer streams when the reader stops it', async () => {
 		const answer = await startAnswer();

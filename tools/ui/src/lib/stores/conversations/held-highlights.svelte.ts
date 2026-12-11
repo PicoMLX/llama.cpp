@@ -1,10 +1,8 @@
 /**
- * Highlight changes a reader makes on a message while its answer streams
- * (Pico build). The stream is the only writer of a message while it runs, so
- * these changes are held in this page and drawn at once. When the chat's
- * stream ends, by finishing or by a stop, they are saved with the same
- * versioned write as any highlight change, each quote found again in the
- * final text. A stream that ends in an error drops them, and so does a reload.
+ * Highlight changes made on a message while its answer streams (Pico build).
+ * The stream is the only writer of its message, so these changes stay in this page and show at once.
+ * When the stream finishes or is stopped, they are saved with the versioned write, each quote found again in the final text.
+ * A stream error or a reload drops them.
  */
 
 import { renderMarkdownText } from '$lib/components/app/content/MarkdownContent/markdown-text';
@@ -56,19 +54,29 @@ class HeldHighlightsStore {
 		this.update(message.id, { ...changes, added: [...changes.added, highlight] });
 	}
 
-	/**
-	 * Whether a highlight change on `message` is held instead of saved: its
-	 * chat is streaming and it comes after the last prompt in `messages`, or
-	 * it still has held changes.
-	 */
+	/** Whether a highlight change on `message` is held instead of saved. */
 	isHeld(message: DatabaseMessage, messages: readonly DatabaseMessage[]): boolean {
 		if (this.changes.has(message.id)) return true;
 
 		if (!isStreaming(message.convId)) return false;
 
-		const lastPrompt = messages.findLastIndex((m) => m.role === MessageRole.USER);
+		const streamingId = chatStore.getChatStreaming(message.convId)?.messageId;
 
+		if (streamingId === message.id) return true;
+
+		const lastPrompt = messages.findLastIndex((m) => m.role === MessageRole.USER);
+		const streamingIndex = messages.findIndex((m) => m.id === streamingId);
+
+		// a Continue of a response before the last prompt writes only that response
+		if (streamingIndex !== -1 && streamingIndex < lastPrompt) return false;
+
+		// else the stream writes the answer to the last prompt, in one or more messages
 		return messages.findIndex((m) => m.id === message.id) > lastPrompt;
+	}
+
+	/** Whether the store still watches a chat's stream to save its held changes. */
+	isWatching(convId: string): boolean {
+		return this.watches.has(convId);
 	}
 
 	/** Removes a highlight of a streaming message: a held one is dropped, a saved one is removed later. */
@@ -197,10 +205,7 @@ class HeldHighlightsStore {
 				}
 			}
 
-			if (this.heldIn(convId).length === 0) {
-				this.watches.get(convId)?.stop();
-				this.watches.delete(convId);
-			}
+			if (this.heldIn(convId).length === 0) this.unwatch(convId);
 		};
 		const next = (this.settling.get(convId) ?? Promise.resolve()).then(run);
 
@@ -210,11 +215,18 @@ class HeldHighlightsStore {
 		});
 	}
 
+	private unwatch(convId: string): void {
+		this.watches.get(convId)?.stop();
+		this.watches.delete(convId);
+	}
+
 	private update(messageId: string, changes: HeldChanges): void {
 		if (changes.added.length === 0 && changes.removed.length === 0) this.forget(messageId);
 		else this.changes.set(messageId, changes);
 
-		this.watch(changes.convId);
+		// a chat with nothing held left needs no watch
+		if (this.heldIn(changes.convId).length > 0) this.watch(changes.convId);
+		else this.unwatch(changes.convId);
 	}
 
 	/** Settles the chat's held changes whenever its stream is not running. */
