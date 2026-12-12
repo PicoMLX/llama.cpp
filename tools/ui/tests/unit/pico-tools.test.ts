@@ -337,48 +337,57 @@ describe('Pico mcp tool entry', () => {
 		for (const key of permissionsStore.tools) permissionsStore.revokeTool(key);
 	});
 
-	it("drops another caller's Pico tool list when listing for a new API key fails", async () => {
+	it('coalesces a pending listing and drops it when a different account lists its tools', async () => {
 		usePicoServer();
 		const previousKey = settingsStore.config.apiKey;
-		const list = vi.spyOn(ToolsService, 'listPicoTools').mockResolvedValue(picoTools);
 
-		settingsStore.config.apiKey = 'key-a';
-		await toolsStore.fetchPicoTools();
-		expect(toolsStore.hasListedPicoTools).toBe(true);
+		let finishFirst!: (tools: PicoToolInfo[]) => void;
 
-		settingsStore.config.apiKey = 'key-b';
-		expect(toolsStore.hasListedPicoTools).toBe(false);
-		list.mockRejectedValue(new Error('401'));
-		vi.spyOn(console, 'warn').mockImplementation(() => {});
-		await toolsStore.fetchPicoTools();
+		const pending = new Promise<PicoToolInfo[]>((resolve) => (finishFirst = resolve));
+		const list = vi
+			.spyOn(ToolsService, 'listPicoTools')
+			.mockReturnValueOnce(pending)
+			.mockResolvedValue([]);
 
-		expect(toolsStore.picoTools).toEqual([]);
-		expect(toolsStore.needsPicoToolsListing).toBe(false);
-		settingsStore.config.apiKey = previousKey;
+		try {
+			settingsStore.config.apiKey = 'key-a';
+			const first = toolsStore.fetchPicoTools();
+			const concurrent = toolsStore.fetchPicoTools();
+
+			expect(toolsStore.picoToolsLoading).toBe(true);
+			expect(list).toHaveBeenCalledTimes(1);
+
+			settingsStore.config.apiKey = 'key-b';
+			expect(toolsStore.picoToolsLoading).toBe(false);
+			expect(await toolsStore.fetchPicoTools()).toBe(true);
+			finishFirst(picoTools);
+
+			expect(await first).toBe(false);
+			expect(await concurrent).toBe(false);
+			expect(toolsStore.hasListedPicoTools).toBe(true);
+			expect(toolsStore.picoTools).toEqual([]);
+			expect(toolsStore.picoToolsError).toBeNull();
+		} finally {
+			settingsStore.config.apiKey = previousKey;
+		}
 	});
 
-	it('lists Pico tools again once a listing is a minute old, and holds off after a failed refresh', async () => {
+	it('clears stale tools when a refresh fails and can retry immediately', async () => {
 		usePicoServer();
-		// later than any real failure an earlier test recorded
-		const start = Date.now() + 3_600_000;
 		const list = vi.spyOn(ToolsService, 'listPicoTools').mockResolvedValue(picoTools);
 
-		vi.useFakeTimers({ toFake: ['Date'] });
-		vi.setSystemTime(start);
-		await toolsStore.fetchPicoTools();
-		vi.setSystemTime(start + 60_000);
-		expect(toolsStore.needsPicoToolsListing).toBe(false);
-		vi.setSystemTime(start + 60_001);
-		expect(toolsStore.needsPicoToolsListing).toBe(true);
-
-		list.mockRejectedValue(new Error('offline'));
 		vi.spyOn(console, 'warn').mockImplementation(() => {});
+
 		await toolsStore.fetchPicoTools();
+		list.mockRejectedValueOnce(new Error('offline'));
+		expect(await toolsStore.fetchPicoTools()).toBe(false);
+		expect(toolsStore.picoTools).toEqual([]);
+		expect(toolsStore.picoToolsError).toBeTruthy();
+		expect(toolsStore.hasListedPicoTools).toBe(false);
+
+		expect(await toolsStore.fetchPicoTools()).toBe(true);
 		expect(toolsStore.picoTools).toEqual(picoTools);
-		vi.setSystemTime(start + 90_001);
-		expect(toolsStore.needsPicoToolsListing).toBe(false);
-		vi.setSystemTime(start + 90_002);
-		expect(toolsStore.needsPicoToolsListing).toBe(true);
+		expect(toolsStore.picoToolsError).toBeNull();
 	});
 
 	it('fails a listing whose tools/list failed instead of listing no tools', async () => {

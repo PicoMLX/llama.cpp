@@ -50,6 +50,7 @@
 	let { initialSection, onClose, onSectionChange }: Props = $props();
 
 	let activeSlug = $derived(initialSection ?? 'general');
+	let toolsOpen = $state(false);
 
 	function handleSectionChange(section: SettingsSectionTitle) {
 		const found = SETTINGS_CHAT_SECTIONS.find((s) => s.title === section);
@@ -368,14 +369,16 @@
 
 							<SettingsMcpServers />
 
-							<details class="rounded-lg border border-border/50 p-4">
+							<details bind:open={toolsOpen} class="rounded-lg border border-border/50 p-4">
 								<summary class="cursor-pointer text-sm font-medium"
 									>{conversationsStore.activeConversation
 										? 'Tools for this chat'
 										: 'Tool defaults'}</summary
 								>
 
-								<div class="mt-4"><SettingsChatToolsTab /></div>
+								{#if toolsOpen}
+									<div class="mt-4"><SettingsChatToolsTab /></div>
+								{/if}
 							</details>
 
 							<details class="rounded-lg border border-border/50 p-4">

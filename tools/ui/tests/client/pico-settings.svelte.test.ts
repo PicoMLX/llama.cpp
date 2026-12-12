@@ -9,6 +9,7 @@ import {
 } from '$lib/constants';
 import { MessageRole, ServerRole } from '$lib/enums';
 import { ChatService } from '$lib/services/chat.service';
+import { ToolsService } from '$lib/services/tools.service';
 import { serverStore } from '$lib/stores/server.svelte';
 import { settingsStore } from '$lib/stores/settings/index.svelte';
 import type { ApiLlamaCppServerProps } from '$lib/types';
@@ -34,6 +35,34 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe.runIf(IS_PICO_BUILD)('Pico preferences', () => {
+	it('lists current Pico tools each time the tool defaults panel opens', async () => {
+		vi.spyOn(serverStore, 'isPicoServer', 'get').mockReturnValue(true);
+		const list = vi
+			.spyOn(ToolsService, 'listPicoTools')
+			.mockResolvedValueOnce([
+				{ approvalRequired: true, name: 'reminders_create', title: 'Create Reminder' }
+			])
+			.mockResolvedValueOnce([
+				{ approvalRequired: true, name: 'calendar_query', title: 'Query Calendar' }
+			]);
+		const screen = render(SettingsChat, { initialSection: SETTINGS_SECTION_SLUGS.CONNECTIONS });
+		const panel = screen.getByText('Tool defaults', { exact: true });
+
+		expect(list).not.toHaveBeenCalled();
+
+		await panel.click();
+		await screen.getByText('Pico', { exact: true }).click();
+		await expect.element(screen.getByText('Create Reminder')).toBeVisible();
+
+		await panel.click();
+		await expect.element(screen.getByText('Pico', { exact: true })).not.toBeInTheDocument();
+		await panel.click();
+		await screen.getByText('Pico', { exact: true }).click();
+		await expect.element(screen.getByText('Query Calendar')).toBeVisible();
+		await expect.element(screen.getByText('Create Reminder')).not.toBeInTheDocument();
+		expect(list).toHaveBeenCalledTimes(2);
+	});
+
 	it('projects five sections without removing stored technical settings', () => {
 		expect(SETTINGS_CHAT_SECTIONS.map((section) => section.slug)).toEqual([
 			'general',

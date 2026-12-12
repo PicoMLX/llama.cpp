@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Check, ChevronDown, ChevronRight, Info, Loader2, PencilRuler } from '@lucide/svelte';
+	import PicoToolsStatus from '$lib/components/app/mcp/PicoToolsStatus.svelte';
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import * as Collapsible from '$lib/components/ui/collapsible';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
@@ -21,7 +22,7 @@
 	</DropdownMenu.SubTrigger>
 
 	<DropdownMenu.SubContent class="w-72 p-0">
-		{#if toolsPanel.totalToolCount === 0}
+		{#if toolsPanel.totalToolCount === 0 && !toolsStore.picoToolsLoading && !toolsStore.picoToolsError}
 			{#if toolsStore.loading}
 				<div class="px-3 py-4 text-center text-sm text-muted-foreground">
 					<Loader2 class="mx-auto mb-1 {ICON_CLASS_DEFAULT} animate-spin" />
@@ -63,6 +64,8 @@
 			{/if}
 		{:else}
 			<div class="max-h-80 overflow-y-auto p-2 pr-1">
+				<PicoToolsStatus />
+
 				{#each toolsPanel.categoryGroups as group (group.key)}
 					{@render groupRow(group)}
 				{/each}

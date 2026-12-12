@@ -3,8 +3,10 @@ import PicoChatScreenHarness from './components/PicoChatScreenHarness.svelte';
 import { IS_PICO_BUILD } from '$lib/constants/app.constants';
 import { MessageRole, MessageType } from '$lib/enums';
 import { readPicoApp } from '$lib/services/pico-app.service';
+import { ToolsService } from '$lib/services/tools.service';
 import { conversationsStore, serverStore, settingsStore, toolsStore } from '$lib/stores';
 import { picoAccountScope } from '$lib/utils/pico-account';
+import { tick } from 'svelte';
 import { expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
@@ -27,8 +29,8 @@ it.runIf(IS_PICO_BUILD)(
 
 		// A server discovery request can replace the mounted chat with its loading screen.
 		vi.spyOn(serverStore, 'fetch').mockResolvedValue(undefined);
-		vi.spyOn(toolsStore, 'hasListedPicoTools', 'get').mockReturnValue(true);
-		vi.spyOn(toolsStore, 'getPicoTool').mockImplementation((name) => ({
+		vi.spyOn(serverStore, 'isPicoServer', 'get').mockReturnValue(true);
+		const tools = names.map((name) => ({
 			app: {
 				callable: false,
 				resourceUri: name === names[0] ? 'ui://pico/calendar' : 'ui://pico/weather',
@@ -37,6 +39,9 @@ it.runIf(IS_PICO_BUILD)(
 			approvalRequired: false,
 			name
 		}));
+		const list = vi.spyOn(ToolsService, 'listPicoTools').mockResolvedValue(tools);
+
+		await toolsStore.fetchPicoTools();
 		vi.mocked(readPicoApp).mockResolvedValue(`<script>
 		addEventListener('message', ({data}) => {
 			if (data.id === 1 && data.result) parent.postMessage({jsonrpc:'2.0', method:'ui/notifications/initialized'}, '*');
@@ -123,6 +128,19 @@ it.runIf(IS_PICO_BUILD)(
 			await expect.element(close).toHaveFocus();
 			const dialog = calendar.closest('dialog')!;
 
+			// Opening Tools during a chat must not remount the saved app or collapse its dialog.
+			let complete!: (result: typeof tools) => void;
+
+			list.mockReturnValueOnce(new Promise((resolve) => (complete = resolve)));
+			const refresh = toolsStore.fetchPicoTools();
+
+			await tick();
+			expect(toolsStore.picoToolsLoading).toBe(true);
+			expect(dialog.matches(':modal')).toBe(true);
+			expect(calendar.isConnected).toBe(true);
+			complete(tools);
+			await refresh;
+			await tick();
 			expect(dialog.matches(':modal')).toBe(true);
 			expect(calendar.getBoundingClientRect().width).toBeGreaterThanOrEqual(900);
 			await userEvent.keyboard('{Escape}');

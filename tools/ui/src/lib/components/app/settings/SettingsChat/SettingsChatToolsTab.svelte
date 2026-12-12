@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { ChevronDown, ChevronRight } from '@lucide/svelte';
 	import { McpServerIdentity, TruncatedText } from '$lib/components/app';
+	import PicoToolsStatus from '$lib/components/app/mcp/PicoToolsStatus.svelte';
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import * as Collapsible from '$lib/components/ui/collapsible';
 	import { ICON_CLASS_DEFAULT } from '$lib/constants';
@@ -27,7 +28,7 @@
 	}
 </script>
 
-{#if groups.length === 0}
+{#if groups.length === 0 && !toolsStore.picoToolsLoading && !toolsStore.picoToolsError}
 	<div class="py-8 text-center text-sm text-muted-foreground">No tools available</div>
 {:else}
 	<div class="space-y-2">
@@ -38,6 +39,8 @@
 				Applies to new conversations. Tool picks inside a chat only affect that chat.
 			{/if}
 		</p>
+
+		<PicoToolsStatus />
 
 		{#each groups as group (group.key)}
 			{@const isExpanded = expandedGroups.has(group.key)}
