@@ -4,67 +4,33 @@ import { PICO_MCP } from '$lib/constants/mcp.constants';
 import type { PicoToolInfo, ResponsesMcpCallItem, ResponsesMcpItem } from '$lib/types/pico-tools';
 
 export const MCP_APP_MIME = 'text/html;profile=mcp-app';
-export const DBNGIN_APP = 'ui://pico/dbngin';
-export const WEATHER_APP = 'ui://pico/weather';
-
-const forecasts = new Set([
-	'get_weather',
-	'get_weather_hourly',
-	'get_weather_daily',
-	'get_weather_minute'
-]);
-
-export function isForecastTool(name: string): boolean {
-	return forecasts.has(name);
-}
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-// Pico serves these views from its own bundle. Connectors may be renamed by the administrator.
-const connectorApps = new Map([
-	[DBNGIN_APP, { id: 'dbngin', tools: ['list_servers', 'get_server', 'browse_postgres'] }],
-	[
-		'ui://pico/xcode',
-		{
-			id: 'xcode',
-			tools: [
-				'GetBuildLog',
-				'BuildProject',
-				'RunSomeTests',
-				'RunAllTests',
-				'XcodeRefreshCodeIssuesInFile'
-			]
-		}
-	],
-	['ui://pico/sandbox', { id: 'pico-sandbox', tools: ['list_files', 'find', 'list_checkpoints'] }]
-]);
-
-function connectorKey(tool: Tool, uri: string, visibility: unknown): string | undefined {
-	const app = connectorApps.get(uri);
+// The authenticated Pico catalog issues connector identities. Labels and tool
+// namespaces can change, and two configurations may share one UI resource.
+function connectorKey(tool: Tool): string | undefined {
 	const binding = tool._meta?.['pico/connectorApp'];
 
-	if (!app || !isRecord(binding) || binding.integrationID !== app.id) return;
+	if (!isRecord(binding)) return;
 
-	const { serverID, toolName } = binding;
-	const browser = uri === DBNGIN_APP && toolName === 'browse_postgres';
+	const { integrationID, serverID, toolName } = binding;
 
 	if (
-		!Array.isArray(visibility) ||
-		visibility.length !== (browser ? 2 : 1) ||
-		!visibility.includes('model') ||
-		(browser && !visibility.includes('app')) ||
+		typeof integrationID !== 'string' ||
+		!/^[a-zA-Z0-9_-]+$/.test(integrationID) ||
 		typeof serverID !== 'string' ||
 		!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(serverID) ||
 		typeof toolName !== 'string' ||
-		!app.tools.includes(toolName) ||
+		!/^[a-zA-Z0-9_.-]+$/.test(toolName) ||
 		!tool.name.endsWith('__' + toolName) ||
 		!/^mcp__[\p{L}\p{M}\p{N}_]+$/u.test(tool.name.slice(0, -toolName.length - 2))
 	)
 		return;
 
-	return [app.id, serverID.toLowerCase(), toolName].join(':');
+	return [integrationID, serverID.toLowerCase(), toolName].join(':');
 }
 
 export function appMetadata(tool: Tool): Pick<PicoToolInfo, 'app' | 'modelVisible'> {
@@ -73,6 +39,15 @@ export function appMetadata(tool: Tool): Pick<PicoToolInfo, 'app' | 'modelVisibl
 	if (!isRecord(ui)) return {};
 
 	const visibility = ui.visibility;
+
+	if (
+		visibility !== undefined &&
+		(!Array.isArray(visibility) ||
+			!visibility.length ||
+			!visibility.every((item) => item === 'model' || item === 'app'))
+	)
+		return { modelVisible: false };
+
 	const visibleTo = (audience: string) =>
 		visibility === undefined || (Array.isArray(visibility) && visibility.includes(audience));
 	const info: Pick<PicoToolInfo, 'app' | 'modelVisible'> = visibleTo('model')
@@ -82,90 +57,146 @@ export function appMetadata(tool: Tool): Pick<PicoToolInfo, 'app' | 'modelVisibl
 
 	if (typeof uri !== 'string' || !/^ui:\/\/pico\/[a-zA-Z0-9_-]+$/.test(uri)) return info;
 
-	const key = connectorKey(tool, uri, visibility);
+	const key = connectorKey(tool);
 
-	if (
-		!key &&
-		(tool.name.startsWith('mcp__') ||
-			connectorApps.has(uri) ||
-			tool._meta?.['pico/connectorApp'] !== undefined)
-	)
+	if (!key && (tool.name.startsWith('mcp__') || tool._meta?.['pico/connectorApp'] !== undefined))
 		return info;
+
+	const policy = tool._meta?.['pico/app'];
+	const width = isRecord(policy) ? policy.preferredWidth : undefined;
+	const actions = isRecord(policy) ? policy.actions : undefined;
 
 	info.app = {
 		callable: visibleTo('app'),
 		resourceUri: uri,
 		serverLabel: PICO_MCP.SERVER_LABEL,
-		...(key ? { connectorKey: key } : {})
+		...(key ? { connectorKey: key } : {}),
+		...(Array.isArray(actions) && actions.every((name) => typeof name === 'string')
+			? { actions: [...actions] }
+			: {}),
+		...(typeof width === 'number' && Number.isSafeInteger(width) && width > 0 && width <= 8192
+			? { preferredWidth: width }
+			: {})
 	};
 
 	return info;
 }
 
-// The namespace is administrator-configurable. Only the final tool component changes.
-export function dbnginBrowser(source: string, connectorKey?: string) {
-	const parts = connectorKey?.split(':');
+export interface AppAction {
+	name: string;
+	binding?: { argument: string; values: ReadonlySet<string> };
+}
 
-	if (!parts || parts.length !== 3 || parts[0] !== 'dbngin') return;
+export function allowsAppAction(
+	actions: readonly AppAction[],
+	name: string,
+	args: Record<string, unknown>
+) {
+	const action = actions.find((candidate) => candidate.name === name);
 
-	const [, id, tool] = parts;
+	if (!action) return false;
+
+	if (!action.binding) return true;
+
+	const value = args[action.binding.argument];
+
+	return typeof value === 'string' && action.binding.values.has(value);
+}
+
+// A view can narrow a delegated action to IDs that appeared on this card.
+// The selector comes only from tools/list. Saved data cannot introduce actions.
+function resultBinding(rule: unknown, call?: ResponsesMcpCallItem): AppAction['binding'] {
+	if (!call || !isRecord(rule)) return;
+
+	const { argument, collection, field, matchInput, where } = rule;
 
 	if (
-		!['list_servers', 'get_server', 'browse_postgres'].includes(tool) ||
-		!source.endsWith('__' + tool)
+		typeof argument !== 'string' ||
+		!argument ||
+		typeof field !== 'string' ||
+		!field ||
+		(collection !== undefined && typeof collection !== 'string') ||
+		(where !== undefined && !isRecord(where)) ||
+		(matchInput !== undefined && typeof matchInput !== 'boolean')
 	)
 		return;
 
-	return {
-		connectorKey: 'dbngin:' + id + ':browse_postgres',
-		name: source.slice(0, -tool.length) + 'browse_postgres'
-	};
-}
+	const { args, result } = savedAppResult(call);
+	const data = result.structuredContent;
 
-export function validBrowseArguments(args: Record<string, unknown>) {
-	const { database, offset, schema, server, table } = args;
-	const field = (value: unknown) => typeof value === 'string' && value.length > 0;
+	if (!data) return;
 
-	if (
-		!field(server) ||
-		Object.keys(args).some(
-			(key) => !['server', 'database', 'schema', 'table', 'offset'].includes(key)
+	const entries = collection === undefined ? [data] : data[collection];
+
+	if (!Array.isArray(entries)) return;
+
+	const values = new Set<string>();
+
+	for (const entry of entries) {
+		if (!isRecord(entry) || !Object.hasOwn(entry, field)) continue;
+
+		const value = entry[field];
+
+		if (typeof value !== 'string' || !value || (matchInput && value !== args[argument])) continue;
+
+		if (
+			where &&
+			!Object.entries(where).every(
+				([key, expected]) => Object.hasOwn(entry, key) && entry[key] === expected
+			)
 		)
-	)
-		return false;
+			continue;
 
-	if (schema === undefined && table === undefined)
-		return (database === undefined || field(database)) && offset === undefined;
+		values.add(value);
+	}
 
-	return (
-		field(database) &&
-		field(schema) &&
-		field(table) &&
-		(offset === undefined ||
-			(typeof offset === 'number' && Number.isInteger(offset) && offset >= 0 && offset <= 100000))
-	);
+	if (values.size) return { argument, values };
 }
 
-export function canCallFromView(
-	sourceUri: string,
-	tool: Tool | undefined,
-	connectorKey?: string
-): boolean {
-	if (!tool) return false;
+export function appActions(
+	source: Tool,
+	tools: readonly Tool[],
+	enabled: (name: string) => boolean,
+	call?: ResponsesMcpCallItem
+): AppAction[] {
+	const policy = source._meta?.['pico/app'];
+	const origin = appMetadata(source).app;
 
-	if (sourceUri === WEATHER_APP) {
-		if (!isForecastTool(tool.name)) return false;
-	} else if (sourceUri !== DBNGIN_APP || !connectorKey) return false;
+	if (!origin?.actions?.length || !isRecord(policy)) return [];
 
-	const { app } = appMetadata(tool);
+	const binding = resultBinding(policy.binding, call);
 
-	return (
-		app?.resourceUri === sourceUri &&
-		app.connectorKey === connectorKey &&
-		app.callable &&
-		tool.annotations?.readOnlyHint === true &&
-		tool._meta?.[PICO_MCP.APPROVAL_META_KEY] === PICO_MCP.APPROVAL_NONE
-	);
+	if (policy.binding !== undefined && !binding) return [];
+
+	const names = new Set(origin.actions);
+	const actions: AppAction[] = [];
+
+	for (const target of tools) {
+		if (
+			!names.has(target.name) ||
+			!enabled(target.name) ||
+			target.annotations?.readOnlyHint !== true ||
+			target._meta?.[PICO_MCP.APPROVAL_META_KEY] !== PICO_MCP.APPROVAL_NONE
+		)
+			continue;
+
+		const app = appMetadata(target).app;
+
+		if (
+			!app?.callable ||
+			app.resourceUri !== origin.resourceUri ||
+			connectionOf(app.connectorKey) !== connectionOf(origin.connectorKey)
+		)
+			continue;
+
+		actions.push({ binding, name: target.name });
+	}
+
+	return actions;
+}
+
+function connectionOf(key?: string) {
+	return key?.slice(0, key.lastIndexOf(':'));
 }
 
 export function savedAppResult(call: ResponsesMcpCallItem) {

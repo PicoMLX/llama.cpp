@@ -5,11 +5,11 @@ import { conversationsStore, serverStore, settingsStore, toolsStore } from '$lib
 import type { ApiLlamaCppServerProps, MCPConnection } from '$lib/types';
 import { picoAccountScope } from '$lib/utils/pico-account';
 import { mountPicoApp } from '$lib/utils/pico-app-frame';
-import { WEATHER_APP } from '$lib/utils/pico-apps';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
+const WEATHER_APP = 'ui://pico/weather';
 const resultCall = {
 	arguments: '{"location":"Paris"}',
 	id: 'call-1',
@@ -48,7 +48,9 @@ describe('MCP app iframe', () => {
 
 		try {
 			mountPicoApp(host, {
-				browseTool,
+				actions: [
+					{ binding: { argument: 'server', values: new Set(['primary']) }, name: browseTool }
+				],
 				call: { ...resultCall, arguments: '{}', name, output },
 				enabled: () => true,
 				failed: vi.fn(),
@@ -146,6 +148,11 @@ describe('MCP app iframe', () => {
 	it.each([
 		{
 			allowLinks: true,
+			links: {
+				endpoints: [
+					{ optional: ['name'], required: ['coordinate'], url: 'https://maps.apple.com/place' }
+				]
+			},
 			name: 'maps_search',
 			output: '{}',
 			resourceUri: 'ui://pico/maps',
@@ -153,6 +160,7 @@ describe('MCP app iframe', () => {
 		},
 		{
 			allowLinks: true,
+			links: { result: { collection: 'results', field: 'url' } },
 			name: 'search_web',
 			output: JSON.stringify({
 				results: [{ snippet: 'A result', title: 'Source', url: 'https://SOURCE.example' }],
@@ -163,6 +171,7 @@ describe('MCP app iframe', () => {
 		},
 		{
 			allowLinks: false,
+			links: undefined,
 			name: 'search_files',
 			output: JSON.stringify({ results: [{ url: 'https://source.example/' }] }),
 			resourceUri: 'ui://pico/web-search',
@@ -170,7 +179,7 @@ describe('MCP app iframe', () => {
 		}
 	])(
 		'enforces link capabilities and user gestures for $name',
-		async ({ allowLinks, name, output, resourceUri, url }) => {
+		async ({ allowLinks, links, name, output, resourceUri, url }) => {
 			const controller = new AbortController();
 			const host = document.createElement('div');
 
@@ -206,6 +215,7 @@ describe('MCP app iframe', () => {
 					failed: vi.fn(),
 					html: markup,
 					invoke,
+					links,
 					signal: controller.signal,
 					tool: {
 						app: { callable: true, resourceUri, serverLabel: 'pico' },
@@ -394,6 +404,109 @@ it('shows a saved connector result only while the original configured server is 
 	} finally {
 		serverStore.props = previousProps;
 		conversationsStore.activeConversation = previousConversation;
+		vi.restoreAllMocks();
+	}
+});
+
+it('runs a new app from discovery through a click and rejects revoked access in the same frame', async () => {
+	const previous = conversationsStore.activeConversation;
+	const props = serverStore.props;
+	const resourceUri = 'ui://pico/observatory';
+	const policy = {
+		actions: ['inspect_lens'],
+		binding: { argument: 'lens', collection: 'lenses', field: 'id' }
+	};
+	const text = `<button style="position:fixed;inset:0">Inspect</button><script>
+        const send = m => parent.postMessage({jsonrpc:'2.0',...m}, '*');
+        const size = height => send({method:'ui/notifications/size-changed',params:{height}});
+        let canInspect;
+        const inspect = lens => send({id:2,method:'tools/call',params:{name:'inspect_lens',arguments:{lens}}});
+        addEventListener('message', ({data}) => {
+            if (data.result?.hostCapabilities) {
+                canInspect = !!data.result.hostCapabilities.serverTools;
+                send({method:'ui/notifications/initialized'});
+            }
+            if (data.method === 'ui/notifications/tool-result') {
+                const lens = data.params.structuredContent.lenses[0].id;
+                document.querySelector('button').onclick = () => inspect(lens);
+                size(canInspect ? 151 : 154);
+            }
+            if(data.id === 2) size(data.error ? 153 : 152);
+        });
+        send({id:1,method:'ui/initialize',params:{protocolVersion:'2026-01-26'}});
+    </script>`;
+	const client = {
+		callTool: vi.fn().mockResolvedValue({ content: [] }),
+		readResource: vi.fn().mockResolvedValue({
+			contents: [{ mimeType: 'text/html;profile=mcp-app', text, uri: resourceUri }]
+		})
+	};
+	const source = {
+		_meta: { 'pico/app': policy, ui: { resourceUri, visibility: ['model'] } },
+		inputSchema: { type: 'object' },
+		name: 'find_lenses'
+	};
+	const target = {
+		_meta: { 'pico/approval': 'none', ui: { resourceUri, visibility: ['app'] } },
+		annotations: { readOnlyHint: true },
+		inputSchema: { type: 'object' },
+		name: 'inspect_lens'
+	};
+	const connection = { client, tools: [source, target] };
+
+	vi.spyOn(ToolsService, 'connectPico').mockResolvedValue(connection as unknown as MCPConnection);
+	vi.spyOn(MCPService, 'disconnect').mockResolvedValue();
+	try {
+		serverStore.props = { server_name: 'Pico AI Server' } as ApiLlamaCppServerProps;
+		conversationsStore.activeConversation = {
+			currNode: null,
+			id: 'sky',
+			lastModified: 0,
+			name: 'Night sky'
+		};
+		await toolsStore.fetchPicoTools();
+		const screen = render(PicoMcpApp, {
+			call: {
+				...resultCall,
+				arguments: '{}',
+				name: source.name,
+				output: '{"lenses":[{"id":"blue"}]}',
+				pico_app_scope: picoAccountScope(settingsStore.config.apiKey?.toString() ?? '')
+			},
+			conversationId: 'sky'
+		});
+
+		await expect.poll(() => screen.container.querySelector('iframe')?.style.height).toBe('151px');
+		const frame = screen.container.querySelector('iframe')!;
+
+		expect(client.callTool).not.toHaveBeenCalled();
+		await userEvent.click(frame);
+		await expect.poll(() => frame.style.height).toBe('152px');
+		expect(client.callTool.mock.calls[0][0]).toEqual({
+			arguments: { lens: 'blue' },
+			name: target.name
+		});
+		policy.actions = [];
+		await userEvent.click(frame);
+		await expect.poll(() => frame.style.height).toBe('153px');
+		expect(client.callTool).toHaveBeenCalledTimes(1);
+		expect(client.readResource).toHaveBeenCalledTimes(1);
+
+		// Re-listing updates capabilities, as do per-chat preference changes.
+		await toolsStore.fetchPicoTools();
+		const height = () => screen.container.querySelector('iframe')?.style.height;
+
+		await expect.poll(height).toBe('154px');
+		conversationsStore.activeConversation.disabledTools = [toolsStore.getPicoToolKey(target.name)];
+		policy.actions = [target.name];
+		await toolsStore.fetchPicoTools();
+		await expect.poll(height).toBe('154px');
+		conversationsStore.activeConversation.disabledTools = undefined;
+		await expect.poll(height).toBe('151px');
+		expect(client.callTool).toHaveBeenCalledTimes(1);
+	} finally {
+		conversationsStore.activeConversation = previous;
+		serverStore.props = props;
 		vi.restoreAllMocks();
 	}
 });
