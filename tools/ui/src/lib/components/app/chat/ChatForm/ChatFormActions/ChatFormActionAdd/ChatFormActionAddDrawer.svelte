@@ -9,6 +9,7 @@
 		PencilRuler,
 		Video
 	} from '@lucide/svelte';
+	import PicoToolsStatus from '$lib/components/app/mcp/PicoToolsStatus.svelte';
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import * as Collapsible from '$lib/components/ui/collapsible';
 	import * as Drawer from '$lib/components/ui/drawer';
@@ -24,6 +25,7 @@
 	import { AttachmentAction, AttachmentItemEnabledWhen } from '$lib/enums/attachment.enums';
 	import { useAttachmentMenu } from '$lib/hooks/use-attachment-menu.svelte';
 	import { useToolsPanel } from '$lib/hooks/use-tools-panel.svelte';
+	import { serverStore, toolsStore } from '$lib/stores';
 	import type { ToolGroup } from '$lib/types';
 	import type { Snippet } from 'svelte';
 
@@ -77,6 +79,18 @@
 
 	const toolsPanel = useToolsPanel();
 
+	function openDrawer() {
+		if (toolsExpanded) void toolsStore.fetchPicoTools();
+
+		drawerOpen = true;
+	}
+
+	function openTools(open: boolean) {
+		toolsExpanded = open;
+
+		if (open) void toolsStore.fetchPicoTools();
+	}
+
 	const itemClass =
 		'flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm transition-colors hover:bg-accent active:bg-accent disabled:cursor-not-allowed disabled:opacity-50';
 
@@ -86,7 +100,7 @@
 
 <div class="flex items-center gap-1 {className}">
 	<Drawer.Root bind:open={drawerOpen}>
-		{@render trigger({ disabled: chatFormActions.disabled, onclick: () => (drawerOpen = true) })}
+		{@render trigger({ disabled: chatFormActions.disabled, onclick: openDrawer })}
 
 		<Drawer.Content class="gap-0 overflow-y-auto">
 			<Drawer.Header>
@@ -142,8 +156,8 @@
 					</button>
 				{/if}
 
-				{#if toolsPanel.totalToolCount > 0}
-					<Collapsible.Root onOpenChange={(open) => (toolsExpanded = open)} open={toolsExpanded}>
+				{#if toolsPanel.totalToolCount > 0 || serverStore.isPicoServer}
+					<Collapsible.Root onOpenChange={openTools} open={toolsExpanded}>
 						<Collapsible.Trigger class={itemClass}>
 							{#if toolsExpanded}
 								<ChevronDown class="{ICON_CLASS_DEFAULT} shrink-0" />
@@ -158,6 +172,8 @@
 
 						<Collapsible.Content>
 							<div class="flex flex-col gap-0.5 pl-4">
+								<PicoToolsStatus />
+
 								{#each toolsPanel.categoryGroups as group (group.key)}
 									{@render groupRow(group)}
 								{/each}

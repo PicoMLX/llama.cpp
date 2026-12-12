@@ -20,6 +20,7 @@ import { serverStore } from '$lib/stores/server.svelte';
 import { settingsStore } from '$lib/stores/settings/index.svelte';
 import { toolsStore } from '$lib/stores/tools.svelte';
 import type { ApiLlamaCppServerProps, PicoToolInfo } from '$lib/types';
+import { toast } from 'svelte-sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
@@ -271,13 +272,8 @@ describe('Pico tools in the chat', () => {
 		await vi.waitFor(isIdle);
 	});
 
-	it('lists Pico tools again before a send once the listing is a minute old', async () => {
-		const realNow = Date.now.bind(Date);
+	it('refreshes newly enabled and disabled Pico tools on the next send', async () => {
 		const list = vi.mocked(ToolsService.listPicoTools);
-
-		let offset = 0;
-
-		vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset);
 		const screen = render(PicoChatScreenHarness);
 
 		await send(screen, 'First');
@@ -285,24 +281,33 @@ describe('Pico tools in the chat', () => {
 		await vi.waitFor(isIdle);
 		const listings = list.mock.calls.length;
 
-		await send(screen, 'Second');
-		await vi.waitFor(() => expect(responseBodies).toHaveLength(2));
-		await vi.waitFor(isIdle);
-		expect(list).toHaveBeenCalledTimes(listings);
-
 		list.mockResolvedValue([
-			...PICO_TOOLS,
-			{ approvalRequired: true, name: 'notes_create', title: 'Create Note' }
+			{ approvalRequired: false, name: 'calendar_query', title: 'Search Events' }
 		]);
-		offset = 60_001;
-		await send(screen, 'Third');
-		await vi.waitFor(() => expect(responseBodies).toHaveLength(3));
+		await send(screen, 'What does my week look like?');
+		await vi.waitFor(() => expect(responseBodies).toHaveLength(2));
 		expect(list).toHaveBeenCalledTimes(listings + 1);
-		expect(responseBodies[2].tools).toContainEqual(
+		expect(responseBodies[1].tools).toContainEqual(
 			expect.objectContaining({
-				allowed_tools: ['weather_current', 'reminders_create', 'notes_create'],
+				allowed_tools: ['calendar_query'],
+				require_approval: { never: { tool_names: ['calendar_query'] } },
 				type: 'mcp'
 			})
+		);
+		await vi.waitFor(isIdle);
+	});
+
+	it('warns and sends no Pico tools when the current listing fails', async () => {
+		await toolsStore.fetchPicoTools();
+		vi.mocked(ToolsService.listPicoTools).mockRejectedValueOnce(new Error('offline'));
+		const warning = vi.spyOn(toast, 'warning');
+		const screen = render(PicoChatScreenHarness);
+
+		await send(screen, 'What does my week look like?');
+		await vi.waitFor(() => expect(responseBodies).toHaveLength(1));
+		expect(warning).toHaveBeenCalledWith(expect.stringContaining('without'));
+		expect(responseBodies[0].tools).toContainEqual(
+			expect.objectContaining({ allowed_tools: [], type: 'mcp' })
 		);
 		await vi.waitFor(isIdle);
 	});
@@ -342,7 +347,7 @@ describe('Pico tools in the chat', () => {
 		await vi.waitFor(isIdle);
 	});
 
-	it('asks before a call Pico lists as always asking, even when the user always allows the tool', async () => {
+	it('keeps a required approval when a later listing changes the tool policy', async () => {
 		const key = toolsStore.getPicoToolKey('reminders_create');
 		const listing = vi
 			.mocked(ToolsService.listPicoTools)
@@ -350,12 +355,18 @@ describe('Pico tools in the chat', () => {
 
 		await toolsStore.fetchPicoTools();
 		permissionsStore.allowTool(key);
-		streams.push(approvalStream, approvedCallStream);
+		const held = heldStream(approvalStream, 'event: response.completed');
+
+		streams.push(held.stream, approvedCallStream);
 
 		try {
 			const screen = render(PicoChatScreenHarness);
 
 			await send(screen, 'Remind me to buy milk');
+			await vi.waitFor(() => expect(responseBodies).toHaveLength(1));
+			listing.mockResolvedValue(PICO_TOOLS);
+			await toolsStore.fetchPicoTools();
+			held.release();
 
 			await expect.element(screen.getByText(/Allow use of/)).toHaveTextContent('Create Reminder');
 			await expect
