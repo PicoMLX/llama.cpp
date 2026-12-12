@@ -5,15 +5,27 @@
 
 	let {
 		children,
-		onDisplayChange
-	}: { children: Snippet; onDisplayChange: (context: AppDisplayContext) => void } = $props();
-	let wrapper: HTMLDivElement;
-	let dialog: HTMLDialogElement;
-	let control: HTMLButtonElement;
+		label,
+		onDisplayChange,
+		preferredWidth
+	}: {
+		children: Snippet;
+		label: string;
+		preferredWidth?: number;
+		onDisplayChange: (context: AppDisplayContext) => void;
+	} = $props();
+	let wrapper = $state<HTMLDivElement>();
+	let dialog = $state<HTMLDialogElement>();
+	let control = $state<HTMLButtonElement>();
 	let expanded = $state(false);
 	let paneWidth = $state(0);
 	let windowWidth = $state(0);
-	const canExpand = $derived(windowWidth >= 900 && paneWidth > 0 && paneWidth < 900);
+	const canExpand = $derived(
+		preferredWidth !== undefined &&
+			windowWidth >= preferredWidth &&
+			paneWidth > 0 &&
+			paneWidth < preferredWidth
+	);
 
 	export function displayContext(): AppDisplayContext {
 		return {
@@ -23,15 +35,17 @@
 	}
 
 	export function requestDisplayMode(mode: AppDisplayMode): AppDisplayMode {
-		if (mode === 'inline' && expanded) closeCalendar();
-		else if (mode === 'fullscreen' && canExpand && !expanded) expandCalendar();
+		if (mode === 'inline' && expanded) closeApp();
+		else if (mode === 'fullscreen' && canExpand && !expanded) expandApp();
 
 		return expanded ? 'fullscreen' : 'inline';
 	}
 
 	$effect(() => onDisplayChange(displayContext()));
 
-	function expandCalendar() {
+	function expandApp() {
+		if (!wrapper || !dialog || !control) return;
+
 		// Keep the chat's scroll position while the existing frame moves to the top layer.
 		wrapper.style.minHeight = `${wrapper.getBoundingClientRect().height}px`;
 		dialog.close();
@@ -40,7 +54,9 @@
 		control.focus({ preventScroll: true });
 	}
 
-	function closeCalendar() {
+	function closeApp() {
+		if (!wrapper || !dialog || !control) return;
+
 		dialog.close();
 		dialog.open = true;
 		expanded = false;
@@ -53,41 +69,51 @@
 
 <svelte:window bind:innerWidth={windowWidth} />
 
-<div bind:clientWidth={paneWidth} bind:this={wrapper} class="calendar-app">
-	<dialog
-		bind:this={dialog}
-		aria-label="Calendar"
-		oncancel={(event) => {
-			event.preventDefault();
-			closeCalendar();
-		}}
-		open
-	>
-		<div class:available={canExpand} class="controls">
-			<button
-				bind:this={control}
-				aria-expanded={expanded}
-				class="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-				onclick={() => (expanded ? closeCalendar() : expandCalendar())}
-				type="button"
-			>
-				{#if expanded}
-					<X aria-hidden="true" size={14} /> Close calendar
-				{:else}
-					<Maximize2 aria-hidden="true" size={14} /> Expand calendar
-				{/if}
-			</button>
-		</div>
+{#if preferredWidth}
+	<div bind:clientWidth={paneWidth} bind:this={wrapper} class="app-frame wide">
+		<dialog
+			bind:this={dialog}
+			style:--preferred-width={`${preferredWidth}px`}
+			aria-label={label}
+			oncancel={(event) => {
+				event.preventDefault();
+				closeApp();
+			}}
+			open
+		>
+			<div class:available={canExpand} class="controls">
+				<button
+					bind:this={control}
+					aria-expanded={expanded}
+					class="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+					onclick={() => (expanded ? closeApp() : expandApp())}
+					type="button"
+				>
+					{#if expanded}
+						<X aria-hidden="true" size={14} /> Close {label}
+					{:else}
+						<Maximize2 aria-hidden="true" size={14} /> Expand {label}
+					{/if}
+				</button>
+			</div>
 
-		{@render children()}
-	</dialog>
-</div>
+			{@render children()}
+		</dialog>
+	</div>
+{:else}
+	<div class="app-frame">{@render children()}</div>
+{/if}
 
 <style>
 	@container pico-app-row (min-width: 0px) {
-		.calendar-app {
-			width: 100cqi;
-			margin-inline: calc((100% - 100cqi) / 2);
+		.app-frame {
+			--app-width: min(100cqi, 64rem);
+			width: var(--app-width);
+			margin-inline: calc((100% - var(--app-width)) / 2);
+		}
+
+		.app-frame.wide {
+			--app-width: 100cqi;
 		}
 	}
 
@@ -109,14 +135,14 @@
 		padding: 0.25rem;
 	}
 
-	.calendar-app:has(:global(iframe:not([hidden]))) .controls.available {
+	.app-frame:has(:global(iframe:not([hidden]))) .controls.available {
 		display: flex;
 	}
 
 	dialog:modal {
 		position: fixed;
 		inset: 0;
-		width: min(82rem, max(900px, 100% - 2rem));
+		width: max(var(--preferred-width), min(82rem, 100% - 2rem));
 		max-width: 100%;
 		max-height: calc(100dvh - 1rem);
 		margin: auto;

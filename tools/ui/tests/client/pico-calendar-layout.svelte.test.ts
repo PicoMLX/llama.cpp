@@ -16,14 +16,15 @@ vi.mock('$app/navigation', async (importOriginal) => ({
 vi.mock('$lib/services/pico-app.service', { spy: true });
 
 it.runIf(IS_PICO_BUILD)(
-	'sizes MCP Apps to the pane while preserving prose width and the expanded calendar',
+	'uses the advertised width for a new app and preserves the frame and prose width on resize',
 	async () => {
 		const previous = conversationsStore.activeConversation;
 		const previousMessages = conversationsStore.activeMessages;
 		const wasLoading = serverStore.loading;
 		const scope = picoAccountScope(settingsStore.config.apiKey?.toString() ?? '');
-		const names = ['calendar_query', 'get_weather'];
-		const content = 'Here is your week.';
+		const names = ['show_timeline', 'list_notes'];
+		const preferredWidth = 1100;
+		const content = 'Here is your timeline.';
 
 		// A server discovery request can replace the mounted chat with its loading screen.
 		vi.spyOn(serverStore, 'fetch').mockResolvedValue(undefined);
@@ -31,24 +32,30 @@ it.runIf(IS_PICO_BUILD)(
 		vi.spyOn(toolsStore, 'getPicoTool').mockImplementation((name) => ({
 			app: {
 				callable: false,
-				resourceUri: name === names[0] ? 'ui://pico/calendar' : 'ui://pico/weather',
+				preferredWidth: name === names[0] ? preferredWidth : undefined,
+				resourceUri: 'ui://pico/' + name,
 				serverLabel: 'pico'
 			},
 			approvalRequired: false,
-			name
+			name,
+			title: name === names[0] ? 'Timeline' : 'Notes'
 		}));
-		vi.mocked(readPicoApp).mockResolvedValue(`<script>
+		vi.mocked(readPicoApp).mockResolvedValue({
+			actions: [],
+			html: `<script>
 		addEventListener('message', ({data}) => {
 			if (data.id === 1 && data.result) parent.postMessage({jsonrpc:'2.0', method:'ui/notifications/initialized'}, '*');
 		});
 		parent.postMessage({jsonrpc:'2.0', id:1, method:'ui/initialize', params:{protocolVersion:'2026-01-26'}}, '*');
-	</script>`);
+	</script>`,
+			links: {}
+		});
 
 		try {
 			serverStore.loading = false;
 			conversationsStore.activeConversation = {
 				currNode: 'reply',
-				id: 'calendar-layout',
+				id: 'app-layout',
 				lastModified: 0,
 				name: 'Week'
 			};
@@ -56,7 +63,7 @@ it.runIf(IS_PICO_BUILD)(
 				{
 					children: [],
 					content,
-					convId: 'calendar-layout',
+					convId: 'app-layout',
 					id: 'reply',
 					parent: null,
 					role: MessageRole.ASSISTANT,
@@ -81,19 +88,19 @@ it.runIf(IS_PICO_BUILD)(
 			const pane = screen.container;
 
 			await expect.poll(() => pane.querySelectorAll('iframe:not([hidden])').length).toBe(2);
-			const calendar = pane.querySelector('iframe[title="calendar_query"]')!;
-			const weather = pane.querySelector('iframe[title="get_weather"]')!;
+			const timeline = pane.querySelector('iframe[title="Timeline"]')!;
+			const notes = pane.querySelector('iframe[title="Notes"]')!;
 			const prose = screen.getByText(content, { exact: true }).element();
 			const transcript = pane.querySelector('.chat-messages')!;
 
 			function checkGeometry() {
 				const bounds = transcript.getBoundingClientRect();
-				const frame = calendar.getBoundingClientRect();
+				const frame = timeline.getBoundingClientRect();
 				const readingWidth = Math.min(768, bounds.width);
 
 				expect(frame.left).toBeCloseTo(bounds.left, 0);
 				expect(frame.right).toBeCloseTo(bounds.right, 0);
-				const other = weather.getBoundingClientRect();
+				const other = notes.getBoundingClientRect();
 
 				expect(other.width).toBeCloseTo(Math.min(1024, bounds.width), 0);
 				expect(other.left + other.width / 2).toBeCloseTo(bounds.left + bounds.width / 2, 0);
@@ -103,28 +110,32 @@ it.runIf(IS_PICO_BUILD)(
 				return frame.width;
 			}
 
-			const expand = screen.getByRole('button', { name: 'Expand calendar' });
+			const expand = screen.getByRole('button', { name: 'Expand Timeline' });
 
 			expect(checkGeometry()).toBe(1248);
 			await expect.element(expand).not.toBeInTheDocument();
 			// A sidebar and a second panel reduce the chat pane at the same window width.
 			pane.style.marginInlineStart = '256px';
 			expect(checkGeometry()).toBe(992);
+			await expect.element(expand).toBeVisible();
+			await expect
+				.element(screen.getByRole('button', { name: 'Expand Notes' }))
+				.not.toBeInTheDocument();
 			pane.style.marginInlineEnd = '320px';
 			expect(checkGeometry()).toBe(672);
-			const frameWindow = (calendar as HTMLIFrameElement).contentWindow;
+			const frameWindow = (timeline as HTMLIFrameElement).contentWindow;
 			const reads = vi.mocked(readPicoApp).mock.calls.length;
 
 			await expect.element(expand).toBeVisible();
 			expand.element().focus();
 			await userEvent.keyboard('{Enter}');
-			const close = screen.getByRole('button', { name: 'Close calendar' });
+			const close = screen.getByRole('button', { name: 'Close Timeline' });
 
 			await expect.element(close).toHaveFocus();
-			const dialog = calendar.closest('dialog')!;
+			const dialog = timeline.closest('dialog')!;
 
 			expect(dialog.matches(':modal')).toBe(true);
-			expect(calendar.getBoundingClientRect().width).toBeGreaterThanOrEqual(900);
+			expect(timeline.getBoundingClientRect().width).toBeGreaterThanOrEqual(preferredWidth);
 			await userEvent.keyboard('{Escape}');
 			await expect.element(expand).toHaveFocus();
 			expect(dialog.matches(':modal')).toBe(false);
@@ -133,8 +144,8 @@ it.runIf(IS_PICO_BUILD)(
 			await expand.click();
 			await close.click();
 			await expect.element(expand).toHaveFocus();
-			expect(pane.querySelector('iframe[title="calendar_query"]')).toBe(calendar);
-			expect((calendar as HTMLIFrameElement).contentWindow).toBe(frameWindow);
+			expect(pane.querySelector('iframe[title="Timeline"]')).toBe(timeline);
+			expect((timeline as HTMLIFrameElement).contentWindow).toBe(frameWindow);
 			expect(vi.mocked(readPicoApp).mock.calls).toHaveLength(reads);
 
 			pane.style.marginInline = '0';

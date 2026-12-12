@@ -124,6 +124,12 @@ Pico Server runs its own tools. The WebUI lists them from Pico's `/mcp` `tools/l
 
 Responses MCP items follow OpenAI's documented shapes. `mcp_call` items show a live status line, then a collapsed summary; they are stored with the assistant message's tool calls and sent back as input. An `mcp_approval_request` uses the tool permission prompt; the answer goes out as `mcp_approval_response` with the next request, and a request the user leaves unanswered is sent as a denial. Pico resumes only the last turn, so an earlier approval that no call carried out goes back with a failed `mcp_call` that closes it.
 
+### Pico MCP Apps
+
+The authenticated Pico catalog supplies each view through `_meta.ui.resourceUri`. WebUI loads that resource in a sandbox and sends it the stored tool result. Reopening a chat never reruns the original tool. The caller and the configured connector must still match the saved call.
+
+PicoCore publishes optional `_meta["pico/app"]` hints for width, external links and delegated actions. WebUI takes these only from the live catalog. It checks the current tool list again on each interaction, limits calls to app-visible, read-only actions without an approval requirement, and requires a user gesture. Without these hints, views remain display-only. Add view-specific behavior in the server resource and its policy.
+
 ### Pico rich cards
 
 Completed `vega-lite` fences render static charts using a bounded local worker, with inline data and interpreted expressions. Unsupported or invalid specs retain their original source. Charts support theme and width changes, source copying, and expanded viewing. The existing Mermaid renderer also accepts `mmd` and `mermaidjs` fences.

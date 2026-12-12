@@ -3,23 +3,21 @@ import { MCPService } from '$lib/services/mcp.service';
 import { callPicoAppTool, type PicoAppScope, readPicoApp } from '$lib/services/pico-app.service';
 import { ToolsService } from '$lib/services/tools.service';
 import type { MCPConnection, ResponsesMcpCallItem } from '$lib/types';
-import { appLink } from '$lib/utils/pico-app-frame';
-import {
-	appMetadata,
-	bindPicoAppCalls,
-	MCP_APP_MIME,
-	savedAppResult,
-	WEATHER_APP
-} from '$lib/utils/pico-apps';
+import { appMetadata, bindPicoAppCalls, MCP_APP_MIME, savedAppResult } from '$lib/utils/pico-apps';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+const WEATHER_APP = 'ui://pico/weather';
 const daily: Tool = {
 	_meta: { 'pico/approval': 'none', ui: { resourceUri: WEATHER_APP } },
 	annotations: { readOnlyHint: true },
 	inputSchema: { type: 'object' },
 	name: 'get_weather_daily'
 };
-const current: Tool = { ...daily, name: 'get_weather' };
+const current: Tool = {
+	...daily,
+	_meta: { ...daily._meta, 'pico/app': { actions: [daily.name] } },
+	name: 'get_weather'
+};
 const scope = (): PicoAppScope => ({
 	enabled: () => true,
 	signal: new AbortController().signal,
@@ -75,8 +73,10 @@ describe('Pico MCP Apps discovery and tools', () => {
 
 	it('reads the advertised document and restores its saved result without a tool call', async () => {
 		const client = mockConnection();
+		const view = await readPicoApp(scope());
 
-		expect(await readPicoApp(scope())).toContain('Weather');
+		expect(view.html).toContain('Weather');
+		expect(view.actions.map(({ name }) => name)).toEqual([daily.name]);
 		const result = savedAppResult({
 			arguments: '{"location":"Paris"}',
 			output: '{"temperature":12}'
@@ -87,6 +87,43 @@ describe('Pico MCP Apps discovery and tools', () => {
 			result: { structuredContent: { temperature: 12 } }
 		});
 		expect(client.callTool).not.toHaveBeenCalled();
+	});
+
+	it('delegates a new app-only action using only the current catalog, then honors revocation', async () => {
+		const uri = 'ui://pico/observatory';
+		const target: Tool = {
+			...daily,
+			_meta: {
+				'pico/approval': 'none',
+				ui: { resourceUri: uri, visibility: ['app'] }
+			},
+			name: 'focus_lens'
+		};
+		const source: Tool = {
+			...daily,
+			_meta: {
+				'pico/app': { actions: [target.name], preferredWidth: 1160 },
+				ui: { resourceUri: uri, visibility: ['model'] }
+			},
+			name: 'sky'
+		};
+		const context = { ...scope(), source: source.name, uri };
+		const client = mockConnection(target, source);
+
+		expect(appMetadata(source).app?.preferredWidth).toBe(1160);
+		expect(appMetadata(target).modelVisible).toBe(false);
+		await callPicoAppTool(context, target.name, { lens: 'blue' });
+		for (const policy of [
+			undefined,
+			{},
+			{ actions: ['other'] },
+			{ actions: [target.name], binding: {} },
+			{ actions: 'all' }
+		]) {
+			source._meta!['pico/app'] = policy;
+			await expect(callPicoAppTool(context, target.name, { lens: 'blue' })).rejects.toThrow();
+		}
+		expect(client.callTool).toHaveBeenCalledTimes(1);
 	});
 
 	it('runs an enabled, app-visible, approval-free forecast on the authenticated connection', async () => {
@@ -135,7 +172,19 @@ describe('Pico-owned connector views', () => {
 
 	function connector(meta: unknown = binding, resourceUri = uri, visibility = ['model']): Tool {
 		return {
-			_meta: { 'pico/connectorApp': meta, ui: { resourceUri, visibility } },
+			_meta: {
+				'pico/app': {
+					actions: ['mcp__my__local_databases__browse_postgres'],
+					binding: {
+						argument: 'server',
+						collection: 'servers',
+						field: 'id',
+						where: { group: 'services', status: 'started', type: 'PostgreSQL' }
+					}
+				},
+				'pico/connectorApp': meta,
+				ui: { resourceUri, visibility }
+			},
 			inputSchema: { type: 'object' },
 			name
 		};
@@ -144,13 +193,18 @@ describe('Pico-owned connector views', () => {
 	it.each([
 		['dbngin', 'list_servers', 'dbngin'],
 		['xcode', 'GetBuildLog', 'xcode'],
+		['observatory', 'view_lens', 'sky'],
 		['pico-sandbox', 'list_checkpoints', 'sandbox']
 	])(
 		'recognizes a renamed %s connector without permitting app-initiated calls',
 		(integrationID, toolName, slug) => {
 			const resourceUri = 'ui://pico/' + slug;
 			const tool = {
-				...connector({ integrationID, serverID, toolName }, resourceUri),
+				_meta: {
+					'pico/connectorApp': { integrationID, serverID, toolName },
+					ui: { resourceUri, visibility: ['model'] }
+				},
+				inputSchema: { type: 'object' as const },
 				name: 'mcp__renamed__' + toolName
 			};
 
@@ -163,19 +217,14 @@ describe('Pico-owned connector views', () => {
 		}
 	);
 
-	it('requires a Pico-issued connector, listing tool and model-only view to agree', () => {
+	it('rejects inconsistent or malformed connector identities and visibility', () => {
 		for (const tool of [
 			{ ...connector(), name: 'list_servers' },
 			{ ...connector(), name: 'mcp__dbngin__get_server' },
-			{
-				...connector({ ...binding, toolName: 'delete_server' }),
-				name: 'mcp__dbngin__delete_server'
-			},
 			{ ...connector(), _meta: { ui: { resourceUri: uri, visibility: ['model'] } } },
 			connector({ ...binding, serverID: 'wrong' }),
-			connector({ ...binding, integrationID: 'xcode' }),
-			connector(binding, WEATHER_APP),
-			connector(binding, uri, ['model', 'app'])
+			connector({ ...binding, integrationID: 'a:b' }),
+			connector(binding, uri, ['other'])
 		])
 			expect(appMetadata(tool).app).toBeUndefined();
 	});
@@ -192,7 +241,7 @@ describe('Pico-owned connector views', () => {
 		};
 
 		await expect(readPicoApp(context)).rejects.toThrow('unavailable');
-		expect(() => callPicoAppTool(context, name, {})).toThrow('Tool unavailable for this app');
+		await expect(callPicoAppTool(context, name, {})).rejects.toThrow();
 		expect(client.readResource).not.toHaveBeenCalled();
 		expect(client.callTool).not.toHaveBeenCalled();
 	});
@@ -208,6 +257,16 @@ describe('Pico-owned connector views', () => {
 		name: 'mcp__my__local_databases__browse_postgres'
 	});
 	const dbScope = () => ({
+		call: {
+			arguments: '{}',
+			name,
+			output: JSON.stringify({
+				servers: [
+					{ group: 'services', id: 'db', status: 'started', type: 'PostgreSQL' },
+					{ group: 'services', id: 'stopped', status: 'stopped', type: 'PostgreSQL' }
+				]
+			})
+		} as ResponsesMcpCallItem,
 		...scope(),
 		connectorKey: appMetadata(connector()).app?.connectorKey,
 		source: name,
@@ -226,18 +285,13 @@ describe('Pico-owned connector views', () => {
 			undefined,
 			{ signal: context.signal }
 		);
-		for (const extra of [
-			{ sql: 'select 1' },
-			{ host: 'localhost' },
-			{ offset: -1 },
-			{ offset: 100001 },
-			{ schema: '' }
-		])
-			expect(() => callPicoAppTool(context, target.name, { ...args, ...extra })).toThrow();
-		expect(() => callPicoAppTool(context, 'mcp__other__browse_postgres', args)).toThrow();
-		expect(() =>
+		for (const server of ['stopped', 'foreign', '']) {
+			await expect(callPicoAppTool(context, target.name, { ...args, server })).rejects.toThrow();
+		}
+		await expect(callPicoAppTool(context, 'mcp__other__browse_postgres', args)).rejects.toThrow();
+		await expect(
 			callPicoAppTool(context, 'mcp__my__local_databases__delete_server', args)
-		).toThrow();
+		).rejects.toThrow();
 		expect(client.callTool).toHaveBeenCalledTimes(1);
 	});
 
@@ -250,6 +304,27 @@ describe('Pico-owned connector views', () => {
 
 		await expect(callPicoAppTool(dbScope(), target.name, { server: 'db' })).rejects.toThrow();
 		expect(client.callTool).not.toHaveBeenCalled();
+	});
+
+	it('requires a matching input and output for an existing detail card', async () => {
+		const target = browser();
+		const source = connector();
+
+		source._meta!['pico/app'] = {
+			actions: [target.name],
+			binding: { argument: 'server', field: 'server', matchInput: true }
+		};
+		const client = mockConnection(target, source);
+		const context = dbScope();
+
+		context.call.arguments = '{"server":"db"}';
+		for (const output of ['{}', '{"server":"other"}', 'not JSON']) {
+			context.call.output = output;
+			await expect(callPicoAppTool(context, target.name, { server: 'db' })).rejects.toThrow();
+		}
+		context.call.output = '{"server":"db"}';
+		await callPicoAppTool(context, target.name, { server: 'db' });
+		expect(client.callTool).toHaveBeenCalledTimes(1);
 	});
 
 	it('ignores stream-provided connector identity and requires a local allowed tool', () => {
@@ -306,59 +381,5 @@ describe('saved MCP app identities', () => {
 			bindPicoAppCalls(entries, 'account-b', receive)([saved]);
 			expect(receive.mock.lastCall?.[0][0]).not.toHaveProperty('pico_app_scope');
 		}
-	});
-});
-
-describe('external links from MCP apps', () => {
-	const maps = 'ui://pico/maps';
-	const place = 'https://maps.apple.com/place?coordinate=37.77,-122.42&name=Mission+Park';
-	const route =
-		'https://maps.apple.com/directions?source=Union+Square&destination=Ferry+Building&mode=walking';
-
-	it.each([place, route])('allows actionable Apple Maps place and directions links', (url) => {
-		expect(appLink(maps, url)).toBe(url);
-		expect(appLink(WEATHER_APP, url)).toBeUndefined();
-		expect(appLink('ui://pico/calendar', url)).toBeUndefined();
-	});
-	it('opens only matching HTTP(S) results without credentials from Web Search', () => {
-		const app = 'ui://pico/web-search';
-		const source = 'https://source.example/story#part';
-		const http = 'http://archive.example/';
-
-		for (const url of [source, http]) {
-			expect(appLink(app, url, new Set([url]))).toBe(url);
-			expect(appLink(app, url, new Set())).toBeUndefined();
-			expect(appLink('ui://pico/files', url, new Set([url]))).toBeUndefined();
-		}
-		for (const url of [
-			'https://user:secret@source.example/story',
-			'file:///document',
-			'javascript:alert(1)',
-			'//source.example/story',
-			'/story'
-		]) {
-			expect(appLink(app, url, new Set([url]))).toBeUndefined();
-		}
-	});
-	it('keeps Weather attribution links available only to Weather', () => {
-		const credit = 'https://weatherkit.apple.com/legal-attribution.html';
-
-		expect(appLink(WEATHER_APP, credit)).toBe(credit);
-		expect(appLink(maps, credit)).toBeUndefined();
-	});
-	it.each([
-		place.replace('https:', 'http:'),
-		place.replace('maps.apple.com', 'maps.apple.com.example.org'),
-		place.replace('maps.apple.com', 'name@maps.apple.com'),
-		place.replace('maps.apple.com', 'maps.apple.com:8443'),
-		place.replace('/place?', '/another-path?'),
-		place + '#fragment',
-		place + '&unexpected=value',
-		place + '&coordinate=1,2',
-		place.replace('37.77', '500'),
-		route.replace('walking', 'invalid'),
-		route.replace('Ferry+Building', '')
-	])('rejects destinations outside the map link contract', (url) => {
-		expect(appLink(maps, url)).toBeUndefined();
 	});
 });
