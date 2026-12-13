@@ -112,7 +112,9 @@ PICO_HTML_DIR='/path/to/PicoServer/PicoServer/HTTP Server/HTML' npm run build:pi
 npm run test:pico-package
 ```
 
-Pico builds use `src/lib/assets/pico-logo.svg` for the light/dark favicons. It reproduces PicoServer's four-bar level-meter badge from `PicoServer/Icon.icon`: one lime bar that fades over the next two bars into a slate gray bar, on an eigengrau tile. The bars are larger than in the app icon so they stay apart at 16 px. Inside the app, the mark is `src/lib/assets/pico-mark.svg`: the same four bars without the tile, in `currentColor`, so it takes the text color around it. The upstream `logo.svg` stays in place for standard llama.cpp builds.
+Pico builds use the Forward badge in `src/lib/assets/pico-logo.svg` for both favicons. The lime stripe leads on the right, with three stripes fading to slate gray on the left. To keep the stripes distinct at 16 px, the favicon uses taller bars and wider gaps (41 and 3.6 units on a 100-unit tile) while preserving the badge's width and 21.5-degree lean.
+
+The sidebar and local model lists use `src/lib/assets/pico-mark.svg` at the standard 70.12 by 36 proportions with 2.4-unit gaps. All four stripes use `currentColor` to match the surrounding text. Standard llama.cpp builds keep the upstream `logo.svg`.
 
 The script validates local HTML and stylesheet asset references before publishing the new directory, and keeps the previous package if validation fails. Loading and onboarding pages in the HTML parent stay untouched. PicoServer serves this directory at the public `/` URL; `/webui` is the resource folder name, not an API or navigation prefix.
 
