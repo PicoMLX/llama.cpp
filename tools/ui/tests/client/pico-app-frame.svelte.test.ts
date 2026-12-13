@@ -503,7 +503,23 @@ it('runs a new app from discovery through a click and rejects revoked access in 
 		await expect.poll(height).toBe('154px');
 		conversationsStore.activeConversation.disabledTools = undefined;
 		await expect.poll(height).toBe('151px');
+
+		// A target's policy can change without changing the source's action names.
+		target._meta['pico/approval'] = 'required';
+		await toolsStore.fetchPicoTools();
+		await expect.poll(height).toBe('154px');
+		target._meta['pico/approval'] = 'none';
+		await toolsStore.fetchPicoTools();
+		await expect.poll(height).toBe('151px');
+		const restored = screen.container.querySelector('iframe')!;
+
+		connection.tools.reverse();
+		await toolsStore.fetchPicoTools();
+		expect(screen.container.querySelector('iframe')).toBe(restored);
 		expect(client.callTool).toHaveBeenCalledTimes(1);
+		await userEvent.click(restored);
+		await expect.poll(() => restored.style.height).toBe('152px');
+		expect(client.callTool).toHaveBeenCalledTimes(2);
 	} finally {
 		conversationsStore.activeConversation = previous;
 		serverStore.props = props;

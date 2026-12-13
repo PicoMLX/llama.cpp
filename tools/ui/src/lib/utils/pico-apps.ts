@@ -153,28 +153,19 @@ function resultBinding(rule: unknown, call?: ResponsesMcpCallItem): AppAction['b
 	if (values.size) return { argument, values };
 }
 
-export function appActions(
-	source: Tool,
-	tools: readonly Tool[],
-	enabled: (name: string) => boolean,
-	call?: ResponsesMcpCallItem
-): AppAction[] {
-	const policy = source._meta?.['pico/app'];
-	const origin = appMetadata(source).app;
+// Use the same eligible targets for the frame's reconnect key and each fresh connection.
+export function listedAppMetadata(source: Tool, tools: readonly Tool[]) {
+	const metadata = appMetadata(source);
+	const origin = metadata.app;
 
-	if (!origin?.actions?.length || !isRecord(policy)) return [];
-
-	const binding = resultBinding(policy.binding, call);
-
-	if (policy.binding !== undefined && !binding) return [];
+	if (!origin?.actions?.length) return metadata;
 
 	const names = new Set(origin.actions);
-	const actions: AppAction[] = [];
+	const actions: string[] = [];
 
 	for (const target of tools) {
 		if (
 			!names.has(target.name) ||
-			!enabled(target.name) ||
 			target.annotations?.readOnlyHint !== true ||
 			target._meta?.[PICO_MCP.APPROVAL_META_KEY] !== PICO_MCP.APPROVAL_NONE
 		)
@@ -189,10 +180,30 @@ export function appActions(
 		)
 			continue;
 
-		actions.push({ binding, name: target.name });
+		actions.push(target.name);
 	}
 
-	return actions;
+	origin.actions = actions.sort();
+
+	return metadata;
+}
+
+export function appActions(
+	source: Tool,
+	tools: readonly Tool[],
+	enabled: (name: string) => boolean,
+	call?: ResponsesMcpCallItem
+): AppAction[] {
+	const policy = source._meta?.['pico/app'];
+	const actions = listedAppMetadata(source, tools).app?.actions;
+
+	if (!actions?.length || !isRecord(policy)) return [];
+
+	const binding = resultBinding(policy.binding, call);
+
+	if (policy.binding !== undefined && !binding) return [];
+
+	return actions.filter(enabled).map((name) => ({ binding, name }));
 }
 
 function connectionOf(key?: string) {
