@@ -37,6 +37,7 @@ import { AgenticGates } from '$lib/stores/agentic/gates.svelte';
 import { conversationsStore } from '$lib/stores/conversations/index.svelte';
 import { mcpStore } from '$lib/stores/mcp/index.svelte';
 import { modelsStore } from '$lib/stores/models/index.svelte';
+import { serverStore } from '$lib/stores/server.svelte';
 import { settingsStore } from '$lib/stores/settings/index.svelte';
 import { toolsStore } from '$lib/stores/tools.svelte';
 import type {
@@ -46,6 +47,7 @@ import type {
 	AgenticPermissionRequest,
 	AgenticSession,
 	MCPToolCall,
+	PicoToolInfo,
 	ResponsesMcpItem,
 	ResponsesMcpTool,
 	SettingsConfigType,
@@ -88,6 +90,7 @@ import {
 	unansweredApprovalRequests
 } from '$lib/utils';
 import { SvelteMap } from 'svelte/reactivity';
+import { toast } from 'svelte-sonner';
 
 function createDefaultSession(): AgenticSession {
 	return {
@@ -213,8 +216,8 @@ class AgenticStore {
 	getConfig(settings: SettingsConfigType): AgenticConfig {
 		const maxTurns = Number(settings.agenticMaxTurns) || DEFAULT_AGENTIC_CONFIG.maxTurns;
 		const hasTools =
+			serverStore.isPicoServer ||
 			mcpStore.hasEnabledServers() ||
-			toolsStore.picoTools.length > 0 ||
 			toolsStore.serverTools.length > 0 ||
 			toolsStore.browserTools.length > 0 ||
 			toolsStore.customTools.length > 0;
@@ -345,6 +348,7 @@ class AgenticStore {
 		const agenticConfig = this.getConfig(settingsStore.config);
 		const tools = await this.toolsFor(toolPolicy);
 		const picoMcpTool = await this.picoToolFor(toolPolicy);
+		const listedPicoTools = toolsStore.picoTools;
 
 		if (tools.length === 0 && !picoMcpTool?.allowed_tools.length) {
 			return { handled: false };
@@ -373,6 +377,7 @@ class AgenticStore {
 				agenticConfig,
 				callbacks,
 				conversationId,
+				listedPicoTools,
 				messages: normalizedMessages,
 				options,
 				picoMcpTool,
@@ -414,6 +419,7 @@ class AgenticStore {
 		conversationId: string,
 		requests: ReturnType<typeof unansweredApprovalRequests>,
 		items: ResponsesMcpItem[],
+		listedTools: PicoToolInfo[],
 		signal?: AbortSignal
 	): Promise<ResponsesMcpItem[]> {
 		const answered = [...items];
@@ -421,19 +427,24 @@ class AgenticStore {
 		for (const request of requests) {
 			if (signal?.aborted) break;
 
+			const tool = listedTools.find((entry) => entry.name === request.name);
+			const current = toolsStore.getPicoTool(request.name);
 			const decision = await this.gates.requestPermission(
 				conversationId,
 				request.name,
 				TOOL_SERVER_LABELS[ToolSource.PICO],
 				signal,
 				{
-					// a task acts later with nobody watching, so the user approves each one
+					// Keep the stricter policy if another chat refreshed the list.
 					alwaysAsk:
-						isPicoSchedulingTool(request.name) ||
-						toolsStore.getPicoTool(request.name)?.alwaysAsks === true,
+						!tool ||
+						!current ||
+						tool.alwaysAsks ||
+						current.alwaysAsks ||
+						isPicoSchedulingTool(request.name),
 					denyOnSteering: true,
 					details: request.arguments,
-					label: toolsStore.getPicoTool(request.name)?.title ?? request.name,
+					label: tool?.title ?? request.name,
 					permissionKey: toolsStore.getPicoToolKey(request.name)
 				}
 			);
@@ -484,6 +495,7 @@ class AgenticStore {
 		messages: ApiChatMessageData[];
 		options: AgenticFlowOptions;
 		tools: ReturnType<typeof toolsStore.getEnabledToolsForLLM>;
+		listedPicoTools: PicoToolInfo[];
 		picoMcpTool: ResponsesMcpTool | null;
 		agenticConfig: AgenticConfig;
 		callbacks: AgenticFlowCallbacks;
@@ -493,6 +505,7 @@ class AgenticStore {
 			agenticConfig,
 			callbacks,
 			conversationId,
+			listedPicoTools,
 			messages,
 			options,
 			picoMcpTool,
@@ -1060,6 +1073,7 @@ class AgenticStore {
 					conversationId,
 					approvalRequests,
 					turnMcpItems,
+					listedPicoTools,
 					signal
 				);
 
@@ -1179,18 +1193,23 @@ class AgenticStore {
 		return JSON.parse(trimmed) as Record<string, unknown>;
 	}
 
-	/**
-	 * Pico's `mcp` entry for a flow under this policy; null when the server is not Pico or agentic is off.
-	 * Lists Pico's tools first when they need a listing.
-	 */
+	/** Refresh Pico's tools before each tool-enabled chat send. */
 	private async picoToolFor(toolPolicy?: AgenticToolPolicy): Promise<ResponsesMcpTool | null> {
-		if (toolsStore.needsPicoToolsListing) await toolsStore.fetchPicoTools();
+		if (!serverStore.isPicoServer || !this.getConfig(settingsStore.config).enabled) return null;
 
-		if (!this.getConfig(settingsStore.config).enabled) return null;
+		const disabledCategories = new Set(
+			toolPolicy?.disabledToolCategories ?? toolsStore.disabledToolCategories
+		);
+
+		if (!disabledCategories.has(ToolSource.PICO) && !(await toolsStore.fetchPicoTools())) {
+			toast.warning('Could not refresh Pico tools. This message will run without them.');
+
+			return null;
+		}
 
 		return toolsStore.getPicoMcpTool(
 			new Set(toolPolicy?.disabledTools ?? toolsStore.disabledTools),
-			new Set(toolPolicy?.disabledToolCategories ?? toolsStore.disabledToolCategories)
+			disabledCategories
 		);
 	}
 

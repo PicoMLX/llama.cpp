@@ -51,12 +51,10 @@ import {
 } from '$lib/utils';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
-/** How long a Pico tool listing stays current before a send lists again, so tools enabled in Pico since then reach the request */
-const PICO_TOOLS_MAX_AGE_MS = 60_000;
-/** How long a failed Pico tool listing holds off the next try before a send */
-const PICO_TOOLS_RETRY_DELAY_MS = 30_000;
-
-/** Stable selection identity for a tool, shared by the disabled set and the permission store */
+type PicoToolsListing =
+	| { key: string; status: 'loading'; tools: PicoToolInfo[] | null }
+	| { key: string; status: 'ready'; tools: PicoToolInfo[] }
+	| { key: string; status: 'error'; tools: null };
 
 class ToolsStore {
 	// default disabled tool categories, seeded into newly created conversations;
@@ -65,12 +63,8 @@ class ToolsStore {
 	private _disabledTools = $state(new SvelteSet<string>());
 	private _error = $state<string | null>(null);
 	private _loading = $state(false);
-	private _picoTools = $state<PicoToolInfo[]>([]);
-	private _picoToolsFailedAt = 0;
-	// API key of the listed tools, null until a listing succeeds; Pico answers as that caller
-	private _picoToolsKey = $state<string | null>(null);
-	private _picoToolsListedAt = 0;
-	private _picoToolsRequest: { key: string; promise: Promise<void> } | null = null;
+	private _picoListing = $state.raw<PicoToolsListing | null>(null);
+	private _picoToolsRequest: { key: string; promise: Promise<boolean> } | null = null;
 	private _serverHome = $state<string | null | undefined>(undefined);
 	private _serverTools = $state<OpenAIToolDefinition[]>([]);
 	private _toolsEndpointUnreachable = $state(false);
@@ -135,8 +129,10 @@ class ToolsStore {
 			});
 		}
 
-		// last, so a lookup by name finds the WebUI's own tool when Pico has one of that name
-		for (const tool of this._picoTools) {
+		// Keep mounted apps alive during a refresh, but only offer tools from a completed listing.
+		const listing = this.currentPicoListing;
+
+		for (const tool of listing?.status === 'ready' ? listing.tools : []) {
 			push({
 				definition: this.mcpDefinition(tool.name, tool.description, tool.inputSchema),
 				key: this.toolKey(ToolSource.PICO, tool.name),
@@ -165,6 +161,12 @@ class ToolsStore {
 		}
 
 		return tools;
+	}
+
+	private get currentPicoListing(): PicoToolsListing | null {
+		return serverStore.isPicoServer && this._picoListing?.key === this.picoToolsCaller()
+			? this._picoListing
+			: null;
 	}
 
 	get customTools(): OpenAIToolDefinition[] {
@@ -205,7 +207,7 @@ class ToolsStore {
 
 	/** True when the Pico tool list is a `/mcp` listing for the current caller */
 	get hasListedPicoTools(): boolean {
-		return this._picoToolsKey !== null && this._picoToolsKey === this.picoToolsCaller();
+		return this.currentPicoListing?.tools != null;
 	}
 
 	get isToolsEndpointUnreachable(): boolean {
@@ -220,18 +222,16 @@ class ToolsStore {
 		return this.mcpEntries().map((e) => e.definition);
 	}
 
-	/** True when a send should list Pico's tools first: not listed for this caller or listed too long ago, and not just failed */
-	get needsPicoToolsListing(): boolean {
-		const now = Date.now();
-		const current =
-			this.hasListedPicoTools && now - this._picoToolsListedAt <= PICO_TOOLS_MAX_AGE_MS;
-
-		return !current && now - this._picoToolsFailedAt > PICO_TOOLS_RETRY_DELAY_MS;
+	get picoTools(): PicoToolInfo[] {
+		return this.currentPicoListing?.tools ?? [];
 	}
 
-	/** Pico Server's own tools from its last `/mcp` listing */
-	get picoTools(): PicoToolInfo[] {
-		return this._picoTools;
+	get picoToolsError(): string | null {
+		return this.currentPicoListing?.status === 'error' ? 'Could not refresh Pico tools.' : null;
+	}
+
+	get picoToolsLoading(): boolean {
+		return this.currentPicoListing?.status === 'loading';
 	}
 
 	get serverHome(): string | null {
@@ -290,35 +290,32 @@ class ToolsStore {
 		this.persistDisabledTools();
 	}
 
-	/**
-	 * Refresh Pico Server's own tool list from `/mcp`, which answers for the caller.
-	 * Callers with the same API key share one request; a failed refresh keeps the last list only when it is that caller's.
-	 */
-	async fetchPicoTools(): Promise<void> {
-		if (!serverStore.isPicoServer) return;
+	/** List the current caller's tools. Concurrent readers share the in-flight request. */
+	async fetchPicoTools(): Promise<boolean> {
+		if (!serverStore.isPicoServer) return false;
 
 		const key = this.picoToolsCaller();
 
 		if (this._picoToolsRequest?.key === key) return this._picoToolsRequest.promise;
 
+		this._picoListing = { key, status: 'loading', tools: this.currentPicoListing?.tools ?? null };
 		const promise = ToolsService.listPicoTools()
 			.then((tools) => {
-				if (this._picoToolsRequest?.promise !== promise) return;
+				if (this._picoToolsRequest?.promise !== promise || this.picoToolsCaller() !== key)
+					return false;
 
-				this._picoTools = tools;
-				this._picoToolsKey = key;
-				this._picoToolsListedAt = Date.now();
+				this._picoListing = { key, status: 'ready', tools };
+
+				return true;
 			})
-			.catch((err: unknown) => {
-				if (this._picoToolsRequest?.promise !== promise) return;
+			.catch((error: unknown) => {
+				if (this._picoToolsRequest?.promise !== promise || this.picoToolsCaller() !== key)
+					return false;
 
-				console.warn('[ToolsStore] Failed to list Pico tools:', err);
-				this._picoToolsFailedAt = Date.now();
+				console.warn('[ToolsStore] Failed to list Pico tools:', error);
+				this._picoListing = { key, status: 'error', tools: null };
 
-				if (this._picoToolsKey !== key) {
-					this._picoTools = [];
-					this._picoToolsKey = null;
-				}
+				return false;
 			})
 			.finally(() => {
 				if (this._picoToolsRequest?.promise === promise) this._picoToolsRequest = null;
@@ -465,7 +462,7 @@ class ToolsStore {
 
 	/** Pico's listing entry for a tool name, null for any other tool */
 	getPicoTool(toolName: string): PicoToolInfo | null {
-		return this._picoTools.find((tool) => tool.name === toolName) ?? null;
+		return this.picoTools.find((tool) => tool.name === toolName) ?? null;
 	}
 
 	/** Selection and permission key of a Pico tool */
