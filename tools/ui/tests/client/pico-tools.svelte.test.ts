@@ -4,8 +4,9 @@ import approvalStream from '../unit/fixtures/open-responses/openai-mcp-approval.
 import approvedCallStream from '../unit/fixtures/open-responses/openai-mcp-approved-call.sse?raw';
 import callStream from '../unit/fixtures/open-responses/openai-mcp-call.sse?raw';
 import PicoChatScreenHarness from './components/PicoChatScreenHarness.svelte';
-import { HEADERS } from '$lib/constants';
-import { ServerRole } from '$lib/enums';
+import { examplePrompts } from '$lib/components/app/chat/ChatScreen/explore-pico';
+import { HEADERS, IS_PICO_BUILD } from '$lib/constants';
+import { ServerRole, ToolSource } from '$lib/enums';
 import { ChatService } from '$lib/services/chat.service';
 import { DatabaseService } from '$lib/services/database.service';
 import { localChatStore } from '$lib/services/local-chat-store';
@@ -219,6 +220,134 @@ afterEach(async () => {
 
 const isIdle = () =>
 	expect(chatStore.isChatLoadingInternal(conversationsStore.activeConversation!.id)).toBe(false);
+
+describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
+	const directions: PicoToolInfo = {
+		app: { callable: true, resourceUri: 'ui://pico/maps', serverLabel: 'pico' },
+		approvalRequired: false,
+		name: 'maps_directions',
+		readOnly: true
+	};
+
+	it('drafts each example without sending and returns on the next new chat', async () => {
+		vi.mocked(ToolsService.listPicoTools).mockResolvedValue([directions]);
+		await toolsStore.fetchPicoTools();
+		const screen = render(PicoChatScreenHarness);
+		const heading = screen.getByRole('heading', { name: 'Explore Pico' });
+		const input = screen.getByRole('textbox');
+		const insert = screen.getByRole('button', { name: 'Try in Chat' });
+		const next = screen.getByRole('button', { name: 'Next example' });
+
+		await expect.element(heading).toBeVisible();
+		await insert.click();
+		await expect.element(input).toHaveValue(examplePrompts.maps);
+		await next.click();
+		await insert.click();
+		await expect.element(input).toHaveValue(examplePrompts.steps);
+		await next.click();
+		await insert.click();
+		await expect.element(input).toHaveValue(examplePrompts.notes);
+		expect(responseBodies).toHaveLength(0);
+		expect(conversationsStore.activeConversation).toBeNull();
+
+		await screen.getByRole('button', { exact: true, name: 'Send' }).click();
+		await vi.waitFor(isIdle);
+		await expect.element(heading).not.toBeInTheDocument();
+		expect(responseBodies).toHaveLength(1);
+		createdIds.add(conversationsStore.activeConversation!.id);
+		await conversationsStore.openNewChat();
+		await expect.element(heading).toBeVisible();
+		await expect.element(input).toHaveValue('');
+		await expect.element(screen.getByText(examplePrompts.maps)).toBeVisible();
+
+		// New chat is also available while browsing Help in an unsaved chat.
+		await screen.getByRole('button', { name: 'Pico Help' }).click();
+		await expect.element(screen.getByRole('searchbox')).toBeVisible();
+		await conversationsStore.openNewChat();
+		await expect.element(heading).toBeVisible();
+		await expect.element(screen.getByRole('searchbox')).not.toBeInTheDocument();
+	});
+
+	it('still offers examples in a chat with saved instructions and no user message', async () => {
+		const chat = await DatabaseService.createConversation('Instructions only');
+		const root = await DatabaseService.createRootMessage(chat.id);
+		const instructions = await DatabaseService.createSystemMessage(
+			chat.id,
+			'Keep answers short.',
+			root
+		);
+
+		await DatabaseService.updateCurrentNode(chat.id, instructions.id);
+		await conversationsStore.loadConversations();
+		expect(await conversationsStore.loadConversation(chat.id)).toBe(true);
+		expect(conversationsStore.activeMessages.at(-1)?.id).toBe(instructions.id);
+		const screen = render(PicoChatScreenHarness);
+
+		await expect.element(screen.getByRole('heading', { name: 'Explore Pico' })).toBeVisible();
+		await screen.getByRole('button', { name: 'Try in Chat' }).click();
+		expect(responseBodies).toHaveLength(0);
+		expect(conversationsStore.activeMessages.at(-1)?.content).toBe('Keep answers short.');
+	});
+
+	it('keeps the last help answer above the composer on a short screen', async () => {
+		await page.viewport(320, 568);
+		const screen = render(PicoChatScreenHarness);
+
+		await screen.getByRole('button', { name: 'Where are my chats saved?' }).click();
+		const guide = screen.getByRole('button', { name: 'View guide' });
+		const input = screen.getByRole('textbox');
+
+		await expect.element(guide).toBeVisible();
+		await expect
+			.poll(() => guide.element().getBoundingClientRect().bottom)
+			.toBeLessThan(input.element().getBoundingClientRect().top);
+	});
+
+	it('only features Maps while the app is available to this chat and model', async () => {
+		await toolsStore.fetchPicoTools();
+		const screen = render(PicoChatScreenHarness);
+		const maps = screen.getByText(examplePrompts.maps);
+		const key = toolsStore.getPicoToolKey(directions.name);
+
+		await expect.element(screen.getByText(examplePrompts.steps)).toBeVisible();
+		vi.mocked(ToolsService.listPicoTools).mockResolvedValue([directions]);
+		await toolsStore.fetchPicoTools();
+		await expect.element(maps).toBeVisible();
+		try {
+			toolsStore.setToolEnabled(key, false);
+			await expect.element(maps).not.toBeInTheDocument();
+			toolsStore.setToolEnabled(key, true);
+			await expect.element(maps).toBeVisible();
+			toolsStore.setCategoryEnabled(ToolSource.PICO, false);
+			await expect.element(maps).not.toBeInTheDocument();
+		} finally {
+			toolsStore.setToolEnabled(key, true);
+			toolsStore.setCategoryEnabled(ToolSource.PICO, true);
+		}
+		vi.mocked(ToolsService.listPicoTools).mockResolvedValue([
+			{ ...directions, modelVisible: false }
+		]);
+		await toolsStore.fetchPicoTools();
+		await expect.element(maps).not.toBeInTheDocument();
+		await expect.element(screen.getByText(examplePrompts.steps)).toBeVisible();
+	});
+
+	it('preserves a personal draft when trying or swapping suggestions', async () => {
+		await toolsStore.fetchPicoTools();
+		const screen = render(PicoChatScreenHarness);
+		const input = screen.getByRole('textbox');
+		const insert = screen.getByRole('button', { name: 'Try in Chat' });
+		const draft = 'Keep it short.';
+
+		await input.fill(draft);
+		await insert.click();
+		await expect.element(input).toHaveValue(`${draft}\n\n${examplePrompts.steps}`);
+		await screen.getByRole('button', { name: 'Previous example' }).click();
+		await insert.click();
+		await expect.element(input).toHaveValue(`${draft}\n\n${examplePrompts.notes}`);
+		expect(responseBodies).toHaveLength(0);
+	});
+});
 
 describe('Pico tools in the chat', () => {
 	it('sends one pico mcp entry, shows the call live, then a collapsed summary', async () => {

@@ -61,6 +61,7 @@
 	});
 	let hasLoadingAttachments = $derived(uploadedFiles.some((f) => f.isLoading));
 	let message = $state('');
+	let lastExample: { before: string; after: string } | undefined;
 	let previousIsLoading = $derived(isLoading);
 
 	const { clearDraft } = useDraftMessages({
@@ -106,6 +107,18 @@
 		handleSystemPromptClick();
 	}
 
+	/** An untouched suggestion can be swapped. Keep the user's own draft and attachments. */
+	export async function useExample(prompt: string) {
+		if (disabled || isLoading) return;
+
+		const draft = lastExample?.after === message ? lastExample.before : message.trimEnd();
+
+		message = draft ? `${draft}\n\n${prompt}` : prompt;
+		lastExample = { after: message, before: draft };
+		await tick();
+		chatFormRef?.focusEnd();
+	}
+
 	/** Adds a Markdown quote to the draft, on a paragraph of its own, for the reader's question. */
 	export async function appendQuote(quote: string) {
 		const draft = message.trimEnd();
@@ -136,6 +149,8 @@
 	});
 
 	afterNavigate((navigation) => {
+		lastExample = undefined;
+
 		if (navigation?.from != null && !deviceStore.isMobile) {
 			setTimeout(focusFormUnlessCaptured, 100);
 		}

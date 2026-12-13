@@ -120,6 +120,12 @@ The script validates local HTML and stylesheet asset references before publishin
 
 PicoServer is identified by its `/props` `server_name` field. Its model load/unload requests complete synchronously, without llama-server's `/models/sse` feed. The Models Manager keeps selection and load/unload available; GGUF downloads, discovery, and deletion are hidden because PicoServer manages MLX models separately.
 
+### New chats in Pico
+
+Explore Pico appears whenever a chat is empty, including chats with only system instructions. The featured examples use the normal composer. **Try in Chat** adds an editable suggestion to the draft and leaves sending to the user. Picking another example replaces the previous suggestion if the draft is unchanged.
+
+The walking route appears when the current model and chat can use the Maps directions app. The chart and checklist examples work without tools. **Pico Help** searches six bundled guides and uses the current model, storage and tool settings to tailor the answers. Browsing examples and help makes no model requests.
+
 ### Pico tools
 
 Pico Server runs its own tools. The WebUI lists them from Pico's `/mcp` `tools/list` (title, icons and `_meta["pico/approval"]`) on load and when the tools panel or Settings opens, and shows them as the Pico group with per-chat switches. Every Responses request to Pico carries one `mcp` tool entry with `server_label: "pico"`: `allowed_tools` holds the switched-on tools, and `require_approval.never` the approval-free ones plus the user's "Always allow" picks. Side requests such as title generation send the entry with no tools. Pico's tools are never sent as function tools, including through a connection to Pico's own `/mcp`.
