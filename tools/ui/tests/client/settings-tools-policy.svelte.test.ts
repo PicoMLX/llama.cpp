@@ -2,8 +2,10 @@
 
 import SettingsChatToolsTab from '$lib/components/app/settings/SettingsChat/SettingsChatToolsTab.svelte';
 import { DatabaseService } from '$lib/services/database.service';
+import { ToolsService } from '$lib/services/tools.service';
 import { conversationsStore } from '$lib/stores/conversations/index.svelte';
 import { permissionsStore } from '$lib/stores/permissions.svelte';
+import { serverStore } from '$lib/stores/server.svelte';
 import { toolsStore } from '$lib/stores/tools.svelte';
 import type { DatabaseConversation, OpenAIToolDefinition, PicoToolInfo } from '$lib/types';
 import { tick } from 'svelte';
@@ -20,15 +22,15 @@ function setServerTools(definitions: OpenAIToolDefinition[]) {
 	(toolsStore as unknown as { _serverTools: OpenAIToolDefinition[] })._serverTools = definitions;
 }
 
-function setPicoTools(tools: PicoToolInfo[]) {
-	(toolsStore as unknown as { _picoTools: PicoToolInfo[] })._picoTools = tools;
+function listPicoTools(tools: PicoToolInfo[]) {
+	vi.spyOn(serverStore, 'isPicoServer', 'get').mockReturnValue(true);
+	vi.spyOn(ToolsService, 'listPicoTools').mockResolvedValue(tools);
 }
 
 afterEach(() => {
 	conversationsStore.clearActiveConversation();
 	conversationsStore.conversations = [];
 	setServerTools([]);
-	setPicoTools([]);
 	toolsStore.setToolEnabled(TOOL_KEY, true);
 	vi.restoreAllMocks();
 });
@@ -68,7 +70,7 @@ describe('SettingsChatToolsTab', () => {
 	it('shows a Pico tool that Pico lists as always asking as always asking', async () => {
 		const query = toolsStore.getPicoToolKey('mcp__filemaker__execute_filemaker_sql');
 
-		setPicoTools([
+		listPicoTools([
 			{
 				alwaysAsks: true,
 				approvalRequired: true,
@@ -81,11 +83,7 @@ describe('SettingsChatToolsTab', () => {
 		try {
 			const screen = render(SettingsChatToolsTab);
 
-			for (const trigger of screen.container.querySelectorAll<HTMLElement>(
-				'[data-slot="collapsible-trigger"]'
-			)) {
-				trigger.click();
-			}
+			await screen.getByText('Pico', { exact: true }).click();
 
 			const alwaysAsks = screen.getByRole('checkbox', { name: 'Always asks' });
 
@@ -99,7 +97,7 @@ describe('SettingsChatToolsTab', () => {
 	it('shows the Pico tools that make or change a scheduled task as always asking', async () => {
 		const schedule = toolsStore.getPicoToolKey('schedule_task');
 
-		setPicoTools([
+		listPicoTools([
 			{ approvalRequired: true, name: 'schedule_task', title: 'Schedule Task' },
 			{ approvalRequired: true, name: 'reminders_create', title: 'Create Reminder' }
 		]);
@@ -109,11 +107,7 @@ describe('SettingsChatToolsTab', () => {
 		try {
 			const screen = render(SettingsChatToolsTab);
 
-			for (const trigger of screen.container.querySelectorAll<HTMLElement>(
-				'[data-slot="collapsible-trigger"]'
-			)) {
-				trigger.click();
-			}
+			await screen.getByText('Pico', { exact: true }).click();
 
 			const alwaysAsks = screen.getByRole('checkbox', { name: 'Always asks' });
 
