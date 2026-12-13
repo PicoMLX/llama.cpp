@@ -1,19 +1,18 @@
 import { MCPService } from './mcp.service';
 import { ToolsService } from './tools.service';
-import type { ReadResourceResult } from '@modelcontextprotocol/sdk/types.js';
+import type { ReadResourceResult, Tool } from '@modelcontextprotocol/sdk/types.js';
+import type { ResponsesMcpCallItem } from '$lib/types/pico-tools';
 import {
+	allowsAppAction,
+	appActions,
 	appMetadata,
-	canCallFromView,
-	DBNGIN_APP,
-	dbnginBrowser,
-	isForecastTool,
-	MCP_APP_MIME,
-	validBrowseArguments,
-	WEATHER_APP
+	isRecord,
+	MCP_APP_MIME
 } from '$lib/utils/pico-apps';
 
 export interface PicoAppScope {
 	source: string;
+	call?: ResponsesMcpCallItem;
 	connectorKey?: string;
 	uri: string;
 	signal: AbortSignal;
@@ -29,7 +28,10 @@ function checkScope(scope: PicoAppScope, name: string) {
 async function withPicoApp<T>(
 	scope: PicoAppScope,
 	name: string,
-	run: (connection: Awaited<ReturnType<typeof ToolsService.connectPico>>) => Promise<T>
+	run: (
+		connection: Awaited<ReturnType<typeof ToolsService.connectPico>>,
+		source: Tool
+	) => Promise<T>
 ): Promise<T> {
 	checkScope(scope, name);
 	const connection = await ToolsService.connectPico();
@@ -39,10 +41,10 @@ async function withPicoApp<T>(
 		const source = connection.tools.find((tool) => tool.name === scope.source);
 		const app = source && appMetadata(source).app;
 
-		if (app?.resourceUri !== scope.uri || app.connectorKey !== scope.connectorKey)
+		if (!source || app?.resourceUri !== scope.uri || app.connectorKey !== scope.connectorKey)
 			throw new Error('App is unavailable');
 
-		const result = await run(connection);
+		const result = await run(connection, source);
 
 		checkScope(scope, name);
 
@@ -53,7 +55,7 @@ async function withPicoApp<T>(
 }
 
 export function readPicoApp(scope: PicoAppScope) {
-	return withPicoApp(scope, scope.source, async ({ client }) => {
+	return withPicoApp(scope, scope.source, async ({ client, tools }, source) => {
 		const resource: ReadResourceResult = await client.readResource(
 			{ uri: scope.uri },
 			{ signal: scope.signal }
@@ -73,29 +75,23 @@ export function readPicoApp(scope: PicoAppScope) {
 
 		if (!html.trim()) throw new Error('Empty app HTML');
 
-		return html;
+		const policy = source._meta?.['pico/app'];
+
+		return {
+			actions: appActions(source, tools, scope.enabled, scope.call),
+			html,
+			links: isRecord(policy) ? policy.links : undefined
+		};
 	});
 }
 
 export function callPicoAppTool(scope: PicoAppScope, name: string, args: Record<string, unknown>) {
-	const browser = scope.uri === DBNGIN_APP && dbnginBrowser(scope.source, scope.connectorKey);
+	return withPicoApp(scope, name, async ({ client, tools }, source) => {
+		const actions = appActions(source, tools, scope.enabled, scope.call);
 
-	if (
-		!(scope.uri === WEATHER_APP && isForecastTool(name)) &&
-		!(browser && browser.name === name && validBrowseArguments(args))
-	)
-		throw new Error('Tool unavailable for this app');
+		if (!allowsAppAction(actions, name, args)) throw new Error('This app cannot call that tool');
 
-	return withPicoApp(scope, name, async ({ client, tools }) => {
-		if (
-			!canCallFromView(
-				scope.uri,
-				tools.find((tool) => tool.name === name),
-				browser ? browser.connectorKey : undefined
-			)
-		) {
-			throw new Error('This app cannot call that tool');
-		}
+		checkScope(scope, name);
 
 		return client.callTool({ arguments: args, name }, undefined, { signal: scope.signal });
 	});

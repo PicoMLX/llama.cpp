@@ -19,7 +19,7 @@ import {
 	picoMcpUrl
 } from '$lib/utils';
 import { getAuthHeaders, getJsonHeaders } from '$lib/utils/api-headers';
-import { appMetadata, MCP_APP_MIME } from '$lib/utils/pico-apps';
+import { listedAppMetadata, MCP_APP_MIME } from '$lib/utils/pico-apps';
 import { parseSseJsonStream, type SseJsonEvent } from '$lib/utils/sse';
 
 export class ToolsService {
@@ -121,7 +121,7 @@ export class ToolsService {
 					: (await connection.client.listTools()).tools;
 
 			return tools.map((tool) => ({
-				...appMetadata(tool),
+				...listedAppMetadata(tool, tools),
 				alwaysAsks: tool._meta?.[PICO_MCP.APPROVAL_META_KEY] === PICO_MCP.APPROVAL_ALWAYS,
 				approvalRequired: tool._meta?.[PICO_MCP.APPROVAL_META_KEY] !== PICO_MCP.APPROVAL_NONE,
 				description: tool.description,

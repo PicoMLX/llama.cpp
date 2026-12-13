@@ -8,7 +8,14 @@ export interface PicoToolInfo {
 	icons?: MCPResourceIcon[];
 	inputSchema?: Record<string, unknown>;
 	readOnly?: boolean;
-	app?: { resourceUri: string; serverLabel: string; callable: boolean; connectorKey?: string };
+	app?: {
+		resourceUri: string;
+		serverLabel: string;
+		callable: boolean;
+		connectorKey?: string;
+		preferredWidth?: number;
+		actions?: string[];
+	};
 	modelVisible?: boolean;
 	approvalRequired: boolean;
 	/** `_meta["pico/approval"]` is `"always"`: each call is approved, even when the user always allows the tool */
