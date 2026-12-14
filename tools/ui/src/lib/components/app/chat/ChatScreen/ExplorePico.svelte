@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DiagnosticIssues from './DiagnosticIssues.svelte';
 	import { examplePrompts } from './explore-pico';
 	import ExplorePicoHelp from './ExplorePicoHelp.svelte';
 	import {
@@ -73,6 +74,8 @@
 				<BookOpen size={17} /> <span>Pico Help</span>
 			</button>
 		</div>
+
+		<DiagnosticIssues />
 
 		<div
 			aria-label="Featured examples"
