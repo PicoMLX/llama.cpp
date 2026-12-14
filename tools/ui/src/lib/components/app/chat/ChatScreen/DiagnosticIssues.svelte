@@ -207,7 +207,7 @@
 			{/if}
 
 			{#if loading}
-				<p class="text-sm text-muted-foreground" role="status">Checking recent issues…</p>
+				<p class="text-sm text-muted-foreground" role="status">Checking recent issues...</p>
 			{:else if failed}
 				<p class="text-sm text-muted-foreground" role="status">
 					Pico couldn't load these issues. Close and try again.
