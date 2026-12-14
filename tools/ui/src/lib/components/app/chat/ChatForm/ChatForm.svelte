@@ -47,6 +47,7 @@
 		PromptMessage
 	} from '$lib/types';
 	import {
+		autoResizeTextarea,
 		buildMentionInsertion,
 		containsCodeSpan,
 		containsFileMentionLink,
@@ -269,6 +270,11 @@
 
 	/** Focuses the input with the caret after its text; on mobile the keyboard stays down. */
 	export function focusEnd() {
+		// Programmatic drafts don't dispatch the textarea's input event.
+		const input = inputRef?.getElement();
+
+		if (input instanceof HTMLTextAreaElement) autoResizeTextarea(input);
+
 		if (deviceStore.isMobile) return;
 
 		inputRef?.focus();

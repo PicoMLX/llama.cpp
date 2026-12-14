@@ -3,6 +3,7 @@
 	import ChatScreenDialogsAndAlerts from './ChatScreenDialogsAndAlerts.svelte';
 	import ChatScreenGreeting from './ChatScreenGreeting.svelte';
 	import ChatScreenHeader from './ChatScreenHeader.svelte';
+	import ExplorePico from './ExplorePico.svelte';
 	import { disableScrollHandling, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import {
@@ -57,14 +58,19 @@
 			!chatStore.isLoading &&
 			!hasResponseError
 	);
-	// where the form is drawn: follows `isEmpty` once the form has faded out
+	const hasPropsError = $derived(!!serverStore.error);
+	// Pico puts the card and the real composer together in normal page flow.
+	// Empty chats can already have a system message, including saved instructions.
+	const showExplore = $derived(
+		IS_PICO_BUILD && isEmpty && !hasPropsError && serverStore.status !== 503
+	);
+	// The standard greeting floats above the centered form after it has faded out.
 	let isFormCentered = $state(untrack(() => isEmpty));
 	let isFormMoving = false;
 	let formWrapper: HTMLElement | undefined = $state();
 	let chatScreenForm: ChatScreenForm | undefined = $state();
 	let activeErrorDialog = $derived(chatStore.errorDialogState);
 	let isServerLoading = $derived(serverStore.loading);
-	let hasPropsError = $derived(!!serverStore.error);
 	let isCurrentConversationLoading = $derived(chatStore.isLoading || chatStore.isStreaming());
 	let chatFormBottomPosition = $derived.by(() => {
 		if (!deviceStore.isMobile) return '1rem';
@@ -156,7 +162,7 @@
 	// The resize observer keeps it there while the list settles (lazy rows,
 	// syntax highlighting, images) without polling for a stable height.
 	async function handleMessagesReady(messageCount: number) {
-		if (messageCount === 0) return;
+		if (messageCount === 0 || showExplore) return;
 
 		const id = conversationsStore.activeConversation?.id ?? null;
 
@@ -227,7 +233,7 @@
 	}
 
 	$effect(() => {
-		if (isEmpty !== isFormCentered) untrack(() => void moveForm());
+		if (!IS_PICO_BUILD && isEmpty !== isFormCentered) untrack(() => void moveForm());
 	});
 
 	function handleErrorDialogOpenChange(open: boolean) {
@@ -245,7 +251,7 @@
 	}
 
 	$effect(() => {
-		stick.setEnabled(!settingsStore.config.disableAutoScroll);
+		stick.setEnabled(!showExplore && !settingsStore.config.disableAutoScroll);
 	});
 
 	$effect(() => {
@@ -266,9 +272,13 @@
 {:else}
 	<div
 		style:--chat-form-bottom-position={chatFormBottomPosition}
-		class="chat-screen flex grow flex-col min-h-[calc(100dvh-1rem)] md:min-h-[calc(100dvh-var(--chat-tabs-offset,0px))] px-4 md:py-0 {IS_PICO_BUILD
-			? 'pt-0'
-			: 'pt-12'} pb-48 md:pb-4"
+		class={[
+			'chat-screen flex grow flex-col px-4 md:py-0',
+			IS_PICO_BUILD ? 'pt-0' : 'pt-12',
+			showExplore
+				? 'h-[calc(100dvh-var(--chat-tabs-offset,0px))] pb-4 md:pb-4'
+				: 'min-h-[calc(100dvh-1rem)] md:min-h-[calc(100dvh-var(--chat-tabs-offset,0px))] pb-48 md:pb-4'
+		]}
 		ondragenter={dragAndDrop.dragHandlers.dragenter}
 		ondragleave={dragAndDrop.dragHandlers.dragleave}
 		ondragover={dragAndDrop.dragHandlers.dragover}
@@ -287,30 +297,39 @@
 			/>
 		{/if}
 
+		{#if showExplore}
+			<!-- New chat creates a fresh list even when both chats have no saved id. -->
+			{#key conversationsStore.activeConversation?.id ?? conversationsStore.activeMessages}
+				<ExplorePico onprompt={(prompt) => chatScreenForm?.useExample(prompt)} />
+			{/key}
+		{/if}
+
 		<!-- the scroll anchor that keeps the page at its bottom, see createStickToBottom -->
 		<div bind:this={stickPin} aria-hidden="true" class="stick-to-bottom-pin"></div>
 
 		<div
 			bind:this={formWrapper}
-			style:padding-top="var(--chat-form-padding-top)"
+			style:padding-top={showExplore ? '1rem' : 'var(--chat-form-padding-top)'}
 			class={[
-				// moves between the centered (empty chat) and bottomed positions with
-				// a fade, see moveForm. Its height in the page is the same in both
-				// (the padding stays, the desktop greeting floats above the form),
-				// so the messages never shift while it moves
-				'pointer-events-none md:sticky fixed mt-auto',
-				deviceStore.isStandalone
-					? 'bottom-6 right-4 left-4'
-					: deviceStore.isIOSSafari
-						? 'bottom-1 left-2 right-2'
-						: 'bottom-2 right-2 left-2',
-				'md:bottom-4',
-				isFormCentered
+				'pointer-events-none',
+				showExplore
+					? 'shrink-0 mb-auto w-full mx-auto max-w-[646px]'
+					: [
+							'md:sticky fixed mt-auto md:bottom-4',
+							deviceStore.isStandalone
+								? 'bottom-6 right-4 left-4'
+								: deviceStore.isIOSSafari
+									? 'bottom-1 left-2 right-2'
+									: 'bottom-2 right-2 left-2'
+						],
+				!IS_PICO_BUILD && isFormCentered
 					? 'md:translate-y-[calc(-50dvh+7rem)] 2xl:translate-y-[calc(-50dvh+4rem)]'
 					: ''
 			]}
 		>
-			<ChatScreenGreeting isEmpty={isFormCentered} />
+			{#if !IS_PICO_BUILD}
+				<ChatScreenGreeting isEmpty={isFormCentered} />
+			{/if}
 
 			<ChatScreenServerError />
 
@@ -319,7 +338,7 @@
 			{/if}
 
 			<div class="pointer-events-none flex flex-col gap-6 items-center w-full">
-				{#if !stick.atBottom && page.url.hash.includes(ROUTES.CHAT) && page.params.id}
+				{#if !showExplore && !stick.atBottom && page.url.hash.includes(ROUTES.CHAT) && page.params.id}
 					<ChatScreenActionScrollDown onclick={() => stick.scrollToBottom('smooth')} />
 				{/if}
 			</div>
