@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ChatMessagePicoToolFile from './ChatMessagePicoToolFile.svelte';
 	import PicoMcpApp from './PicoMcpApp.svelte';
 	import { Wrench } from '@lucide/svelte';
 	import { CollapsibleContentBlock } from '$lib/components/app';
@@ -10,7 +11,7 @@
 		ResponsesMcpCallItem,
 		ResponsesMcpItem
 	} from '$lib/types';
-	import { getMcpIconUrl, isMcpCallRunning, mcpCallErrorText } from '$lib/utils';
+	import { getMcpIconUrl, isMcpCallRunning, mcpCallErrorText, picoToolFiles } from '$lib/utils';
 	import { mode } from 'mode-watcher';
 
 	interface Props {
@@ -95,6 +96,10 @@
 	const subtitle = $derived(
 		!running && failedCount > 0 ? `${failedCount} failed` : isStreaming ? '' : undefined
 	);
+	// Files the tools sent show outside the collapsed details, in call order, each once.
+	const files = $derived([
+		...new Map(calls.flatMap(picoToolFiles).map((file) => [file.id, file])).values()
+	]);
 </script>
 
 <CollapsibleContentBlock
@@ -129,6 +134,14 @@
 		{/each}
 	</div>
 </CollapsibleContentBlock>
+
+{#if files.length > 0}
+	<div class="my-2 flex flex-col items-start gap-3">
+		{#each files as file (file.id)}
+			<ChatMessagePicoToolFile {conversationId} {file} />
+		{/each}
+	</div>
+{/if}
 
 {#if conversationId}
 	{#each calls as call (call.id)}

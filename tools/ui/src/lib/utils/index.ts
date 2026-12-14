@@ -383,6 +383,8 @@ export {
 	mcpCallErrorText,
 	mcpItemRuns,
 	picoMcpUrl,
+	picoToolFilePath,
+	picoToolFiles,
 	serializeStoredToolCalls,
 	splitStoredToolCalls,
 	unansweredApprovalRequests
