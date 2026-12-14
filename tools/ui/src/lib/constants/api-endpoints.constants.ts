@@ -33,6 +33,8 @@ export const API_SCHEDULED_TASKS = '/v1/scheduled_tasks';
 // Pico Server's notice of what it records about requests; POST records a dismissal
 export const API_PICO_RECORDING_NOTICE = '/v1/pico/recording_notice';
 
+export const API_PICO_DIAGNOSTIC_ISSUES = '/v1/pico/diagnostic_issues';
+
 export const API_TOOLS = {
 	EXECUTE: '/tools',
 	LIST: '/tools'
