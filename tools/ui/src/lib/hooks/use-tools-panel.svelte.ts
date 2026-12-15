@@ -1,7 +1,15 @@
 import { CLI_FLAGS } from '$lib/constants';
 import { ToolSource } from '$lib/enums';
-import { conversationsStore, mcpStore, toolsStore } from '$lib/stores';
+import {
+	chatStorageStore,
+	conversationsStore,
+	mcpStore,
+	serverStore,
+	settingsStore,
+	toolsStore
+} from '$lib/stores';
 import type { ToolEntry, ToolGroup } from '$lib/types';
+import { untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
 
 export interface UseToolsPanelReturn {
@@ -24,6 +32,20 @@ export interface UseToolsPanelReturn {
 	handleOpen(): void;
 }
 
+/** Refresh a visible picker when its saved chat or account changes. */
+export function useSchedulingTools(isOpen: () => boolean): void {
+	$effect(() => {
+		if (!isOpen() || !serverStore.isPicoServer) return;
+
+		const conversationId = conversationsStore.activeConversation?.id;
+
+		void settingsStore.config.apiKey;
+		void chatStorageStore.location;
+
+		untrack(() => void toolsStore.fetchSchedulingTools(conversationId));
+	});
+}
+
 /**
  * Shared reactive state and helpers for the tools panel UI.
  *
@@ -35,7 +57,8 @@ export interface UseToolsPanelReturn {
  * active conversation it edits that conversation's tool policy, on the
  * new-chat screen it edits the global defaults seeded into new conversations.
  */
-export function useToolsPanel(): UseToolsPanelReturn {
+export function useToolsPanel(isOpen: () => boolean): UseToolsPanelReturn {
+	useSchedulingTools(isOpen);
 	const expandedGroups = new SvelteSet<string>();
 	const groups = $derived(toolsStore.toolGroups);
 	// non-MCP groups are 1:1 with tool categories; MCP tools group per server

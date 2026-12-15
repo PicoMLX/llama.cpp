@@ -51,6 +51,7 @@ import type {
 	ResponsesMcpItem,
 	ResponsesMcpTool,
 	SettingsConfigType,
+	ToolEntry,
 	ToolExecutionResult
 } from '$lib/types';
 import type {
@@ -315,7 +316,8 @@ class AgenticStore {
 		messages: ApiChatMessageData[],
 		toolPolicy?: AgenticToolPolicy
 	): Promise<{ messages: ApiChatMessageData[]; tools: OpenAIToolDefinition[] }> {
-		const tools = await this.toolsFor(toolPolicy);
+		const entries = await this.toolsFor(toolPolicy);
+		const tools = Array.from(entries.values(), (entry) => entry.definition);
 
 		return {
 			messages: tools.length > 0 ? (toAgenticMessages(messages) as ApiChatMessageData[]) : messages,
@@ -346,17 +348,17 @@ class AgenticStore {
 		this.gates.clear(conversationId);
 
 		const agenticConfig = this.getConfig(settingsStore.config);
-		const tools = await this.toolsFor(toolPolicy);
-		const picoMcpTool = await this.picoToolFor(toolPolicy);
-		const listedPicoTools = toolsStore.picoTools;
+		const toolEntries = await this.toolsFor(toolPolicy);
+		const picoMcpTool = await this.picoToolFor(toolPolicy, options.storedChat?.conversationId);
+		const listedPicoTools = toolsStore.picoToolsFor(options.storedChat?.conversationId);
 
-		if (tools.length === 0 && !picoMcpTool?.allowed_tools.length) {
+		if (toolEntries.size === 0 && !picoMcpTool?.allowed_tools.length) {
 			return { handled: false };
 		}
 
 		const hasMcpServers = conversationsStore.preferences.policyEnabledServerIds().length > 0;
 
-		console.log(`[AgenticStore] Starting agentic flow with ${tools.length} tools`);
+		console.log(`[AgenticStore] Starting agentic flow with ${toolEntries.size} tools`);
 
 		const normalizedMessages: ApiChatMessageData[] =
 			await ChatService.normalizeMessagesForApi(messages);
@@ -382,7 +384,7 @@ class AgenticStore {
 				options,
 				picoMcpTool,
 				signal,
-				tools
+				toolEntries
 			});
 
 			return { handled: true };
@@ -428,7 +430,7 @@ class AgenticStore {
 			if (signal?.aborted) break;
 
 			const tool = listedTools.find((entry) => entry.name === request.name);
-			const current = toolsStore.getPicoTool(request.name);
+			const current = toolsStore.getPicoTool(request.name, conversationId);
 			const decision = await this.gates.requestPermission(
 				conversationId,
 				request.name,
@@ -445,7 +447,8 @@ class AgenticStore {
 					denyOnSteering: true,
 					details: request.arguments,
 					label: tool?.title ?? request.name,
-					permissionKey: toolsStore.getPicoToolKey(request.name)
+					permissionKey: toolsStore.getPicoToolKey(request.name),
+					source: ToolSource.PICO
 				}
 			);
 
@@ -494,7 +497,7 @@ class AgenticStore {
 		conversationId: string;
 		messages: ApiChatMessageData[];
 		options: AgenticFlowOptions;
-		tools: ReturnType<typeof toolsStore.getEnabledToolsForLLM>;
+		toolEntries: Map<string, ToolEntry>;
 		listedPicoTools: PicoToolInfo[];
 		picoMcpTool: ResponsesMcpTool | null;
 		agenticConfig: AgenticConfig;
@@ -510,8 +513,9 @@ class AgenticStore {
 			options,
 			picoMcpTool,
 			signal,
-			tools
+			toolEntries
 		} = params;
+		const tools = Array.from(toolEntries.values(), (entry) => entry.definition);
 		const {
 			createAssistantMessage,
 			createToolResultMessage,
@@ -846,14 +850,16 @@ class AgenticStore {
 				}
 
 				const toolName = toolCall.function.name;
-				const serverLabel = toolsStore.getToolServerLabel(toolName);
-				// Ask for permission before executing the tool
-				const permission = await this.gates.requestPermission(
-					conversationId,
-					toolName,
-					serverLabel,
-					signal
-				);
+				const entry = toolEntries.get(toolName);
+				const permission =
+					entry &&
+					(await this.gates.requestPermission(
+						conversationId,
+						toolName,
+						toolsStore.getEntryServerLabel(entry),
+						signal,
+						{ details: toolCall.function.arguments, permissionKey: entry.key, source: entry.source }
+					));
 
 				// Yield to allow Svelte to flush the UI update (hide permission dialog)
 				await new Promise((r) => setTimeout(r, 0));
@@ -865,7 +871,6 @@ class AgenticStore {
 				}
 
 				const toolStartTime = performance.now();
-				const toolSource = toolsStore.getToolSource(toolName);
 
 				let result = '';
 				let toolSuccess = true;
@@ -876,13 +881,16 @@ class AgenticStore {
 				// Cleared unconditionally below.
 				this.updateSession(conversationId, { executingToolCallId: toolCall.id });
 
-				if (permission === ToolPermissionDecision.DENY) {
+				if (!entry) {
+					result = 'This tool is not available for this request.';
+					toolSuccess = false;
+				} else if (permission === ToolPermissionDecision.DENY) {
 					result = 'Tool execution was denied by the user.';
 					toolSuccess = false;
 				} else {
 					try {
 						if (
-							toolSource === ToolSource.SERVER &&
+							entry.source === ToolSource.SERVER &&
 							toolName === BuiltInTool.SERVER_EXEC_SHELL_COMMAND &&
 							createToolResultMessage &&
 							updateToolResultMessage
@@ -914,7 +922,7 @@ class AgenticStore {
 								}
 							}
 							result = accumulated;
-						} else if (toolSource === ToolSource.SERVER) {
+						} else if (entry.source === ToolSource.SERVER) {
 							const args = this.parseToolArguments(toolCall.function.arguments);
 							const cwd = conversationsStore.activeConversation?.cwd;
 							const executionResult = await ToolsService.executeTool(toolName, args, signal, cwd);
@@ -922,7 +930,7 @@ class AgenticStore {
 							result = executionResult.content;
 
 							if (executionResult.isError) toolSuccess = false;
-						} else if (toolSource === ToolSource.BROWSER) {
+						} else if (entry.source === ToolSource.BROWSER) {
 							const args = this.parseToolArguments(toolCall.function.arguments);
 
 							let executionResult: ToolExecutionResult;
@@ -948,14 +956,16 @@ class AgenticStore {
 							result = executionResult.content;
 
 							if (executionResult.isError) toolSuccess = false;
-						} else {
+						} else if (entry.source === ToolSource.MCP && entry.serverId) {
 							const mcpCall: MCPToolCall = {
 								function: { arguments: toolCall.function.arguments, name: toolName },
 								id: toolCall.id
 							};
-							const executionResult = await mcpStore.executeTool(mcpCall, signal);
+							const executionResult = await mcpStore.executeTool(mcpCall, signal, entry.serverId);
 
 							result = executionResult.content;
+						} else {
+							throw new Error(`No executor is configured for ${toolName}.`);
 						}
 					} catch (error) {
 						if (isAbortError(error)) {
@@ -1194,22 +1204,33 @@ class AgenticStore {
 	}
 
 	/** Refresh Pico's tools before each tool-enabled chat send. */
-	private async picoToolFor(toolPolicy?: AgenticToolPolicy): Promise<ResponsesMcpTool | null> {
+	private async picoToolFor(
+		toolPolicy?: AgenticToolPolicy,
+		conversationId?: string
+	): Promise<ResponsesMcpTool | null> {
 		if (!serverStore.isPicoServer || !this.getConfig(settingsStore.config).enabled) return null;
 
 		const disabledCategories = new Set(
 			toolPolicy?.disabledToolCategories ?? toolsStore.disabledToolCategories
 		);
 
-		if (!disabledCategories.has(ToolSource.PICO) && !(await toolsStore.fetchPicoTools())) {
-			toast.warning('Could not refresh Pico tools. This message will run without them.');
+		if (!disabledCategories.has(ToolSource.PICO)) {
+			const [listed] = await Promise.all([
+				toolsStore.fetchPicoTools(),
+				toolsStore.fetchSchedulingTools(conversationId)
+			]);
 
-			return null;
+			if (!listed) {
+				toast.warning('Could not refresh Pico tools. This message will run without them.');
+
+				return null;
+			}
 		}
 
 		return toolsStore.getPicoMcpTool(
 			new Set(toolPolicy?.disabledTools ?? toolsStore.disabledTools),
-			disabledCategories
+			disabledCategories,
+			conversationId
 		);
 	}
 
@@ -1222,7 +1243,7 @@ class AgenticStore {
 	 * policies never re-initializes connections; a caller without a policy
 	 * falls back to the global defaults.
 	 */
-	private async toolsFor(toolPolicy?: AgenticToolPolicy): Promise<OpenAIToolDefinition[]> {
+	private async toolsFor(toolPolicy?: AgenticToolPolicy): Promise<Map<string, ToolEntry>> {
 		if (
 			toolsStore.serverTools.length === 0 &&
 			!toolsStore.loading &&
@@ -1231,7 +1252,7 @@ class AgenticStore {
 			await toolsStore.fetchServerTools();
 		}
 
-		if (!this.getConfig(settingsStore.config).enabled) return [];
+		if (!this.getConfig(settingsStore.config).enabled) return new Map();
 
 		const disabledTools = new Set(toolPolicy?.disabledTools ?? toolsStore.disabledTools);
 		const disabledToolCategories = new Set(
@@ -1246,7 +1267,7 @@ class AgenticStore {
 			}
 		}
 
-		return toolsStore.getEnabledToolsForLLM(disabledTools, disabledToolCategories);
+		return toolsStore.getEnabledToolEntries(disabledTools, disabledToolCategories);
 	}
 
 	private updateSession(conversationId: string, update: Partial<AgenticSession>): void {

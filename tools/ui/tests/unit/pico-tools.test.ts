@@ -3,6 +3,7 @@ import { MCPService } from '$lib/services/mcp.service';
 import { OpenResponsesService } from '$lib/services/open-responses';
 import { ToolsService } from '$lib/services/tools.service';
 import { AgenticGates } from '$lib/stores/agentic/gates.svelte';
+import { mcpStore } from '$lib/stores/mcp/index.svelte';
 import { permissionsStore } from '$lib/stores/permissions.svelte';
 import { serverStore } from '$lib/stores/server.svelte';
 import { settingsStore } from '$lib/stores/settings/index.svelte';
@@ -209,6 +210,98 @@ describe('Pico MCP stream items', () => {
 		});
 
 		expect(onMcpItems).toHaveBeenCalledWith([{ ...weatherCall, content_offset: 0 }]);
+	});
+});
+
+describe('tool permissions', () => {
+	it('uses the enabled source for both the advertised schema and the MCP connection', async () => {
+		const name = 'get_datetime';
+		const connection = (description: string) =>
+			({ tools: [{ description, name }] }) as unknown as MCPConnection;
+		const connections = mcpStore.getConnections();
+		const first = connection('First MCP clock');
+		const second = connection('Second MCP clock');
+
+		connections.set('clock-a', first);
+		connections.set('clock-b', second);
+		try {
+			expect(toolsStore.getEnabledToolEntries().get(name)?.key).toBe('browser:get_datetime');
+
+			const enabled = toolsStore.getEnabledToolEntries(
+				new Set(['browser:get_datetime', 'mcp-clock-a:get_datetime']),
+				new Set()
+			);
+			const entry = enabled.get(name);
+
+			expect(entry?.key).toBe('mcp-clock-b:get_datetime');
+			expect(entry?.definition.function.description).toBe('Second MCP clock');
+			const call = vi
+				.spyOn(MCPService, 'callTool')
+				.mockResolvedValue({ content: 'second', isError: false });
+
+			await mcpStore.executeTool(
+				{ function: { arguments: '{}', name }, id: 'clock-call' },
+				undefined,
+				entry?.serverId
+			);
+			expect(call).toHaveBeenCalledWith(second, { arguments: {}, name }, undefined);
+		} finally {
+			connections.delete('clock-a');
+			connections.delete('clock-b');
+		}
+	});
+
+	it('keeps a server-wide grant on one connection when two servers share a label', async () => {
+		const connections = mcpStore.getConnections();
+		const tools = [{ name: 'read' }, { name: 'write' }];
+
+		vi.spyOn(mcpStore, 'getServerDisplayName').mockReturnValue('Shared name');
+		connections.set('first', { tools } as unknown as MCPConnection);
+		connections.set('second', { tools } as unknown as MCPConnection);
+		try {
+			const gates = new AgenticGates();
+			const decision = gates.requestPermission('conv-1', 'read', 'Shared name', undefined, {
+				permissionKey: 'mcp-second:read',
+				source: ToolSource.MCP
+			});
+
+			gates.resolvePermission('conv-1', ToolPermissionDecision.ALWAYS_SERVER);
+			await decision;
+			for (const { name } of tools) {
+				expect(permissionsStore.hasTool(`mcp-first:${name}`)).toBe(false);
+				expect(permissionsStore.hasTool(`mcp-second:${name}`)).toBe(true);
+			}
+		} finally {
+			for (const id of ['first', 'second']) {
+				connections.delete(id);
+				for (const { name } of tools) permissionsStore.revokeTool(`mcp-${id}:${name}`);
+			}
+		}
+	});
+
+	it('reads the browser clock without prompting or saving a user grant', async () => {
+		const gates = new AgenticGates();
+		const decision = gates.requestPermission('conv-1', 'get_datetime', 'Browser Tools');
+
+		expect(gates.getPendingPermissionRequest('conv-1')).toBeNull();
+		expect(await decision).toBe(ToolPermissionDecision.ONCE);
+		expect(permissionsStore.hasTool('browser:get_datetime')).toBe(false);
+	});
+
+	it.each([
+		['get_datetime', 'pico:get_datetime'],
+		['get_datetime', 'server:get_datetime'],
+		['get_datetime', 'mcp-another:get_datetime'],
+		['run_javascript', 'browser:run_javascript']
+	])('still prompts for %s with permission key %s', async (toolName, permissionKey) => {
+		const gates = new AgenticGates();
+		const decision = gates.requestPermission('conv-1', toolName, 'Tools', undefined, {
+			permissionKey
+		});
+
+		expect(gates.getPendingPermissionRequest('conv-1')?.toolName).toBe(toolName);
+		gates.resolvePermission('conv-1', ToolPermissionDecision.DENY);
+		expect(await decision).toBe(ToolPermissionDecision.DENY);
 	});
 });
 

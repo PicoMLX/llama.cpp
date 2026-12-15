@@ -16,6 +16,7 @@ import type {
 	DatabaseMessageExtraImageFile
 } from './database';
 import type { ResponsesMcpItem } from './pico-tools';
+import type { SettingsChatServiceOptions } from './settings';
 import type { MessageRole, ToolSource } from '$lib/enums';
 import { AgenticSectionType, ContinueIntentKind, ToolCallType } from '$lib/enums';
 
@@ -95,6 +96,7 @@ export interface AgenticSession {
 
 /** A tool call waiting for the user's decision; `label` and `details` replace the raw name in the prompt, e.g. a Pico tool's title and arguments. */
 export interface AgenticPermissionRequest {
+	source?: ToolSource;
 	toolName: string;
 	serverLabel: string;
 	label?: string;
@@ -176,6 +178,7 @@ export interface AgenticFlowCallbacks {
  * Options for agentic flow execution
  */
 export interface AgenticFlowOptions {
+	storedChat?: SettingsChatServiceOptions['storedChat'];
 	stream?: boolean;
 	model?: string;
 	temperature?: number;

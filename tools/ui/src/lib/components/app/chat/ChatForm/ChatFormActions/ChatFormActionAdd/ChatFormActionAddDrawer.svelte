@@ -77,7 +77,7 @@
 			.filter((modality) => modality !== undefined)
 	);
 
-	const toolsPanel = useToolsPanel();
+	const toolsPanel = useToolsPanel(() => drawerOpen && toolsExpanded);
 
 	function openDrawer() {
 		if (toolsExpanded) void toolsStore.fetchPicoTools();

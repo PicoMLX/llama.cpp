@@ -2,17 +2,15 @@
 	import { ChevronDown, ShieldQuestion } from '@lucide/svelte';
 	import { ChatMessageActionCard, ChatMessageActionCardScheduledTask } from '$lib/components/app';
 	import { Button, buttonVariants } from '$lib/components/ui/button';
-	import * as ButtonGroup from '$lib/components/ui/button-group';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
-	import { cn } from '$lib/components/ui/utils';
 	import { TOOL_SERVER_LABELS } from '$lib/constants';
 	import { ToolPermissionDecision, ToolSource } from '$lib/enums';
-	import { toolsStore } from '$lib/stores';
-	import { isPicoSchedulingTool, parseScheduledTaskArguments } from '$lib/utils';
+	import { getToolUi, isPicoSchedulingTool, parseScheduledTaskArguments } from '$lib/utils';
 
 	interface Props {
 		toolName: string;
 		serverLabel: string;
+		source?: ToolSource;
 		/** Shown instead of the tool name, e.g. a Pico tool's title */
 		label?: string;
 		/** What the call will do, e.g. its arguments */
@@ -22,23 +20,84 @@
 		onDecision: (decision: ToolPermissionDecision) => void;
 	}
 
-	let { alwaysAsk = false, details, label, onDecision, serverLabel, toolName }: Props = $props();
+	let {
+		alwaysAsk = false,
+		details,
+		label,
+		onDecision,
+		serverLabel,
+		source,
+		toolName
+	}: Props = $props();
 
-	const displayName = $derived(label ?? toolName);
-	// a Pico call that makes or changes a scheduled task, in words
+	const providerName = $derived(
+		serverLabel ||
+			(source === ToolSource.SERVER || source === ToolSource.CUSTOM
+				? TOOL_SERVER_LABELS[source]
+				: 'MCP Tools')
+	);
 	const scheduledTaskArgs = $derived(
-		serverLabel === TOOL_SERVER_LABELS[ToolSource.PICO] && isPicoSchedulingTool(toolName)
+		source === ToolSource.PICO && isPicoSchedulingTool(toolName)
 			? parseScheduledTaskArguments(details)
 			: null
 	);
-	const formattedDetails = $derived.by(() => {
-		if (!details || details === '{}') return '';
+	const destination = $derived.by(() => {
+		if (source !== ToolSource.PICO) return null;
+
+		if (toolName === 'reminders_create') return 'Apple Reminders';
+
+		if (toolName === 'calendar_create') return 'Calendar';
+
+		return null;
+	});
+	const args = $derived.by(() => {
+		if (!details || details === '{}') return { formatted: '', title: '' };
 
 		try {
-			return JSON.stringify(JSON.parse(details), null, 2);
+			const parsed: unknown = JSON.parse(details);
+
+			if (
+				destination &&
+				parsed &&
+				typeof parsed === 'object' &&
+				'title' in parsed &&
+				typeof parsed.title === 'string' &&
+				parsed.title.trim()
+			) {
+				const { title, ...otherArgs } = parsed;
+
+				return {
+					formatted: Object.keys(otherArgs).length ? JSON.stringify(otherArgs, null, 2) : '',
+					title: title.trim()
+				};
+			}
+
+			return { formatted: JSON.stringify(parsed, null, 2), title: '' };
 		} catch {
-			return details;
+			return { formatted: details, title: '' };
 		}
+	});
+	const question = $derived.by(() => {
+		if (destination) {
+			const item = args.title
+				? `“${args.title}”`
+				: destination === 'Calendar'
+					? 'an event'
+					: 'a reminder';
+
+			return `Add ${item} to ${destination}?`;
+		}
+
+		const builtIn = getToolUi(toolName);
+
+		if (builtIn && builtIn.source === source) return `${builtIn.label}?`;
+
+		const name =
+			label && label !== toolName
+				? label
+				: toolName.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2');
+
+		return `Run “${name}”?`;
 	});
 </script>
 
@@ -47,73 +106,44 @@
 		{#if scheduledTaskArgs}
 			<ChatMessageActionCardScheduledTask args={scheduledTaskArgs} {toolName} />
 		{:else}
-			Allow use of <span class="font-semibold">{displayName}</span>{#if serverLabel}
-				&nbsp;from <span class="font-semibold">{serverLabel}</span>{/if}?
-			{#if formattedDetails}
+			<span class="font-medium">{question}</span>
+
+			{#if serverLabel}
+				<span class="mt-0.5 block text-xs text-muted-foreground">From {serverLabel}</span>
+			{/if}
+
+			{#if args.formatted}
 				<pre
-					class="mt-1 max-h-40 overflow-auto text-xs whitespace-pre-wrap text-muted-foreground">{formattedDetails}</pre>
+					class="mt-1 max-h-40 overflow-auto text-xs whitespace-pre-wrap text-muted-foreground">{args.formatted}</pre>
 			{/if}
 		{/if}
 	{/snippet}
 
 	{#snippet actions()}
-		{#if alwaysAsk}
-			<Button onclick={() => onDecision(ToolPermissionDecision.ONCE)} size="sm" variant="secondary">
-				Allow
-			</Button>
-		{:else}
+		<Button onclick={() => onDecision(ToolPermissionDecision.ONCE)} size="sm">
+			{alwaysAsk ? 'Allow' : 'Allow once'}
+		</Button>
+
+		<Button onclick={() => onDecision(ToolPermissionDecision.DENY)} size="sm" variant="outline">
+			Deny
+		</Button>
+
+		{#if !alwaysAsk}
 			<DropdownMenu.Root>
-				<ButtonGroup.Root class="overflow-hidden rounded-md shadow-sm">
-					<Button
-						class="!rounded-r-none !shadow-none"
-						onclick={() => onDecision(ToolPermissionDecision.ONCE)}
-						size="sm"
-						variant="secondary"
-					>
-						Allow once
-					</Button>
+				<DropdownMenu.Trigger class={buttonVariants({ size: 'sm', variant: 'ghost' })}>
+					More options <ChevronDown aria-hidden="true" />
+				</DropdownMenu.Trigger>
 
-					<ButtonGroup.Separator />
-
-					<DropdownMenu.Trigger
-						aria-label="More allow options"
-						class={cn(
-							buttonVariants({ size: 'sm', variant: 'secondary' }),
-							'inline-flex cursor-pointer items-center !rounded-l-none !shadow-none !px-2'
-						)}
-					>
-						<ChevronDown class="h-3.5 w-3.5" />
-					</DropdownMenu.Trigger>
-				</ButtonGroup.Root>
-
-				<DropdownMenu.Content align="start" class="min-w-[8rem]">
+				<DropdownMenu.Content align="start">
 					<DropdownMenu.Item onclick={() => onDecision(ToolPermissionDecision.ALWAYS)}>
-						Always allow <pre>{displayName}</pre>
-						tool
+						Always allow this tool
 					</DropdownMenu.Item>
 
-					{#if serverLabel}
-						<DropdownMenu.Item onclick={() => onDecision(ToolPermissionDecision.ALWAYS_SERVER)}>
-							Always allow all tools from {serverLabel}
-						</DropdownMenu.Item>
-					{:else}
-						{@const source = toolsStore.getToolSource(toolName)}
-						{@const providerName =
-							source === ToolSource.SERVER
-								? TOOL_SERVER_LABELS[ToolSource.SERVER]
-								: source === ToolSource.CUSTOM
-									? TOOL_SERVER_LABELS[ToolSource.CUSTOM]
-									: 'MCP Tools'}
-						<DropdownMenu.Item onclick={() => onDecision(ToolPermissionDecision.ALWAYS_SERVER)}>
-							Approve all tools from {providerName}
-						</DropdownMenu.Item>
-					{/if}
+					<DropdownMenu.Item onclick={() => onDecision(ToolPermissionDecision.ALWAYS_SERVER)}>
+						Always allow all tools from {providerName}
+					</DropdownMenu.Item>
 				</DropdownMenu.Content>
 			</DropdownMenu.Root>
 		{/if}
-
-		<Button onclick={() => onDecision(ToolPermissionDecision.DENY)} size="sm" variant="destructive">
-			Deny
-		</Button>
 	{/snippet}
 </ChatMessageActionCard>

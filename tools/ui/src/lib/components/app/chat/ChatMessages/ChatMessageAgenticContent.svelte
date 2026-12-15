@@ -311,6 +311,7 @@
 			label={visiblePermission.label}
 			onDecision={handlePermission}
 			serverLabel={visiblePermission.serverLabel}
+			source={visiblePermission.source}
 			toolName={visiblePermission.toolName}
 		/>
 	{/if}

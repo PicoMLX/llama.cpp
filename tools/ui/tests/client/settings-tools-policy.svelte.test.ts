@@ -67,6 +67,30 @@ describe('SettingsChatToolsTab', () => {
 		expect(toolsStore.isToolEnabled(TOOL_KEY)).toBe(true);
 	});
 
+	it('shows the browser clock as always allowed and keeps its Enabled switch editable', async () => {
+		const screen = render(SettingsChatToolsTab);
+
+		await screen.getByRole('button', { name: /Browser/ }).click();
+
+		const permission = screen.getByRole('checkbox', { name: 'Never asks' });
+
+		await expect.element(permission).toBeChecked();
+		await expect.element(permission).toBeDisabled();
+
+		const row = screen.getByText('Current time').element().closest('.rounded');
+		const enabled = row?.querySelector<HTMLElement>('[role="checkbox"]');
+
+		if (!enabled) throw new Error('Missing clock enablement control');
+
+		enabled.click();
+		try {
+			expect(toolsStore.isToolEnabled('browser:get_datetime')).toBe(false);
+			await expect.element(permission).toBeChecked();
+		} finally {
+			toolsStore.setToolEnabled('browser:get_datetime', true);
+		}
+	});
+
 	it('shows a Pico tool that Pico lists as always asking as always asking', async () => {
 		const query = toolsStore.getPicoToolKey('mcp__filemaker__execute_filemaker_sql');
 
@@ -94,36 +118,26 @@ describe('SettingsChatToolsTab', () => {
 		}
 	});
 
-	it('shows the Pico tools that make or change a scheduled task as always asking', async () => {
-		const schedule = toolsStore.getPicoToolKey('schedule_task');
+	it('shows a saved Always allow choice for an ordinary Pico tool', async () => {
+		const key = toolsStore.getPicoToolKey('reminders_create');
 
-		listPicoTools([
-			{ approvalRequired: true, name: 'schedule_task', title: 'Schedule Task' },
-			{ approvalRequired: true, name: 'reminders_create', title: 'Create Reminder' }
-		]);
-		permissionsStore.allowTool(schedule);
-		permissionsStore.allowTool(toolsStore.getPicoToolKey('reminders_create'));
+		listPicoTools([{ approvalRequired: true, name: 'reminders_create', title: 'Create Reminder' }]);
+		permissionsStore.allowTool(key);
 
 		try {
 			const screen = render(SettingsChatToolsTab);
 
 			await screen.getByText('Pico', { exact: true }).click();
+			const row = screen
+				.getByText('Create Reminder', { exact: true })
+				.element()
+				.closest('.rounded');
 
-			const alwaysAsks = screen.getByRole('checkbox', { name: 'Always asks' });
-
-			await expect.element(alwaysAsks).toBeDisabled();
-			await expect.element(alwaysAsks).not.toBeChecked();
-			// another Pico tool keeps the user's Always allow
-			const reminderRow = screen.getByText('Create Reminder').element().closest('.rounded');
-
-			expect(
-				[...(reminderRow?.querySelectorAll('[role="checkbox"]') ?? [])]
-					.at(-1)
-					?.getAttribute('aria-checked')
-			).toBe('true');
+			expect(row?.querySelectorAll('[role="checkbox"]')[1]?.getAttribute('aria-checked')).toBe(
+				'true'
+			);
 		} finally {
-			permissionsStore.revokeTool(schedule);
-			permissionsStore.revokeTool(toolsStore.getPicoToolKey('reminders_create'));
+			permissionsStore.revokeTool(key);
 		}
 	});
 });

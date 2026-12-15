@@ -46,6 +46,7 @@ import type {
 	ExportedConversation
 } from '$lib/types/database';
 import type { Group } from '$lib/types/groups';
+import type { PicoToolInfo } from '$lib/types/pico-tools';
 import { apiDelete, ApiError, apiFetch, type ApiFetchOptions, apiPost } from '$lib/utils/api-fetch';
 import { extractSseDataPayload, splitSseRecords } from '$lib/utils/sse';
 import { uuid } from '$lib/utils/uuid';
@@ -628,6 +629,16 @@ export class ServerChatStore implements ChatStore {
 		return list.data;
 	}
 
+	/** Scheduling tools available to this account in a saved chat. Older servers omit this route. */
+	async listSchedulingTools(convId: string): Promise<PicoToolInfo[]> {
+		const list = await apiFetch<{ data: PicoToolInfo[] }>(
+			`${conversationPath(convId)}/scheduling_tools`,
+			this.auth
+		);
+
+		return Array.isArray(list.data) ? list.data : [];
+	}
+
 	async setConversationsGroup(ids: string[], groupId: string | null): Promise<void> {
 		// joining a group unpins, as in this browser's database
 		await Promise.all(
@@ -712,6 +723,10 @@ export class ServerChatStore implements ChatStore {
 
 			this.trackVersion(id, updated.version);
 		});
+	}
+
+	usesApiKey(apiKey: string): boolean {
+		return this.auth.headers?.[HEADERS.AUTHORIZATION] === `${HEADERS.BEARER}${apiKey}`;
 	}
 
 	async versionForEdit(record: { id: string; version?: number }): Promise<number | undefined> {
