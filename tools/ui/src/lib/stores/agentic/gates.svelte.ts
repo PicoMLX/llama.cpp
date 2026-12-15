@@ -7,6 +7,7 @@
  * resolvePermission/resolveContinue. Owned by agenticStore, no host coupling.
  */
 
+import { BROWSER_DATETIME_PERMISSION_KEY } from '$lib/constants';
 import { ToolPermissionDecision } from '$lib/enums';
 // direct imports between stores, not via the barrel, to avoid circular deps
 import { permissionsStore } from '$lib/stores/permissions.svelte';
@@ -140,17 +141,18 @@ export class AgenticGates {
 		toolName: string,
 		serverLabel: string,
 		signal?: AbortSignal,
-		prompt: {
-			label?: string;
-			details?: string;
+		prompt: Omit<AgenticPermissionRequest, 'toolName' | 'serverLabel'> & {
 			permissionKey?: string;
 			denyOnSteering?: boolean;
-			alwaysAsk?: boolean;
 		} = {}
 	): Promise<ToolPermissionDecision> {
 		const permissionKey = prompt.permissionKey ?? toolsStore.getPermissionKey(toolName);
 
-		if (!prompt.alwaysAsk && permissionKey && permissionsStore.hasTool(permissionKey)) {
+		if (
+			!prompt.alwaysAsk &&
+			permissionKey &&
+			(permissionKey === BROWSER_DATETIME_PERMISSION_KEY || permissionsStore.hasTool(permissionKey))
+		) {
 			return ToolPermissionDecision.ONCE;
 		}
 
@@ -163,6 +165,7 @@ export class AgenticGates {
 			details: prompt.details,
 			label: prompt.label,
 			serverLabel,
+			source: prompt.source,
 			toolName
 		});
 
@@ -184,16 +187,19 @@ export class AgenticGates {
 				if (decision === ToolPermissionDecision.ALWAYS && permissionKey) {
 					permissionsStore.allowTool(permissionKey);
 				} else if (decision === ToolPermissionDecision.ALWAYS_SERVER) {
-					// by entry, not name, so a tool that shares a name with another source keeps its own key
-					const serverToolKeys = toolsStore.allTools
-						.filter((t) =>
-							t.serverName
-								? t.serverName === serverLabel
-								: toolsStore.getEntryServerLabel(t) === serverLabel
-						)
-						.map((t) => t.key);
+					// Different servers can share a display name. Grant only the selected provider.
+					const entries = toolsStore.getToolsFor(conversationId);
+					const selected = entries.find((entry) => entry.key === permissionKey);
 
-					permissionsStore.allowTools(serverToolKeys);
+					if (selected) {
+						const serverToolKeys = entries
+							.filter(
+								(entry) => entry.source === selected.source && entry.serverId === selected.serverId
+							)
+							.map((entry) => entry.key);
+
+						permissionsStore.allowTools(serverToolKeys);
+					}
 				}
 
 				resolve(decision);

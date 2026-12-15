@@ -6,13 +6,15 @@ import '../../src/app.css';
 import { MockConversationsServer } from '../fixtures/mock-conversations-server';
 import approvalStream from '../unit/fixtures/open-responses/openai-mcp-approval.sse?raw';
 import PicoChatScreenHarness from './components/PicoChatScreenHarness.svelte';
+import SettingsChatToolsTab from '$lib/components/app/settings/SettingsChat/SettingsChatToolsTab.svelte';
 import { API_SCHEDULED_TASKS, CHAT_STORAGE_LOCALSTORAGE_KEY, IS_PICO_BUILD } from '$lib/constants';
 import {
 	ChatStorageLocation,
 	MessageRole,
 	MessageType,
 	ScheduledTaskKind,
-	ServerRole
+	ServerRole,
+	ToolSource
 } from '$lib/enums';
 import { DatabaseService } from '$lib/services/database.service';
 import { ToolsService } from '$lib/services/tools.service';
@@ -25,7 +27,12 @@ import { scheduledTasksStore } from '$lib/stores/scheduled-tasks.svelte';
 import { serverStore } from '$lib/stores/server.svelte';
 import { settingsStore } from '$lib/stores/settings/index.svelte';
 import { toolsStore } from '$lib/stores/tools.svelte';
-import type { ApiLlamaCppServerProps, ApiScheduledTask, PicoToolInfo } from '$lib/types';
+import type {
+	ApiLlamaCppServerProps,
+	ApiScheduledTask,
+	PicoToolInfo,
+	ResponsesMcpTool
+} from '$lib/types';
 import { describeRepeat, formatTaskTime } from '$lib/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
@@ -41,10 +48,23 @@ vi.mock('$app/navigation', async (importOriginal) => ({
 }));
 
 const MODEL = 'Qwen3-8B';
-const PICO_TOOLS: PicoToolInfo[] = [
-	{ approvalRequired: true, name: 'schedule_task', title: 'Schedule Task' },
-	{ approvalRequired: true, name: 'edit_scheduled_task', title: 'Edit Scheduled Task' }
+const SCHEDULING_TOOLS: PicoToolInfo[] = [
+	{ approvalRequired: false, name: 'cancel_scheduled_task', title: 'Cancel Scheduled Task' },
+	{
+		approvalRequired: false,
+		name: 'list_scheduled_tasks',
+		readOnly: true,
+		title: 'Scheduled Tasks'
+	},
+	{ alwaysAsks: true, approvalRequired: true, name: 'schedule_task', title: 'Schedule Task' },
+	{
+		alwaysAsks: true,
+		approvalRequired: true,
+		name: 'edit_scheduled_task',
+		title: 'Edit Scheduled Task'
+	}
 ];
+const APPROVAL_FREE_TOOLS = ['weather_current', 'cancel_scheduled_task', 'list_scheduled_tasks'];
 const POSTED_ID = '00000000-0000-4000-8000-0000000000a1';
 const LATE_ID = '00000000-0000-4000-8000-0000000000a2';
 const FAILED_ID = '00000000-0000-4000-8000-0000000000a3';
@@ -179,6 +199,7 @@ const atBottom = () =>
 beforeEach(async () => {
 	await page.viewport(1280, 700);
 	server = new MockConversationsServer();
+	server.schedulingTools = SCHEDULING_TOOLS;
 	clock = Date.now() - 3_600_000;
 	responseBodies = [];
 	streams = [];
@@ -237,7 +258,9 @@ beforeEach(async () => {
 	vi.spyOn(modelsStore, 'fetch').mockResolvedValue();
 	vi.spyOn(modelsStore.status, 'ensureLoaded').mockResolvedValue();
 	vi.spyOn(modelsStore.status, 'load').mockResolvedValue();
-	vi.spyOn(ToolsService, 'listPicoTools').mockResolvedValue(PICO_TOOLS);
+	vi.spyOn(ToolsService, 'listPicoTools').mockResolvedValue([
+		{ approvalRequired: false, name: 'weather_current', title: 'Current Weather' }
+	]);
 	localStorage.removeItem(CHAT_STORAGE_LOCALSTORAGE_KEY);
 	conversationsStore.clearActiveConversation();
 	conversationsStore.conversations = [];
@@ -253,7 +276,7 @@ afterEach(async () => {
 		chatStore.dismissResponseError(activeId);
 	}
 
-	for (const name of PICO_TOOLS.map((tool) => tool.name)) {
+	for (const name of SCHEDULING_TOOLS.map((tool) => tool.name)) {
 		permissionsStore.revokeTool(toolsStore.getPicoToolKey(name));
 	}
 
@@ -270,6 +293,143 @@ afterEach(async () => {
 	serverStore.clear();
 	localStorage.removeItem(CHAT_STORAGE_LOCALSTORAGE_KEY);
 	vi.restoreAllMocks();
+});
+
+function picoTool(turn: number): ResponsesMcpTool {
+	return (responseBodies[turn].tools as ResponsesMcpTool[]).find(
+		(tool) => tool.type === 'mcp' && tool.server_label === 'pico'
+	)!;
+}
+
+describe('discovering scheduling tools for a saved chat', () => {
+	it('offers scheduling on the first send and respects the chat’s tool choices', async () => {
+		permissionsStore.allowTools(['pico:schedule_task', 'pico:edit_scheduled_task']);
+		const screen = render(PicoChatScreenHarness);
+
+		await send(screen, 'Remind me about the pizza');
+		await vi.waitFor(() => expect(responseBodies).toHaveLength(1));
+		await vi.waitFor(isIdle);
+
+		const chatId = conversationsStore.activeConversation!.id;
+		const catalog = server.requests.find(
+			(request) =>
+				request.method === 'GET' && request.path === `/v1/conversations/${chatId}/scheduling_tools`
+		);
+
+		expect(catalog?.headers.get('Authorization')).toBe('Bearer pico-scheduled-tasks-key');
+		expect(new Set(picoTool(0).allowed_tools)).toEqual(
+			new Set([...APPROVAL_FREE_TOOLS, 'schedule_task', 'edit_scheduled_task'])
+		);
+
+		expect(new Set(picoTool(0).require_approval?.never.tool_names)).toEqual(
+			new Set(APPROVAL_FREE_TOOLS)
+		);
+		const settings = render(SettingsChatToolsTab);
+
+		await settings.getByRole('button', { name: /Pico/ }).click();
+		const scheduleRow = settings
+			.getByText('Schedule Task', { exact: true })
+			.element()
+			.closest('.rounded');
+		const enabled = scheduleRow?.querySelector<HTMLElement>('[role="checkbox"]');
+		const alwaysAsks = scheduleRow?.querySelector<HTMLButtonElement>('[aria-label="Always asks"]');
+
+		expect(alwaysAsks?.disabled).toBe(true);
+		expect(alwaysAsks?.getAttribute('aria-checked')).toBe('false');
+
+		if (!enabled) throw new Error('Missing schedule tool checkbox');
+
+		enabled.click();
+		await vi.waitFor(() =>
+			expect(conversationsStore.preferences.isToolEnabled('pico:schedule_task')).toBe(false)
+		);
+		await settings.unmount();
+		await send(screen, 'Check the pizza');
+		await vi.waitFor(() => expect(responseBodies).toHaveLength(2));
+		expect(new Set(picoTool(1).allowed_tools)).toEqual(
+			new Set([...APPROVAL_FREE_TOOLS, 'edit_scheduled_task'])
+		);
+		await vi.waitFor(isIdle);
+	});
+
+	it('keeps the two catalogs separate and withdraws scheduling on a failed refresh', async () => {
+		vi.mocked(ToolsService.listPicoTools).mockResolvedValue([
+			{ approvalRequired: false, name: 'weather_current' },
+			{ approvalRequired: false, name: 'schedule_task' }
+		]);
+		server.schedulingTools = [
+			...SCHEDULING_TOOLS,
+			{ approvalRequired: false, name: 'files_write' }
+		];
+		const screen = render(PicoChatScreenHarness);
+
+		await send(screen, 'First message');
+		await vi.waitFor(() => expect(responseBodies).toHaveLength(1));
+		await vi.waitFor(isIdle);
+		expect(picoTool(0).allowed_tools).toContain('schedule_task');
+		expect(picoTool(0).allowed_tools).not.toContain('files_write');
+		expect(picoTool(0).require_approval?.never.tool_names).not.toContain('schedule_task');
+
+		server.scheduledTasksError = { code: 'not_found', status: 404 };
+		await send(screen, 'Next message');
+		await vi.waitFor(() => expect(responseBodies).toHaveLength(2));
+		await vi.waitFor(isIdle);
+		expect(picoTool(1).allowed_tools).toEqual(['weather_current']);
+	});
+
+	it('skips scheduler discovery when the saved chat has Pico tools turned off', async () => {
+		await openChat();
+		await conversationsStore.preferences.toggleCategory(ToolSource.PICO);
+
+		await chatStore.sendMessage('Hello');
+		await vi.waitFor(() => expect(responseBodies).toHaveLength(1));
+		expect(picoTool(0).allowed_tools).toEqual([]);
+		expect(server.requests.some((request) => request.path.endsWith('/scheduling_tools'))).toBe(
+			false
+		);
+		await vi.waitFor(isIdle);
+	});
+
+	it('keeps the public tools when a different saved chat cannot discover scheduling', async () => {
+		const screen = render(PicoChatScreenHarness);
+
+		await send(screen, 'First chat');
+		await vi.waitFor(() => expect(responseBodies).toHaveLength(1));
+		await vi.waitFor(isIdle);
+		expect(picoTool(0).allowed_tools).toContain('schedule_task');
+		const firstId = conversationsStore.activeConversation!.id;
+
+		server.scheduledTasksError = { code: 'scheduled_tasks_unavailable', status: 503 };
+		await conversationsStore.openNewChat();
+		await send(screen, 'Second chat');
+		await vi.waitFor(() => expect(responseBodies).toHaveLength(2));
+		await vi.waitFor(isIdle);
+
+		const secondId = conversationsStore.activeConversation!.id;
+
+		expect(secondId).not.toBe(firstId);
+		expect(server.log()).toContain(`GET /v1/conversations/${secondId}/scheduling_tools`);
+		expect(picoTool(1).allowed_tools).toEqual(['weather_current']);
+	});
+
+	it('offers only public Pico tools when the chat is stored in the browser', async () => {
+		await chatStorageStore.select(ChatStorageLocation.BROWSER);
+		const screen = render(PicoChatScreenHarness);
+
+		try {
+			await send(screen, 'Local chat');
+			await vi.waitFor(() => expect(responseBodies).toHaveLength(1));
+			await vi.waitFor(isIdle);
+			expect(picoTool(0).allowed_tools).toEqual(['weather_current']);
+			expect(server.requests.some((request) => request.path.endsWith('/scheduling_tools'))).toBe(
+				false
+			);
+		} finally {
+			const id = conversationsStore.activeConversation?.id;
+
+			if (id) await DatabaseService.bulkDeleteConversations([id]);
+		}
+	});
 });
 
 describe('a message a scheduled task posts', () => {
@@ -487,12 +647,12 @@ describe('the approval card of a scheduling call', () => {
 			)
 		).toBe(true);
 		await expect
-			.element(screen.getByRole('button', { name: 'More allow options' }))
+			.element(screen.getByRole('button', { name: 'More options' }))
 			.not.toBeInTheDocument();
-		expect(responseBodies[0].tools).toContainEqual(
-			expect.objectContaining({ allowed_tools: ['schedule_task', 'edit_scheduled_task'] })
+		expect(picoTool(0).allowed_tools).toContain('schedule_task');
+		expect(new Set(picoTool(0).require_approval?.never.tool_names)).toEqual(
+			new Set(APPROVAL_FREE_TOOLS)
 		);
-		expect(JSON.stringify(responseBodies[0].tools)).not.toContain('"never"');
 
 		await screen.getByRole('button', { exact: true, name: 'Allow' }).click();
 		await vi.waitFor(() => expect(responseBodies).toHaveLength(2));
@@ -573,7 +733,7 @@ describe('the approval card of a scheduling call', () => {
 
 		await send(screen, 'Remind me about the pizza');
 
-		await expect.element(screen.getByText(/Allow use of/)).toBeVisible();
+		await expect.element(screen.getByText('Run “Schedule Task”?')).toBeVisible();
 		expect(
 			[...screen.container.querySelectorAll('pre')].some((pre) =>
 				pre.textContent?.includes('"unit": 2')

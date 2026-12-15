@@ -16,6 +16,7 @@ import {
 	DISABLED_TOOL_CATEGORIES_LOCALSTORAGE_KEY,
 	DISABLED_TOOL_KEYS_LOCALSTORAGE_KEY,
 	HOME_TILDE,
+	PICO_CHAT_SCHEDULING_TOOLS,
 	PICO_MCP,
 	TOOL_GROUP_LABELS,
 	TOOL_SERVER_LABELS
@@ -28,8 +29,11 @@ import {
 	ToolCallType,
 	ToolSource
 } from '$lib/enums';
+import { DatabaseService } from '$lib/services/database.service';
+import type { ServerChatStore } from '$lib/services/server-chat-store';
 import { ToolsService } from '$lib/services/tools.service';
 // direct imports between stores, not via the barrel, to avoid circular deps
+import { conversationsStore } from '$lib/stores/conversations/index.svelte';
 import { mcpStore } from '$lib/stores/mcp/index.svelte';
 import { modelsStore } from '$lib/stores/models/index.svelte';
 import { permissionsStore } from '$lib/stores/permissions.svelte';
@@ -65,6 +69,11 @@ class ToolsStore {
 	private _loading = $state(false);
 	private _picoListing = $state.raw<PicoToolsListing | null>(null);
 	private _picoToolsRequest: { key: string; promise: Promise<boolean> } | null = null;
+	private _scheduling = $state.raw<{
+		store: ServerChatStore;
+		tools: SvelteMap<string, PicoToolInfo[]>;
+		requests: Map<string, Promise<void>>;
+	} | null>(null);
 	private _serverHome = $state<string | null | undefined>(undefined);
 	private _serverTools = $state<OpenAIToolDefinition[]>([]);
 	private _toolsEndpointUnreachable = $state(false);
@@ -78,70 +87,7 @@ class ToolsStore {
 
 	/** Canonical flat list of tool entries with source metadata and stable keys, deduped by key */
 	get allTools(): ToolEntry[] {
-		const entries: ToolEntry[] = [];
-		const seen = new SvelteSet<string>();
-		const push = (entry: ToolEntry) => {
-			if (seen.has(entry.key)) return;
-
-			seen.add(entry.key);
-			entries.push(entry);
-		};
-
-		for (const def of this._serverTools) {
-			const name = def.function.name;
-
-			push({
-				definition: def,
-				key: this.toolKey(ToolSource.SERVER, name),
-				source: ToolSource.SERVER
-			});
-		}
-
-		for (const def of this.browserTools) {
-			const name = def.function.name;
-
-			push({
-				definition: def,
-				key: this.toolKey(ToolSource.BROWSER, name),
-				source: ToolSource.BROWSER
-			});
-		}
-
-		for (const { definition, serverId, serverName } of this.mcpEntries()) {
-			const name = definition.function.name;
-
-			push({
-				definition,
-				key: this.toolKey(ToolSource.MCP, name, serverId),
-				serverId,
-				serverName,
-				source: ToolSource.MCP
-			});
-		}
-
-		for (const def of this.customTools) {
-			const name = def.function.name;
-
-			push({
-				definition: def,
-				key: this.toolKey(ToolSource.CUSTOM, name),
-				source: ToolSource.CUSTOM
-			});
-		}
-
-		// Keep mounted apps alive during a refresh, but only offer tools from a completed listing.
-		const listing = this.currentPicoListing;
-
-		for (const tool of listing?.status === 'ready' ? listing.tools : []) {
-			push({
-				definition: this.mcpDefinition(tool.name, tool.description, tool.inputSchema),
-				key: this.toolKey(ToolSource.PICO, tool.name),
-				pico: tool,
-				source: ToolSource.PICO
-			});
-		}
-
-		return entries;
+		return this.getToolsFor(conversationsStore.activeConversation?.id);
 	}
 
 	get browserTools(): OpenAIToolDefinition[] {
@@ -304,7 +250,11 @@ class ToolsStore {
 				if (this._picoToolsRequest?.promise !== promise || this.picoToolsCaller() !== key)
 					return false;
 
-				this._picoListing = { key, status: 'ready', tools };
+				this._picoListing = {
+					key,
+					status: 'ready',
+					tools: tools.filter((tool) => !PICO_CHAT_SCHEDULING_TOOLS.has(tool.name))
+				};
 
 				return true;
 			})
@@ -324,6 +274,46 @@ class ToolsStore {
 		this._picoToolsRequest = { key, promise };
 
 		return promise;
+	}
+
+	/** Refresh the tools the server will accept for this chat. Concurrent reads for that chat share one request. */
+	async fetchSchedulingTools(conversationId?: string): Promise<void> {
+		const store = DatabaseService.serverStore;
+
+		if (!serverStore.isPicoServer || !store?.usesApiKey(this.picoToolsCaller())) {
+			this._scheduling = null;
+
+			return;
+		}
+
+		if (!conversationId) return;
+
+		if (this._scheduling?.store !== store) {
+			this._scheduling = { requests: new Map(), store, tools: new SvelteMap() };
+		}
+
+		const catalog = this._scheduling;
+		const pending = catalog.requests.get(conversationId);
+
+		if (pending) return pending;
+
+		const request = store
+			.listSchedulingTools(conversationId)
+			.then((tools) => tools.filter((tool) => PICO_CHAT_SCHEDULING_TOOLS.has(tool.name)))
+			// Older servers omit this route. A failed discovery withdraws any prior grants for the chat.
+			.catch(() => [])
+			.then((tools) => {
+				if (catalog.requests.get(conversationId) !== request) return;
+
+				if (tools.length > 0) catalog.tools.set(conversationId, tools);
+				else catalog.tools.delete(conversationId);
+
+				catalog.requests.delete(conversationId);
+			});
+
+		catalog.requests.set(conversationId, request);
+
+		return request;
 	}
 
 	async fetchServerTools(): Promise<void> {
@@ -355,51 +345,41 @@ class ToolsStore {
 		}
 	}
 
-	/**
-	 * Enabled tool definitions for sending to the LLM. Callers pass an
-	 * explicit policy (the active conversation's, resolved with global
-	 * defaults when absent); without arguments the store defaults apply.
-	 * MCP tool schemas are normalized here so the wire payload is consistent
-	 * across all four sources (server, browser/sandbox, MCP, custom JSON).
-	 * The API identifies tools by name, so a name is sent at most once.
-	 */
+	/** The first enabled client entry for each wire name, in server, browser, MCP, custom order. */
+	getEnabledToolEntries(
+		disabledTools: ReadonlySet<string> = this._disabledTools,
+		disabledCategories: ReadonlySet<ToolSource> = this._disabledToolCategories
+	): Map<string, ToolEntry> {
+		const entries = new SvelteMap<string, ToolEntry>();
+
+		for (const entry of this.getToolsFor()) {
+			const name = entry.definition.function.name;
+
+			if (
+				entry.source !== ToolSource.PICO &&
+				!entries.has(name) &&
+				this.isEntryEnabled(entry, disabledTools, disabledCategories)
+			) {
+				entries.set(name, entry);
+			}
+		}
+
+		return entries;
+	}
+
 	getEnabledToolsForLLM(
 		disabledTools: ReadonlySet<string> = this._disabledTools,
 		disabledCategories: ReadonlySet<ToolSource> = this._disabledToolCategories
 	): OpenAIToolDefinition[] {
-		const enabledNames = new SvelteSet<string>();
-
-		for (const entry of this.allTools) {
-			if (entry.source === ToolSource.PICO) continue;
-
-			if (this.isEntryEnabled(entry, disabledTools, disabledCategories)) {
-				enabledNames.add(entry.definition.function.name);
-			}
-		}
-
-		const result: OpenAIToolDefinition[] = [];
-		const seen = new SvelteSet<string>();
-		const take = (def: OpenAIToolDefinition) => {
-			const name = def.function.name;
-
-			if (!enabledNames.has(name) || seen.has(name)) return;
-
-			seen.add(name);
-			result.push(def);
-		};
-
-		for (const def of this._serverTools) take(def);
-		for (const def of this.browserTools) take(def);
-		// mcpEntries() over mcpStore directly so wire shape stays normalized and aligned with the tools UI.
-		for (const entry of this.mcpEntries()) take(entry.definition);
-		for (const def of this.customTools) take(def);
-
-		return result;
+		return Array.from(
+			this.getEnabledToolEntries(disabledTools, disabledCategories).values(),
+			(entry) => entry.definition
+		);
 	}
 
 	/** Get the display label for the server that owns a tool entry */
 	getEntryServerLabel(entry: ToolEntry): string {
-		if (entry.serverName) return mcpStore.getServerDisplayName(entry.serverName);
+		if (entry.serverName) return entry.serverName;
 
 		if (entry.source === ToolSource.PICO) return TOOL_SERVER_LABELS[ToolSource.PICO];
 
@@ -429,11 +409,12 @@ class ToolsStore {
 	 */
 	getPicoMcpTool(
 		disabledTools: ReadonlySet<string> = this._disabledTools,
-		disabledCategories: ReadonlySet<ToolSource> = this._disabledToolCategories
+		disabledCategories: ReadonlySet<ToolSource> = this._disabledToolCategories,
+		conversationId?: string
 	): ResponsesMcpTool | null {
 		if (!serverStore.isPicoServer) return null;
 
-		const allowed = this.allTools.filter(
+		const allowed = this.getToolsFor(conversationId).filter(
 			(entry) =>
 				entry.source === ToolSource.PICO &&
 				entry.pico?.modelVisible !== false &&
@@ -442,10 +423,9 @@ class ToolsStore {
 		const never = allowed
 			.filter(
 				(entry) =>
-					!entry.pico?.approvalRequired ||
-					(permissionsStore.hasTool(entry.key) &&
-						!entry.pico?.alwaysAsks &&
-						!isPicoSchedulingTool(entry.definition.function.name))
+					!entry.pico?.alwaysAsks &&
+					!isPicoSchedulingTool(entry.definition.function.name) &&
+					(entry.pico?.approvalRequired === false || permissionsStore.hasTool(entry.key))
 			)
 			.map((entry) => entry.definition.function.name);
 		const tool: ResponsesMcpTool = {
@@ -461,8 +441,11 @@ class ToolsStore {
 	}
 
 	/** Pico's listing entry for a tool name, null for any other tool */
-	getPicoTool(toolName: string): PicoToolInfo | null {
-		return this.picoTools.find((tool) => tool.name === toolName) ?? null;
+	getPicoTool(
+		toolName: string,
+		conversationId = conversationsStore.activeConversation?.id
+	): PicoToolInfo | null {
+		return this.picoToolsFor(conversationId).find((tool) => tool.name === toolName) ?? null;
 	}
 
 	/** Selection and permission key of a Pico tool */
@@ -475,6 +458,73 @@ class ToolsStore {
 		const entry = this.findEntryByName(toolName);
 
 		return entry ? this.getEntryServerLabel(entry) : '';
+	}
+
+	getToolsFor(conversationId?: string): ToolEntry[] {
+		const entries: ToolEntry[] = [];
+		const seen = new SvelteSet<string>();
+		const push = (entry: ToolEntry) => {
+			if (seen.has(entry.key)) return;
+
+			seen.add(entry.key);
+			entries.push(entry);
+		};
+
+		for (const def of this._serverTools) {
+			const name = def.function.name;
+
+			push({
+				definition: def,
+				key: this.toolKey(ToolSource.SERVER, name),
+				source: ToolSource.SERVER
+			});
+		}
+
+		for (const def of this.browserTools) {
+			const name = def.function.name;
+
+			push({
+				definition: def,
+				key: this.toolKey(ToolSource.BROWSER, name),
+				source: ToolSource.BROWSER
+			});
+		}
+
+		for (const { definition, serverId, serverName } of this.mcpEntries()) {
+			const name = definition.function.name;
+
+			push({
+				definition,
+				key: this.toolKey(ToolSource.MCP, name, serverId),
+				serverId,
+				serverName,
+				source: ToolSource.MCP
+			});
+		}
+
+		for (const def of this.customTools) {
+			const name = def.function.name;
+
+			push({
+				definition: def,
+				key: this.toolKey(ToolSource.CUSTOM, name),
+				source: ToolSource.CUSTOM
+			});
+		}
+
+		// Keep mounted apps alive during a refresh, but only offer tools from a completed listing.
+		const listing = this.currentPicoListing;
+
+		for (const tool of listing?.status === 'ready' ? this.picoToolsFor(conversationId) : []) {
+			push({
+				definition: this.mcpDefinition(tool.name, tool.description, tool.inputSchema),
+				key: this.toolKey(ToolSource.PICO, tool.name),
+				pico: tool,
+				source: ToolSource.PICO
+			});
+		}
+
+		return entries;
 	}
 
 	/** Determine the source of a tool by its name */
@@ -544,6 +594,12 @@ class ToolsStore {
 			console.error('[ToolsStore] Failed to load disabled tool categories from localStorage:', err);
 		}
 
+		conversationsStore.onConversationsDeleted((ids) => {
+			for (const id of ids) {
+				this._scheduling?.requests.delete(id);
+				this._scheduling?.tools.delete(id);
+			}
+		});
 		this.fetchServerTools();
 	}
 
@@ -569,6 +625,22 @@ class ToolsStore {
 
 	isToolEnabled(key: string): boolean {
 		return !this._disabledTools.has(key);
+	}
+
+	picoToolsFor(conversationId?: string): PicoToolInfo[] {
+		const generic = this.picoTools;
+		const catalog = this._scheduling;
+
+		if (
+			!this.hasListedPicoTools ||
+			!conversationId ||
+			!catalog ||
+			catalog.store !== DatabaseService.serverStore ||
+			!catalog.store.usesApiKey(this.picoToolsCaller())
+		)
+			return generic;
+
+		return [...generic, ...(catalog.tools.get(conversationId) ?? [])];
 	}
 
 	/**
@@ -625,7 +697,7 @@ class ToolsStore {
 		this.setToolEnabled(key, !this.isToolEnabled(key));
 	}
 
-	/** First canonical entry matching a tool name, runtime tool calls resolve by name */
+	/** First registered entry matching a name for permission settings and display labels. */
 	private findEntryByName(toolName: string): ToolEntry | null {
 		for (const entry of this.allTools) {
 			if (entry.definition.function.name === toolName) return entry;

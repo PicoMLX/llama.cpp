@@ -4,6 +4,7 @@ import approvalStream from '../unit/fixtures/open-responses/openai-mcp-approval.
 import approvedCallStream from '../unit/fixtures/open-responses/openai-mcp-approved-call.sse?raw';
 import callStream from '../unit/fixtures/open-responses/openai-mcp-call.sse?raw';
 import PicoChatScreenHarness from './components/PicoChatScreenHarness.svelte';
+import { ChatMessageActionCardPermissionRequest } from '$lib/components/app';
 import { examplePrompts } from '$lib/components/app/chat/ChatScreen/explore-pico';
 import { HEADERS, IS_PICO_BUILD } from '$lib/constants';
 import { ServerRole, ToolSource } from '$lib/enums';
@@ -46,6 +47,23 @@ data: {"type":"response.output_text.delta","sequence_number":0,"output_index":0,
 
 event: response.completed
 data: {"type":"response.completed","sequence_number":1,"response":{"id":"resp_9","object":"response","status":"completed","model":"${MODEL}","output":[]}}
+
+`;
+const CLOCK_CALL = JSON.stringify({
+	arguments: '{}',
+	call_id: 'call_clock',
+	id: 'fc_clock',
+	name: 'get_datetime',
+	type: 'function_call'
+});
+const CLOCK_STREAM = `event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":0,"item":${CLOCK_CALL}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":0,"item":${CLOCK_CALL}}
+
+event: response.completed
+data: {"type":"response.completed","response":{"model":"${MODEL}","status":"completed","output":[${CLOCK_CALL}]}}
 
 `;
 // Pico resumes only the last turn, so a denial a message follows is closed with a failed call
@@ -441,14 +459,64 @@ describe('Pico tools in the chat', () => {
 		await vi.waitFor(isIdle);
 	});
 
+	it('sends the browser clock result back without a permission decision', async () => {
+		streams.push(CLOCK_STREAM);
+		const screen = render(PicoChatScreenHarness);
+
+		expect(permissionsStore.hasTool('browser:get_datetime')).toBe(false);
+
+		await send(screen, 'What time is it?');
+
+		await vi.waitFor(() => expect(responseBodies).toHaveLength(2));
+		expect(responseBodies[0].tools).toContainEqual(
+			expect.objectContaining({ name: 'get_datetime', type: 'function' })
+		);
+		const output = (responseBodies[1].input as Array<{ output: string }>).at(-1)!;
+
+		expect(output).toMatchObject({ call_id: 'call_clock', type: 'function_call_output' });
+		expect(JSON.parse(output.output)).toEqual({
+			result: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+			timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
+		});
+		expect(permissionsStore.hasTool('browser:get_datetime')).toBe(false);
+		await vi.waitFor(isIdle);
+	});
+
+	it('rejects an unsolicited clock call when the browser clock is disabled', async () => {
+		toolsStore.setToolEnabled('browser:get_datetime', false);
+		try {
+			streams.push(CLOCK_STREAM);
+			const screen = render(PicoChatScreenHarness);
+
+			await send(screen, 'What time is it?');
+
+			await vi.waitFor(() => expect(responseBodies).toHaveLength(2));
+			expect(responseBodies[0].tools).not.toContainEqual(
+				expect.objectContaining({ name: 'get_datetime', type: 'function' })
+			);
+			expect((responseBodies[1].input as unknown[]).at(-1)).toEqual({
+				call_id: 'call_clock',
+				output: 'This tool is not available for this request.',
+				type: 'function_call_output'
+			});
+			await expect
+				.element(screen.getByRole('button', { exact: true, name: 'Allow once' }))
+				.not.toBeInTheDocument();
+			await vi.waitFor(isIdle);
+		} finally {
+			toolsStore.setToolEnabled('browser:get_datetime', true);
+		}
+	});
+
 	it('asks before a call that needs approval, then sends the approval with the next request', async () => {
 		streams.push(approvalStream, approvedCallStream);
 		const screen = render(PicoChatScreenHarness);
 
 		await send(screen, 'Remind me to buy milk');
 
-		await expect.element(screen.getByText(/Allow use of/)).toHaveTextContent('Create Reminder');
-		await expect.element(screen.getByText(/"title": "Buy milk"/)).toBeVisible();
+		await expect.element(screen.getByText('Add “Buy milk” to Apple Reminders?')).toBeVisible();
+		await expect.element(screen.getByText('From Pico')).toBeVisible();
+		await expect.element(screen.getByText(/"title": "Buy milk"/)).not.toBeInTheDocument();
 		expect(responseBodies).toHaveLength(1);
 
 		await screen.getByRole('button', { exact: true, name: 'Allow once' }).click();
@@ -476,6 +544,31 @@ describe('Pico tools in the chat', () => {
 		await vi.waitFor(isIdle);
 	});
 
+	it('offers persistent approval separately from allowing a single call', async () => {
+		const key = toolsStore.getPicoToolKey('reminders_create');
+
+		streams.push(approvalStream, approvedCallStream);
+		const screen = render(PicoChatScreenHarness);
+
+		try {
+			await send(screen, 'Remind me to buy milk');
+			await screen.getByRole('button', { exact: true, name: 'More options' }).click();
+			await expect
+				.element(page.getByRole('menuitem', { name: 'Always allow all tools from Pico' }))
+				.toBeVisible();
+			expect(responseBodies).toHaveLength(1);
+			expect(permissionsStore.hasTool(key)).toBe(false);
+
+			await page.getByRole('menuitem', { name: 'Always allow this tool' }).click();
+			await vi.waitFor(() => expect(responseBodies).toHaveLength(2));
+			expect(permissionsStore.hasTool(key)).toBe(true);
+			expect(permissionsStore.hasTool(toolsStore.getPicoToolKey('weather_current'))).toBe(false);
+			await vi.waitFor(isIdle);
+		} finally {
+			permissionsStore.revokeTool(key);
+		}
+	});
+
 	it('keeps a required approval when a later listing changes the tool policy', async () => {
 		const key = toolsStore.getPicoToolKey('reminders_create');
 		const listing = vi
@@ -497,9 +590,9 @@ describe('Pico tools in the chat', () => {
 			await toolsStore.fetchPicoTools();
 			held.release();
 
-			await expect.element(screen.getByText(/Allow use of/)).toHaveTextContent('Create Reminder');
+			await expect.element(screen.getByText('Add “Buy milk” to Apple Reminders?')).toBeVisible();
 			await expect
-				.element(screen.getByRole('button', { name: 'More allow options' }))
+				.element(screen.getByRole('button', { name: 'More options' }))
 				.not.toBeInTheDocument();
 			expect(responseBodies[0].tools).toContainEqual(
 				expect.objectContaining({
@@ -528,11 +621,13 @@ describe('Pico tools in the chat', () => {
 		const screen = render(PicoChatScreenHarness);
 
 		await send(screen, 'Remind me to buy milk');
-		await expect.element(screen.getByText(/Allow use of/)).toBeVisible();
+		await expect.element(screen.getByText('Add “Buy milk” to Apple Reminders?')).toBeVisible();
 
 		await screen.getByRole('button', { name: /^Stop/ }).click();
 		await vi.waitFor(isIdle);
-		await expect.element(screen.getByText(/Allow use of/)).not.toBeInTheDocument();
+		await expect
+			.element(screen.getByText('Add “Buy milk” to Apple Reminders?'))
+			.not.toBeInTheDocument();
 		await expect.element(screen.getByText('Declined Create Reminder')).toBeVisible();
 
 		await send(screen, 'Never mind');
@@ -546,16 +641,64 @@ describe('Pico tools in the chat', () => {
 		const screen = render(PicoChatScreenHarness);
 
 		await send(screen, 'Remind me to buy milk');
-		await expect.element(screen.getByText(/Allow use of/)).toBeVisible();
+		await expect.element(screen.getByText('Add “Buy milk” to Apple Reminders?')).toBeVisible();
 
 		await chatStore.sendMessage('Never mind');
 
 		await vi.waitFor(() => expect(responseBodies).toHaveLength(2));
 		expect((responseBodies[1].input as unknown[]).slice(-4)).toEqual(DENIED_THEN_NEVER_MIND);
-		await expect.element(screen.getByText(/Allow use of/)).not.toBeInTheDocument();
+		await expect
+			.element(screen.getByText('Add “Buy milk” to Apple Reminders?'))
+			.not.toBeInTheDocument();
 		await expect.element(screen.getByText('Declined Create Reminder')).toBeVisible();
 		await vi.waitFor(isIdle);
 	});
+});
+
+describe('approval questions', () => {
+	it.each([
+		{
+			details: '{"title":"Team lunch","calendarName":"Work"}',
+			expectedDetails: '{"calendarName":"Work"}',
+			question: 'Add “Team lunch” to Calendar?',
+			source: ToolSource.PICO,
+			toolName: 'calendar_create'
+		},
+		{
+			details: '{"title":',
+			question: 'Add a reminder to Apple Reminders?',
+			source: ToolSource.PICO,
+			toolName: 'reminders_create'
+		},
+		{
+			details: '{"title":42}',
+			question: 'Add an event to Calendar?',
+			source: ToolSource.PICO,
+			toolName: 'calendar_create'
+		},
+		{
+			details: '{"title":"Team lunch"}',
+			question: 'Run “calendar create”?',
+			source: ToolSource.MCP,
+			toolName: 'calendar_create'
+		}
+	])(
+		'asks “$question” for $source with $details',
+		async ({ details, expectedDetails, question, source, toolName }) => {
+			const screen = render(ChatMessageActionCardPermissionRequest, {
+				details,
+				onDecision: vi.fn(),
+				serverLabel: 'Pico',
+				source,
+				toolName
+			});
+
+			await expect.element(screen.getByText(question, { exact: true })).toBeVisible();
+			expect(screen.container.querySelector('pre')?.textContent?.replace(/\s/g, '')).toBe(
+				(expectedDetails ?? details).replace(/\s/g, '')
+			);
+		}
+	);
 });
 
 describe('Pico tools in a chat Pico Server keeps', () => {

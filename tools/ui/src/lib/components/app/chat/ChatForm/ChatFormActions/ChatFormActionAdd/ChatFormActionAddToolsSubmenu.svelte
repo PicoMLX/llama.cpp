@@ -10,11 +10,12 @@
 	import { mcpStore, toolsStore } from '$lib/stores';
 	import type { ToolGroup } from '$lib/types';
 
-	const toolsPanel = useToolsPanel();
+	let open = $state(false);
+	const toolsPanel = useToolsPanel(() => open);
 	const hasMcpServersAvailable = $derived(mcpStore.getServers().length > 0);
 </script>
 
-<DropdownMenu.Sub onOpenChange={(open) => open && toolsPanel.handleOpen()}>
+<DropdownMenu.Sub bind:open onOpenChange={(open) => open && toolsPanel.handleOpen()}>
 	<DropdownMenu.SubTrigger class="flex cursor-pointer items-center gap-2">
 		<PencilRuler class={ICON_CLASS_DEFAULT} />
 

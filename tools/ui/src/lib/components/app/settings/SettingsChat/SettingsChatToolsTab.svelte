@@ -4,9 +4,10 @@
 	import PicoToolsStatus from '$lib/components/app/mcp/PicoToolsStatus.svelte';
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import * as Collapsible from '$lib/components/ui/collapsible';
-	import { ICON_CLASS_DEFAULT } from '$lib/constants';
+	import { BROWSER_DATETIME_PERMISSION_KEY, ICON_CLASS_DEFAULT } from '$lib/constants';
 	import { ColorMode } from '$lib/enums';
 	import { ToolSource } from '$lib/enums/tools.enums';
+	import { useSchedulingTools } from '$lib/hooks/use-tools-panel.svelte';
 	import { conversationsStore, mcpStore, permissionsStore, toolsStore } from '$lib/stores';
 	import { getMcpIconUrl, getToolUi, isPicoSchedulingTool } from '$lib/utils';
 	import { mode } from 'mode-watcher';
@@ -18,6 +19,7 @@
 
 	// Pico's list answers for the signed-in user and the admin's current switches
 	onMount(() => void toolsStore.fetchPicoTools());
+	useSchedulingTools(() => true);
 
 	function toggleExpanded(key: string) {
 		if (expandedGroups.has(key)) {
@@ -105,7 +107,9 @@
 								: null}
 							{@const isEnabled = conversationsStore.preferences.isToolEnabled(entry.key)}
 							{@const permissionKey = entry.key}
-							{@const neverAsks = entry.pico ? !entry.pico.approvalRequired : false}
+							{@const neverAsks =
+								permissionKey === BROWSER_DATETIME_PERMISSION_KEY ||
+								entry.pico?.approvalRequired === false}
 							<!-- a scheduled task acts later with nobody watching, so each one is approved -->
 							{@const alwaysAsks =
 								Boolean(entry.pico?.alwaysAsks) ||

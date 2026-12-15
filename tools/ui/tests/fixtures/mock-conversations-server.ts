@@ -7,6 +7,7 @@
 
 import { API_CONVERSATIONS, API_SCHEDULED_TASKS, HEADERS } from '$lib/constants';
 import { ConversationEventType } from '$lib/enums';
+import type { PicoToolInfo } from '$lib/types';
 import type {
 	ApiConversation,
 	ApiConversationDeleted,
@@ -136,6 +137,8 @@ export class MockConversationsServer {
 
 	/** When set, the scheduled tasks routes answer with it, as with accounts off (501), signed out (401) or the scheduler stopped (503). */
 	scheduledTasksError: { code: string; status: number } | null = null;
+
+	schedulingTools: PicoToolInfo[] = [];
 
 	private serverIds = 0;
 
@@ -565,6 +568,16 @@ export class MockConversationsServer {
 
 				return { deleted: true, deleted_ids: deleted, id: convId, object: 'conversation.deleted' };
 			}
+		}
+
+		if (sub === 'scheduling_tools' && method === 'GET' && !itemId) {
+			this.conversation(convId);
+
+			if (this.scheduledTasksError) {
+				throw new HttpError(this.scheduledTasksError.status, this.scheduledTasksError.code);
+			}
+
+			return { data: this.schedulingTools };
 		}
 
 		if (sub === 'items') {

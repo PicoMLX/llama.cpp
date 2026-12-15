@@ -338,21 +338,25 @@ class MCPStore implements McpHealthHost {
 		return this.initialize(signature, mcpConfig!);
 	}
 
-	async executeTool(toolCall: MCPToolCall, signal?: AbortSignal): Promise<ToolExecutionResult> {
+	async executeTool(
+		toolCall: MCPToolCall,
+		signal?: AbortSignal,
+		serverId?: string
+	): Promise<ToolExecutionResult> {
 		return this.executeToolByName(
 			toolCall.function.name,
 			this.parseToolArguments(toolCall.function.arguments),
-			signal
+			signal,
+			serverId
 		);
 	}
 
 	async executeToolByName(
 		toolName: string,
 		args: Record<string, unknown>,
-		signal?: AbortSignal
+		signal?: AbortSignal,
+		serverName = this.toolsIndex.get(toolName)
 	): Promise<ToolExecutionResult> {
-		const serverName = this.toolsIndex.get(toolName);
-
 		if (!serverName) throw new Error(`Unknown tool: ${toolName}`);
 
 		const connection = this.connections.get(serverName);
