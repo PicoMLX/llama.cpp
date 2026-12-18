@@ -314,6 +314,8 @@ export interface ApiLlamaCppServerProps {
 	cors_proxy_enabled?: boolean;
 	/** Pico Server can keep this account's chats (only when user accounts are on) */
 	conversation_storage?: boolean;
+	/** Extensions this account can explicitly save as personal documents. */
+	save_to_my_documents?: string[];
 	/** Pico Server's default system prompt, which a new chat copies when the System Message setting is not set */
 	default_system_prompt?: string;
 }

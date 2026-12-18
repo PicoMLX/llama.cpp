@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SaveToMyDocuments from '../SaveToMyDocuments.svelte';
 	import { Download, File as FileIcon, RotateCw } from '@lucide/svelte';
 	import { base } from '$app/paths';
 	import { ActionIcon } from '$lib/components/app';
@@ -130,8 +131,12 @@
 			<audio class="w-80 max-w-full" controls src={url}></audio>
 		{/if}
 
-		<div class="mt-1 flex max-w-full items-center gap-1 text-xs text-muted-foreground">
+		<div class="mt-1 flex max-w-full flex-wrap items-center gap-1 text-xs text-muted-foreground">
 			<span class="truncate">{file.name}</span>
+
+			{#if conversationId}
+				<SaveToMyDocuments {conversationId} fileId={file.id} name={file.name} />
+			{/if}
 
 			<ActionIcon
 				ariaLabel="Download {file.name}"
@@ -141,7 +146,9 @@
 			/>
 		</div>
 	{:else}
-		<div class="flex w-72 max-w-full items-center gap-3 rounded-lg border bg-muted/50 p-3">
+		<div
+			class="flex w-72 max-w-full flex-wrap items-center gap-3 rounded-lg border bg-muted/50 p-3"
+		>
 			<FileIcon class="h-5 w-5 shrink-0 text-muted-foreground" />
 
 			<div class="min-w-0 flex-1">
@@ -157,6 +164,10 @@
 					{/if}
 				</div>
 			</div>
+
+			{#if conversationId && kind === 'other' && status !== 'missing'}
+				<SaveToMyDocuments {conversationId} fileId={file.id} name={file.name} />
+			{/if}
 
 			{#if status === 'failed'}
 				<ActionIcon

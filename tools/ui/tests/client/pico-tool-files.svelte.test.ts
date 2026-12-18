@@ -1,5 +1,7 @@
 import '../../src/app.css';
 import PicoToolFilesHarness from './components/PicoToolFilesHarness.svelte';
+import ChatAttachmentsPreview from '$lib/components/app/chat/ChatAttachments/ChatAttachmentsPreview/ChatAttachmentsPreview.svelte';
+import { serverStore } from '$lib/stores/server.svelte';
 import { settingsStore } from '$lib/stores/settings/index.svelte';
 import type { PicoToolFile, ResponsesMcpItem } from '$lib/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -71,11 +73,223 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	serverStore.props = null;
 	settingsStore.config = previousConfig;
 	vi.restoreAllMocks();
 });
 
+function documentCard(index_status: string) {
+	serverStore.props = { save_to_my_documents: ['txt'] } as ApiLlamaCppServerProps;
+	vi.spyOn(window, 'confirm').mockReturnValue(true);
+	const send = vi
+		.mocked(globalThis.fetch)
+		.mockResolvedValueOnce(Response.json({ bytes: 5, index_status, name: 'notes.txt' }));
+	const screen = render(PicoToolFilesHarness, {
+		conversationId: CHAT,
+		items: [shareCall([picoFile('notes.txt', 'text/plain', 5, '5')])]
+	});
+
+	return { screen, send };
+}
+
 describe('Files a Pico tool sent', () => {
+	it('asks before saving a sandbox export and retries with the same key', async () => {
+		const supported = picoFile('notes.txt', 'text/plain', 5, '5');
+		const screen = render(PicoToolFilesHarness, {
+			conversationId: CHAT,
+			items: [shareCall([supported, archive])]
+		});
+		const save = screen.getByRole('button', { name: 'Save to My Documents' });
+
+		await expect.element(save).not.toBeInTheDocument();
+		serverStore.props = { save_to_my_documents: ['txt'] } as ApiLlamaCppServerProps;
+		const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+
+		await save.click();
+		expect(confirm).toHaveBeenCalledWith(expect.stringContaining('notes.txt'));
+		expect(requests).toHaveLength(0);
+		const send = vi
+			.mocked(globalThis.fetch)
+			.mockResolvedValueOnce(new Response('', { status: 507 }))
+			.mockResolvedValueOnce(Response.json({ name: 'notes (2).txt' }));
+
+		await save.click();
+		await save.click();
+		await expect
+			.element(screen.getByRole('button', { name: 'Saved to My Documents' }))
+			.toBeDisabled();
+		const posts = send.mock.calls.filter(([, init]) => init?.method === 'POST');
+
+		expect(posts).toHaveLength(2);
+		const keys = posts.map(([url, init]) => {
+			expect(url).toBe(route(supported).replace('/content', '/save_to_documents'));
+			expect(init?.body).toBeUndefined();
+			const headers = new Headers(init?.headers);
+
+			expect(headers.get('Authorization')).toBe('Bearer test-key');
+
+			return headers.get('Idempotency-Key');
+		});
+
+		expect(keys[0]).toBeTruthy();
+		expect(keys[1]).toBe(keys[0]);
+		await expect.element(screen.getByRole('status')).not.toBeInTheDocument();
+	});
+
+	it('checks the saved file with the same account and receipt until it is indexed', async () => {
+		const { screen, send } = documentCard('waiting_for_server');
+
+		send.mockResolvedValueOnce(Response.json({ index_status: 'indexed' }));
+		await screen.getByRole('button', { name: 'Save to My Documents' }).click();
+		const status = screen.getByRole('status');
+
+		await expect.element(status).toHaveTextContent('Waiting for document server');
+		await expect.element(status).toHaveTextContent('Indexed');
+		const key = new Headers(send.mock.calls[0][1]?.headers).get('Idempotency-Key');
+
+		expect(key).toBeTruthy();
+		const [url, init] = send.mock.calls[1];
+
+		expect(url).toBe(`/v1/pico/documents/saves/${key}/status`);
+		expect(init?.method ?? 'GET').toBe('GET');
+		expect(init?.cache).toBe('no-store');
+		expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer test-key');
+		await expect
+			.element(screen.getByRole('button', { name: 'Check again' }))
+			.not.toBeInTheDocument();
+	});
+
+	it('leaves a copy saved after an indexing error and rechecks without another upload', async () => {
+		const { screen, send } = documentCard('failed');
+
+		send
+			.mockRejectedValueOnce(new TypeError('Network error'))
+			.mockResolvedValueOnce(Response.json({ index_status: 'indexed' }));
+		await screen.getByRole('button', { name: 'Save to My Documents' }).click();
+		const status = screen.getByRole('status');
+		const check = screen.getByRole('button', { name: 'Check again' });
+
+		await expect.element(status).toHaveTextContent('Indexing failed');
+		await check.click();
+		await expect.element(status).toHaveTextContent('Indexing status unavailable');
+		await expect
+			.element(screen.getByRole('button', { name: 'Saved to My Documents' }))
+			.toBeDisabled();
+		await check.click();
+		await expect.element(status).toHaveTextContent('Indexed');
+		expect(send.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+	});
+
+	it.each([
+		['removed', 'Saved copy changed or removed'],
+		['paused', 'Indexing paused'],
+		['empty', 'No searchable content']
+	])('shows the %s outcome beside the saved file', async (outcome, label) => {
+		const { screen } = documentCard(outcome);
+
+		await screen.getByRole('button', { name: 'Save to My Documents' }).click();
+		await expect.element(screen.getByRole('status')).toHaveTextContent(label);
+	});
+
+	it('backs off during a long sync and eventually leaves further checks to the user', async () => {
+		const { screen, send } = documentCard('indexing');
+
+		// Resolve JSON on the test clock, independent of Chromium's response stream.
+		send.mockReset().mockResolvedValue({
+			json: async () => ({ index_status: 'indexing', name: 'notes.txt' }),
+			ok: true
+		} as Response);
+		const save = screen
+			.getByRole('button', { name: 'Save to My Documents' })
+			.element() as HTMLButtonElement;
+
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			save.click();
+			await vi.advanceTimersByTimeAsync(0);
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(send.mock.calls).toHaveLength(2);
+			await vi.advanceTimersByTimeAsync(1999);
+			expect(send.mock.calls).toHaveLength(2);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(send.mock.calls).toHaveLength(3);
+			await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+			expect(send.mock.calls).toHaveLength(11);
+		} finally {
+			vi.useRealTimers();
+		}
+		await expect.element(screen.getByRole('button', { name: 'Check again' })).toBeEnabled();
+	});
+
+	it.each(['account switch', 'unmount'])('stops polling on %s', async (change) => {
+		const { screen, send } = documentCard('indexing');
+
+		let resolve!: (response: Response) => void;
+
+		send.mockImplementationOnce(
+			() =>
+				new Promise<Response>((done) => {
+					resolve = done;
+				})
+		);
+		await screen.getByRole('button', { name: 'Save to My Documents' }).click();
+		await expect.element(screen.getByRole('status')).toHaveTextContent('Indexing…');
+		await expect.poll(() => send.mock.calls.length).toBe(2);
+		const request = send.mock.calls[1][1];
+
+		if (change === 'account switch') {
+			settingsStore.config = { ...settingsStore.config, apiKey: 'other-account' };
+		} else {
+			await screen.unmount();
+		}
+
+		await expect.poll(() => request?.signal?.aborted).toBe(true);
+		resolve(Response.json({ index_status: 'indexed' }));
+
+		if (change === 'account switch') {
+			await expect
+				.element(screen.getByRole('button', { name: 'Save to My Documents' }))
+				.toBeEnabled();
+			await expect.element(screen.getByRole('status')).not.toBeInTheDocument();
+		}
+	});
+
+	it('uploads the original File from preview, never its converted text', async () => {
+		serverStore.props = { save_to_my_documents: ['txt'] } as ApiLlamaCppServerProps;
+		const file = new File(['original bytes'], 'notes.txt', { type: 'text/plain' });
+		const screen = render(ChatAttachmentsPreview, {
+			uploadedFiles: [
+				{
+					file,
+					id: 'file',
+					name: file.name,
+					size: file.size,
+					textContent: 'preview',
+					type: file.type
+				}
+			]
+		});
+
+		vi.spyOn(window, 'confirm').mockReturnValue(true);
+		const send = vi
+			.mocked(globalThis.fetch)
+			.mockResolvedValueOnce(Response.json({ index_status: 'disabled', name: file.name }));
+
+		await screen.getByRole('button', { name: 'Save to My Documents' }).click();
+		await expect
+			.element(screen.getByRole('button', { name: 'Saved to My Documents' }))
+			.toBeDisabled();
+		const [url, init] = send.mock.calls.find(([, init]) => init?.method === 'POST')!;
+
+		expect(url).toBe('/v1/pico/documents/import');
+		expect(new Headers(init?.headers).has('Content-Type')).toBe(false);
+		const sent = (init?.body as FormData).get('file') as File;
+
+		expect(await sent.text()).toBe('original bytes');
+		expect(sent.name).toBe(file.name);
+		await expect.element(screen.getByRole('status')).toHaveTextContent('Document search is off');
+	});
+
 	it('shows pictures and video in the chat with the access key, and downloads other files when asked', async () => {
 		const screen = render(PicoToolFilesHarness, {
 			conversationId: CHAT,
