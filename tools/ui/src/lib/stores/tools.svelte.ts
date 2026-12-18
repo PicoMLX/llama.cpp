@@ -16,8 +16,8 @@ import {
 	DISABLED_TOOL_CATEGORIES_LOCALSTORAGE_KEY,
 	DISABLED_TOOL_KEYS_LOCALSTORAGE_KEY,
 	HOME_TILDE,
-	PICO_STORED_CHAT_TOOLS,
 	PICO_MCP,
+	PICO_STORED_CHAT_TOOLS,
 	TOOL_GROUP_LABELS,
 	TOOL_SERVER_LABELS
 } from '$lib/constants';
@@ -69,13 +69,13 @@ class ToolsStore {
 	private _loading = $state(false);
 	private _picoListing = $state.raw<PicoToolsListing | null>(null);
 	private _picoToolsRequest: { key: string; promise: Promise<boolean> } | null = null;
+	private _serverHome = $state<string | null | undefined>(undefined);
+	private _serverTools = $state<OpenAIToolDefinition[]>([]);
 	private _storedChatTools = $state.raw<{
 		store: ServerChatStore;
 		tools: SvelteMap<string, PicoToolInfo[]>;
 		requests: Map<string, Promise<void>>;
 	} | null>(null);
-	private _serverHome = $state<string | null | undefined>(undefined);
-	private _serverTools = $state<OpenAIToolDefinition[]>([]);
 	private _toolsEndpointUnreachable = $state(false);
 	// server tools that resolve their paths against the working directory,
 	// as declared by the server in its `/tools` listing
@@ -276,6 +276,35 @@ class ToolsStore {
 		return promise;
 	}
 
+	async fetchServerTools(): Promise<void> {
+		if (this._loading) return;
+
+		this._loading = true;
+		this._error = null;
+		this._toolsEndpointUnreachable = false;
+
+		try {
+			const toolInfos = await ToolsService.list();
+
+			this._serverTools = toolInfos.map((info) => info.definition);
+			this.cwdAwareTools = new SvelteSet(
+				toolInfos.filter((info) => info.uses_cwd).map((info) => info.tool)
+			);
+		} catch (err) {
+			this._error = err instanceof Error ? err.message : String(err);
+
+			// 403 from /tools means the server was started without --tools
+			if (err instanceof ApiError && err.status === 403) {
+				this._toolsEndpointUnreachable = true;
+				console.info('[ToolsStore] Server tools are disabled on the server');
+			} else {
+				console.error('[ToolsStore] Failed to fetch server tools:', err);
+			}
+		} finally {
+			this._loading = false;
+		}
+	}
+
 	/** Refresh the tools the server will accept for this chat. Concurrent reads for that chat share one request. */
 	async fetchStoredChatTools(conversationId?: string): Promise<void> {
 		const store = DatabaseService.serverStore;
@@ -314,35 +343,6 @@ class ToolsStore {
 		catalog.requests.set(conversationId, request);
 
 		return request;
-	}
-
-	async fetchServerTools(): Promise<void> {
-		if (this._loading) return;
-
-		this._loading = true;
-		this._error = null;
-		this._toolsEndpointUnreachable = false;
-
-		try {
-			const toolInfos = await ToolsService.list();
-
-			this._serverTools = toolInfos.map((info) => info.definition);
-			this.cwdAwareTools = new SvelteSet(
-				toolInfos.filter((info) => info.uses_cwd).map((info) => info.tool)
-			);
-		} catch (err) {
-			this._error = err instanceof Error ? err.message : String(err);
-
-			// 403 from /tools means the server was started without --tools
-			if (err instanceof ApiError && err.status === 403) {
-				this._toolsEndpointUnreachable = true;
-				console.info('[ToolsStore] Server tools are disabled on the server');
-			} else {
-				console.error('[ToolsStore] Failed to fetch server tools:', err);
-			}
-		} finally {
-			this._loading = false;
-		}
 	}
 
 	/** The first enabled client entry for each wire name, in server, browser, MCP, custom order. */

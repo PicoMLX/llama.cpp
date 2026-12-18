@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { RouterService } from '$lib/services/router.service';
 	import { Forward } from '@lucide/svelte';
 	import {
 		ChatMessageActionIcons,
@@ -16,6 +15,7 @@
 	import { getChatMessageEditContext } from '$lib/contexts';
 	import { MessageRole } from '$lib/enums';
 	import { useProcessingState } from '$lib/hooks/use-processing-state.svelte';
+	import { RouterService } from '$lib/services/router.service';
 	import {
 		agenticStore,
 		chatStore,
@@ -52,11 +52,15 @@
 	let overflows = $state(false);
 	$effect(() => {
 		const text = forwardedText;
+
 		if (!text) return;
+
 		const observer = new ResizeObserver(() => {
 			if (!expanded) overflows = text.scrollHeight > text.clientHeight;
 		});
+
 		observer.observe(text);
+
 		return () => observer.disconnect();
 	});
 
@@ -241,20 +245,22 @@
 					<span class="truncate">{message.crossChat.sourceTitle}</span>
 				{/if}
 			</div>
+
 			<div class="rounded-3xl bg-muted px-5 py-3">
 				<p
 					bind:this={forwardedText}
-					class="whitespace-pre-wrap wrap-anywhere"
 					class:line-clamp-3={!expanded}
+					class="whitespace-pre-wrap wrap-anywhere"
 				>
 					{message.content}
 				</p>
+
 				{#if overflows || expanded}
 					<button
-						type="button"
-						class="mt-1 text-sm font-medium hover:underline"
 						aria-expanded={expanded}
+						class="mt-1 text-sm font-medium hover:underline"
 						onclick={() => (expanded = !expanded)}
+						type="button"
 					>
 						{expanded ? 'Show less' : 'Show more'}
 					</button>

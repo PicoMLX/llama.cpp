@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { conversationsStore } from '$lib/stores/conversations/index.svelte';
 	import { ChevronDown, ShieldQuestion } from '@lucide/svelte';
 	import { ChatMessageActionCard, ChatMessageActionCardScheduledTask } from '$lib/components/app';
 	import { Button, buttonVariants } from '$lib/components/ui/button';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
 	import { TOOL_SERVER_LABELS } from '$lib/constants';
 	import { ToolPermissionDecision, ToolSource } from '$lib/enums';
+	import { conversationsStore } from '$lib/stores/conversations/index.svelte';
 	import { getToolUi, isPicoSchedulingTool, parseScheduledTaskArguments } from '$lib/utils';
 
 	interface Props {
@@ -44,20 +44,24 @@
 	);
 	const relay = $derived.by(() => {
 		if (source !== ToolSource.PICO || toolName !== 'send_to_chat' || !details) return null;
+
 		try {
 			const input = JSON.parse(details);
+
 			if (
 				typeof input.chat_id !== 'string' ||
 				typeof input.message !== 'string' ||
 				(input.run !== undefined && typeof input.run !== 'boolean')
 			)
 				return null;
+
 			const chat = conversationsStore.conversations.find((c) => c.id === input.chat_id);
+
 			return {
 				id: input.chat_id,
-				title: chat?.name,
 				message: input.message,
-				run: input.run === true
+				run: input.run === true,
+				title: chat?.name
 			};
 		} catch {
 			return null;
@@ -129,7 +133,9 @@
 			<span class="font-medium"
 				>Send to “{relay.title || relay.id}”{relay.run ? ' and request a reply' : ''}?</span
 			>
+
 			{#if relay.title}<span class="block text-xs text-muted-foreground">{relay.id}</span>{/if}
+
 			<p class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words">{relay.message}</p>
 		{:else if scheduledTaskArgs}
 			<ChatMessageActionCardScheduledTask args={scheduledTaskArgs} {toolName} />

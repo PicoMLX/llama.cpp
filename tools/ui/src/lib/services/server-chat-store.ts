@@ -213,6 +213,7 @@ function toMessage(convId: string, item: ApiConversationItem): DatabaseMessage {
 			sourceTitle: item.cross_chat.source_title
 		};
 	}
+
 	if (item.scheduled_task) message.scheduledTask = toScheduledTaskPost(item.scheduled_task);
 
 	return message;
@@ -641,6 +642,7 @@ export class ServerChatStore implements ChatStore {
 			apiFetch<{ data: PicoToolInfo[] }>(`${conversationPath(convId)}/${route}`, this.auth);
 		const list = await fetchTools('chat_tools').catch((error: unknown) => {
 			if (!isMissing(error)) throw error;
+
 			return fetchTools('scheduling_tools');
 		});
 

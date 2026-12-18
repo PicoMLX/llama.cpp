@@ -306,30 +306,35 @@ describe.runIf(IS_PICO_BUILD)('cross-chat delivery', () => {
 		const source = await DatabaseService.createConversation('Mistral 5');
 		const chat = await openChat();
 		const screen = render(PicoChatScreenHarness);
+
 		server.postToChat(chat.id, POSTED_ID, 'Results '.repeat(48), {
 			source_id: source.id,
 			source_title: 'Previous name'
 		});
 		const link = screen.getByRole('link', { name: 'Mistral 5' });
+
 		await expect.element(link).toBeVisible();
 		expect(link.element().getAttribute('href')).toContain(source.id);
-		const button = screen.getByRole('button', { name: 'Show more', exact: true });
+		const button = screen.getByRole('button', { exact: true, name: 'Show more' });
+
 		await button.click();
 		await expect
-			.element(screen.getByRole('button', { name: 'Show less', exact: true }))
+			.element(screen.getByRole('button', { exact: true, name: 'Show less' }))
 			.toBeVisible();
 	});
 	it('previews the destination, payload and run mode even if preapproved', async () => {
 		const target = await DatabaseService.createConversation('Mistral 5');
+
 		await openChat();
 		server.storedChatTools = [
-			{ name: 'send_to_chat', title: 'Send to Chat', approvalRequired: true, alwaysAsks: true }
+			{ alwaysAsks: true, approvalRequired: true, name: 'send_to_chat', title: 'Send to Chat' }
 		];
 		permissionsStore.allowTools(['pico:send_to_chat']);
 		streams.push(
 			approvalFor('send_to_chat', { chat_id: target.id, message: 'Use the new timings', run: true })
 		);
 		const screen = render(PicoChatScreenHarness);
+
 		await send(screen, 'Forward the results and ask for a reply');
 		await expect
 			.element(screen.getByText('Send to “Mistral 5” and request a reply?'))

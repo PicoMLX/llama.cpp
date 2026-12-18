@@ -195,10 +195,12 @@ export class MockConversationsServer {
 		} as Omit<ApiConversationItem, 'children_ids'>);
 		conversation.current_item_id = id;
 		conversation.last_modified_ms = this.now;
+
 		if ('task_id' in post)
 			this.scheduledTasks = this.scheduledTasks.filter(
 				(task) => task.id !== post.task_id || task.repeat !== null
 			);
+
 		this.publish({
 			data: {
 				conversation_id: convId,
