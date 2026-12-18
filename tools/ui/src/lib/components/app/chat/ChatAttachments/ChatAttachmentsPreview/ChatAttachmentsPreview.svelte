@@ -197,8 +197,8 @@
 				{#if currentItem.uploadedFile?.file}
 					{#key currentItem.uploadedFile.file}
 						<SaveToMyDocuments
-							original={currentItem.uploadedFile.file}
 							name={currentItem.uploadedFile.file.name}
+							original={currentItem.uploadedFile.file}
 						/>
 					{/key}
 				{/if}
