@@ -1,5 +1,7 @@
 import '../../src/app.css';
 import PicoToolFilesHarness from './components/PicoToolFilesHarness.svelte';
+import ChatAttachmentsPreview from '$lib/components/app/chat/ChatAttachments/ChatAttachmentsPreview/ChatAttachmentsPreview.svelte';
+import { serverStore } from '$lib/stores/server.svelte';
 import { settingsStore } from '$lib/stores/settings/index.svelte';
 import type { PicoToolFile, ResponsesMcpItem } from '$lib/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -71,11 +73,78 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	serverStore.props = null;
 	settingsStore.config = previousConfig;
 	vi.restoreAllMocks();
 });
 
 describe('Files a Pico tool sent', () => {
+	it('asks before saving a sandbox export and retries with the same key', async () => {
+		const supported = picoFile('notes.txt', 'text/plain', 5, '5');
+		const screen = render(PicoToolFilesHarness, {
+			conversationId: CHAT,
+			items: [shareCall([supported, archive])]
+		});
+		const save = screen.getByRole('button', { name: 'Save to My Documents' });
+		await expect.element(save).not.toBeInTheDocument();
+		serverStore.props = { save_to_my_documents: ['txt'] } as ApiLlamaCppServerProps;
+		const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+		await save.click();
+		expect(confirm).toHaveBeenCalledWith(expect.stringContaining('notes.txt'));
+		expect(requests).toHaveLength(0);
+		const send = vi
+			.mocked(globalThis.fetch)
+			.mockResolvedValueOnce(new Response('', { status: 507 }))
+			.mockResolvedValueOnce(Response.json({ name: 'notes (2).txt' }));
+		await save.click();
+		await save.click();
+		await expect
+			.element(screen.getByRole('button', { name: 'Saved to My Documents' }))
+			.toBeDisabled();
+		const posts = send.mock.calls.filter(([, init]) => init?.method === 'POST');
+		expect(posts).toHaveLength(2);
+		const keys = posts.map(([url, init]) => {
+			expect(url).toBe(route(supported).replace('/content', '/save_to_documents'));
+			expect(init?.body).toBeUndefined();
+			const headers = new Headers(init?.headers);
+			expect(headers.get('Authorization')).toBe('Bearer test-key');
+			return headers.get('Idempotency-Key');
+		});
+		expect(keys[0]).toBeTruthy();
+		expect(keys[1]).toBe(keys[0]);
+	});
+
+	it('uploads the original File from preview, never its converted text', async () => {
+		serverStore.props = { save_to_my_documents: ['txt'] } as ApiLlamaCppServerProps;
+		const file = new File(['original bytes'], 'notes.txt', { type: 'text/plain' });
+		const screen = render(ChatAttachmentsPreview, {
+			uploadedFiles: [
+				{
+					file,
+					id: 'file',
+					name: file.name,
+					size: file.size,
+					type: file.type,
+					textContent: 'preview'
+				}
+			]
+		});
+		vi.spyOn(window, 'confirm').mockReturnValue(true);
+		const send = vi
+			.mocked(globalThis.fetch)
+			.mockResolvedValueOnce(Response.json({ name: file.name }));
+		await screen.getByRole('button', { name: 'Save to My Documents' }).click();
+		await expect
+			.element(screen.getByRole('button', { name: 'Saved to My Documents' }))
+			.toBeDisabled();
+		const [url, init] = send.mock.calls.find(([, init]) => init?.method === 'POST')!;
+		expect(url).toBe('/v1/pico/documents/import');
+		expect(new Headers(init?.headers).has('Content-Type')).toBe(false);
+		const sent = (init?.body as FormData).get('file') as File;
+		expect(await sent.text()).toBe('original bytes');
+		expect(sent.name).toBe(file.name);
+	});
+
 	it('shows pictures and video in the chat with the access key, and downloads other files when asked', async () => {
 		const screen = render(PicoToolFilesHarness, {
 			conversationId: CHAT,

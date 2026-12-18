@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SaveToMyDocuments from '../../SaveToMyDocuments.svelte';
 	import {
 		ChatAttachmentsPreviewCurrentItem,
 		ChatAttachmentsPreviewFileInfo,
@@ -192,6 +193,15 @@
 		<div class="flex h-full w-full flex-col items-center justify-start overflow-auto py-4">
 			{#if currentItem}
 				<ChatAttachmentsPreviewFileInfo {displayName} {fileSize} />
+
+				{#if currentItem.uploadedFile?.file}
+					{#key currentItem.uploadedFile.file}
+						<SaveToMyDocuments
+							original={currentItem.uploadedFile.file}
+							name={currentItem.uploadedFile.file.name}
+						/>
+					{/key}
+				{/if}
 
 				<ChatAttachmentsPreviewCurrentItem
 					{activeModelId}

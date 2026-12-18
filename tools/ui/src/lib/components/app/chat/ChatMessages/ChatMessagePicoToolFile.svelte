@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SaveToMyDocuments from '../SaveToMyDocuments.svelte';
 	import { Download, File as FileIcon, RotateCw } from '@lucide/svelte';
 	import { base } from '$app/paths';
 	import { ActionIcon } from '$lib/components/app';
@@ -133,6 +134,10 @@
 		<div class="mt-1 flex max-w-full items-center gap-1 text-xs text-muted-foreground">
 			<span class="truncate">{file.name}</span>
 
+			{#if conversationId}
+				<SaveToMyDocuments {conversationId} fileId={file.id} name={file.name} />
+			{/if}
+
 			<ActionIcon
 				ariaLabel="Download {file.name}"
 				icon={Download}
@@ -157,6 +162,10 @@
 					{/if}
 				</div>
 			</div>
+
+			{#if conversationId && kind === 'other' && status !== 'missing'}
+				<SaveToMyDocuments {conversationId} fileId={file.id} name={file.name} />
+			{/if}
 
 			{#if status === 'failed'}
 				<ActionIcon
