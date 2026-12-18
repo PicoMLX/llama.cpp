@@ -98,11 +98,15 @@ export const PICO_SCHEDULING_TOOLS = {
 } as const;
 
 /** These tools are discovered for one saved chat, separately from the public MCP listing. */
-export const PICO_CHAT_SCHEDULING_TOOLS: ReadonlySet<string> = new Set([
+export const PICO_STORED_CHAT_TOOLS: ReadonlySet<string> = new Set([
 	PICO_SCHEDULING_TOOLS.SCHEDULE,
 	'list_scheduled_tasks',
 	PICO_SCHEDULING_TOOLS.EDIT,
-	'cancel_scheduled_task'
+	'cancel_scheduled_task',
+	'list_chats',
+	'search_chats',
+	'read_chat',
+	'send_to_chat'
 ]);
 
 /** How long a repeating Pico task runs when the call gives no `until` */

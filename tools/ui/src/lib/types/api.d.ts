@@ -605,6 +605,7 @@ export interface ApiConversationItem {
 	highlights?: DatabaseMessageHighlight[];
 	/** Set by Pico Server on the message a scheduled task posted */
 	scheduled_task?: ApiScheduledTaskPost;
+	cross_chat?: { source_id: string; source_title: string };
 }
 
 /** The scheduled task that posted a chat item, and how the post went */

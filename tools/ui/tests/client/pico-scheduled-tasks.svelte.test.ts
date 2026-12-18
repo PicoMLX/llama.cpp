@@ -199,7 +199,7 @@ const atBottom = () =>
 beforeEach(async () => {
 	await page.viewport(1280, 700);
 	server = new MockConversationsServer();
-	server.schedulingTools = SCHEDULING_TOOLS;
+	server.storedChatTools = SCHEDULING_TOOLS;
 	clock = Date.now() - 3_600_000;
 	responseBodies = [];
 	streams = [];
@@ -301,6 +301,46 @@ function picoTool(turn: number): ResponsesMcpTool {
 	)!;
 }
 
+describe.runIf(IS_PICO_BUILD)('cross-chat delivery', () => {
+	it('shows the source and expands a forwarded message after a tool turn', async () => {
+		const source = await DatabaseService.createConversation('Mistral 5');
+		const chat = await openChat();
+		const screen = render(PicoChatScreenHarness);
+		server.postToChat(chat.id, POSTED_ID, 'Results '.repeat(48), {
+			source_id: source.id,
+			source_title: 'Previous name'
+		});
+		const link = screen.getByRole('link', { name: 'Mistral 5' });
+		await expect.element(link).toBeVisible();
+		expect(link.element().getAttribute('href')).toContain(source.id);
+		const button = screen.getByRole('button', { name: 'Show more', exact: true });
+		await button.click();
+		await expect
+			.element(screen.getByRole('button', { name: 'Show less', exact: true }))
+			.toBeVisible();
+	});
+	it('previews the destination, payload and run mode even if preapproved', async () => {
+		const target = await DatabaseService.createConversation('Mistral 5');
+		await openChat();
+		server.storedChatTools = [
+			{ name: 'send_to_chat', title: 'Send to Chat', approvalRequired: true, alwaysAsks: true }
+		];
+		permissionsStore.allowTools(['pico:send_to_chat']);
+		streams.push(
+			approvalFor('send_to_chat', { chat_id: target.id, message: 'Use the new timings', run: true })
+		);
+		const screen = render(PicoChatScreenHarness);
+		await send(screen, 'Forward the results and ask for a reply');
+		await expect
+			.element(screen.getByText('Send to “Mistral 5” and request a reply?'))
+			.toBeVisible();
+		await expect.element(screen.getByText('Use the new timings', { exact: true })).toBeVisible();
+		expect(picoTool(0).allowed_tools).toContain('send_to_chat');
+		expect(picoTool(0).require_approval?.never.tool_names).not.toContain('send_to_chat');
+		await deny(screen);
+	});
+});
+
 describe('discovering scheduling tools for a saved chat', () => {
 	it('offers scheduling on the first send and respects the chat’s tool choices', async () => {
 		permissionsStore.allowTools(['pico:schedule_task', 'pico:edit_scheduled_task']);
@@ -313,7 +353,7 @@ describe('discovering scheduling tools for a saved chat', () => {
 		const chatId = conversationsStore.activeConversation!.id;
 		const catalog = server.requests.find(
 			(request) =>
-				request.method === 'GET' && request.path === `/v1/conversations/${chatId}/scheduling_tools`
+				request.method === 'GET' && request.path === `/v1/conversations/${chatId}/chat_tools`
 		);
 
 		expect(catalog?.headers.get('Authorization')).toBe('Bearer pico-scheduled-tasks-key');
@@ -357,7 +397,7 @@ describe('discovering scheduling tools for a saved chat', () => {
 			{ approvalRequired: false, name: 'weather_current' },
 			{ approvalRequired: false, name: 'schedule_task' }
 		]);
-		server.schedulingTools = [
+		server.storedChatTools = [
 			...SCHEDULING_TOOLS,
 			{ approvalRequired: false, name: 'files_write' }
 		];
@@ -384,9 +424,7 @@ describe('discovering scheduling tools for a saved chat', () => {
 		await chatStore.sendMessage('Hello');
 		await vi.waitFor(() => expect(responseBodies).toHaveLength(1));
 		expect(picoTool(0).allowed_tools).toEqual([]);
-		expect(server.requests.some((request) => request.path.endsWith('/scheduling_tools'))).toBe(
-			false
-		);
+		expect(server.requests.some((request) => request.path.endsWith('/chat_tools'))).toBe(false);
 		await vi.waitFor(isIdle);
 	});
 
@@ -408,7 +446,7 @@ describe('discovering scheduling tools for a saved chat', () => {
 		const secondId = conversationsStore.activeConversation!.id;
 
 		expect(secondId).not.toBe(firstId);
-		expect(server.log()).toContain(`GET /v1/conversations/${secondId}/scheduling_tools`);
+		expect(server.log()).toContain(`GET /v1/conversations/${secondId}/chat_tools`);
 		expect(picoTool(1).allowed_tools).toEqual(['weather_current']);
 	});
 
@@ -421,9 +459,7 @@ describe('discovering scheduling tools for a saved chat', () => {
 			await vi.waitFor(() => expect(responseBodies).toHaveLength(1));
 			await vi.waitFor(isIdle);
 			expect(picoTool(0).allowed_tools).toEqual(['weather_current']);
-			expect(server.requests.some((request) => request.path.endsWith('/scheduling_tools'))).toBe(
-				false
-			);
+			expect(server.requests.some((request) => request.path.endsWith('/chat_tools'))).toBe(false);
 		} finally {
 			const id = conversationsStore.activeConversation?.id;
 
@@ -441,7 +477,7 @@ describe('a message a scheduled task posts', () => {
 		window.scrollTo({ top: 0 });
 		await vi.waitFor(() => expect(atBottom()).toBe(false));
 
-		server.postScheduledTask(chat.id, POSTED_ID, 'Take the pizza out', {
+		server.postToChat(chat.id, POSTED_ID, 'Take the pizza out', {
 			due_at_ms: Date.now(),
 			is_failure: false,
 			is_late: false,
@@ -471,7 +507,7 @@ describe('a message a scheduled task posts', () => {
 		const due = Date.now() - 3_600_000;
 		const screen = render(PicoChatScreenHarness);
 
-		server.postScheduledTask(chat.id, LATE_ID, 'Take the pizza out', {
+		server.postToChat(chat.id, LATE_ID, 'Take the pizza out', {
 			due_at_ms: due,
 			is_failure: false,
 			is_late: true,
@@ -484,7 +520,7 @@ describe('a message a scheduled task posts', () => {
 			.toBeVisible();
 
 		server.now += 1000;
-		server.postScheduledTask(chat.id, FAILED_ID, 'The run stopped after 10 minutes.', {
+		server.postToChat(chat.id, FAILED_ID, 'The run stopped after 10 minutes.', {
 			due_at_ms: Date.now(),
 			is_failure: true,
 			is_late: false,
@@ -554,7 +590,7 @@ describe.runIf(IS_PICO_BUILD)('the Scheduled panel', () => {
 			`DELETE ${API_SCHEDULED_TASKS}/task_tea`
 		]);
 
-		server.postScheduledTask(chat.id, POSTED_ID, 'Take the pizza out', {
+		server.postToChat(chat.id, POSTED_ID, 'Take the pizza out', {
 			due_at_ms: Date.now(),
 			is_failure: false,
 			is_late: false,
@@ -604,7 +640,7 @@ describe.runIf(IS_PICO_BUILD)('the Scheduled panel', () => {
 
 		server.dropEvents();
 		// nobody hears this notice: the stream is down
-		server.postScheduledTask(chat.id, POSTED_ID, 'Take the pizza out', {
+		server.postToChat(chat.id, POSTED_ID, 'Take the pizza out', {
 			due_at_ms: Date.now(),
 			is_failure: false,
 			is_late: false,

@@ -138,7 +138,7 @@ export class MockConversationsServer {
 	/** When set, the scheduled tasks routes answer with it, as with accounts off (501), signed out (401) or the scheduler stopped (503). */
 	scheduledTasksError: { code: string; status: number } | null = null;
 
-	schedulingTools: PicoToolInfo[] = [];
+	storedChatTools: PicoToolInfo[] = [];
 
 	private serverIds = 0;
 
@@ -170,10 +170,15 @@ export class MockConversationsServer {
 	}
 
 	/**
-	 * Posts a message as a due scheduled task does: one assistant item at the end of the chat's current branch, and a change notice no window caused.
+	 * Posts a scheduled or forwarded message: one assistant item at the end of the chat's current branch, and a change notice no window caused.
 	 * A one-off task leaves the list.
 	 */
-	postScheduledTask(convId: string, id: string, text: string, post: ApiScheduledTaskPost): void {
+	postToChat(
+		convId: string,
+		id: string,
+		text: string,
+		post: ApiScheduledTaskPost | NonNullable<ApiConversationItem['cross_chat']>
+	): void {
 		const conversation = this.conversation(convId);
 
 		this.items.get(convId)!.set(id, {
@@ -182,7 +187,7 @@ export class MockConversationsServer {
 			message_type: 'text',
 			parent_id: conversation.current_item_id,
 			role: 'assistant',
-			scheduled_task: post,
+			...('source_id' in post ? { cross_chat: post } : { scheduled_task: post }),
 			status: 'completed',
 			timestamp_ms: this.now,
 			type: 'message',
@@ -190,9 +195,10 @@ export class MockConversationsServer {
 		} as Omit<ApiConversationItem, 'children_ids'>);
 		conversation.current_item_id = id;
 		conversation.last_modified_ms = this.now;
-		this.scheduledTasks = this.scheduledTasks.filter(
-			(task) => task.id !== post.task_id || task.repeat !== null
-		);
+		if ('task_id' in post)
+			this.scheduledTasks = this.scheduledTasks.filter(
+				(task) => task.id !== post.task_id || task.repeat !== null
+			);
 		this.publish({
 			data: {
 				conversation_id: convId,
@@ -570,14 +576,14 @@ export class MockConversationsServer {
 			}
 		}
 
-		if (sub === 'scheduling_tools' && method === 'GET' && !itemId) {
+		if ((sub === 'chat_tools' || sub === 'scheduling_tools') && method === 'GET' && !itemId) {
 			this.conversation(convId);
 
 			if (this.scheduledTasksError) {
 				throw new HttpError(this.scheduledTasksError.status, this.scheduledTasksError.code);
 			}
 
-			return { data: this.schedulingTools };
+			return { data: this.storedChatTools };
 		}
 
 		if (sub === 'items') {

@@ -1217,7 +1217,7 @@ class AgenticStore {
 		if (!disabledCategories.has(ToolSource.PICO)) {
 			const [listed] = await Promise.all([
 				toolsStore.fetchPicoTools(),
-				toolsStore.fetchSchedulingTools(conversationId)
+				toolsStore.fetchStoredChatTools(conversationId)
 			]);
 
 			if (!listed) {

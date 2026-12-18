@@ -181,7 +181,9 @@
 		const leafId = conversation?.currNode;
 		const leaf = conversationsStore.activeMessages.find((message) => message.id === leafId);
 		const arrived =
-			leaf?.scheduledTask && lastLeaf?.convId === conversation?.id && lastLeaf?.id !== leafId;
+			(leaf?.scheduledTask || leaf?.crossChat) &&
+			lastLeaf?.convId === conversation?.id &&
+			lastLeaf?.id !== leafId;
 
 		lastLeaf = conversation && leafId ? { convId: conversation.id, id: leafId } : null;
 

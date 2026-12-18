@@ -188,7 +188,11 @@
 						toolMessages.push(next);
 
 						j++;
-					} else if (next.role === MessageRole.ASSISTANT && !next.scheduledTask) {
+					} else if (
+						next.role === MessageRole.ASSISTANT &&
+						!next.scheduledTask &&
+						!next.crossChat
+					) {
 						toolMessages.push(next);
 
 						j++;
