@@ -5,13 +5,15 @@
 	import { CollapsibleContentBlock } from '$lib/components/app';
 	import { IS_PICO_BUILD } from '$lib/constants/app.constants';
 	import { ColorMode } from '$lib/enums';
-	import { toolsStore } from '$lib/stores';
+	import { RouterService } from '$lib/services/router.service';
+	import { conversationsStore, toolsStore } from '$lib/stores';
 	import type {
 		ResponsesMcpApprovalRequestItem,
 		ResponsesMcpCallItem,
 		ResponsesMcpItem
 	} from '$lib/types';
 	import { getMcpIconUrl, isMcpCallRunning, mcpCallErrorText, picoToolFiles } from '$lib/utils';
+	import { deliveredChat } from '$lib/utils/cross-chat';
 	import { mode } from 'mode-watcher';
 
 	interface Props {
@@ -134,6 +136,17 @@
 		{/each}
 	</div>
 </CollapsibleContentBlock>
+
+{#each calls as call (call.id)}
+	{@const destination = deliveredChat(call, conversationsStore.conversations)}
+	{#if destination}
+		<p class="my-2 text-sm text-muted-foreground">
+			Sent to <a class="text-primary hover:underline" href={RouterService.chat(destination.id)}
+				>{destination.name || 'Untitled chat'}</a
+			>
+		</p>
+	{/if}
+{/each}
 
 {#if files.length > 0}
 	<div class="my-2 flex flex-col items-start gap-3">

@@ -4,6 +4,7 @@
 	import ChatScreenGreeting from './ChatScreenGreeting.svelte';
 	import ChatScreenHeader from './ChatScreenHeader.svelte';
 	import ExplorePico from './ExplorePico.svelte';
+	import RelayDestination from './RelayDestination.svelte';
 	import { disableScrollHandling, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import {
@@ -31,6 +32,7 @@
 	import { useChatScreenFileUpload } from '$lib/hooks/use-chat-screen-file-upload.svelte';
 	import { useKeyboardShortcuts } from '$lib/hooks/use-keyboard-shortcuts.svelte';
 	import { createStickToBottom } from '$lib/hooks/use-stick-to-bottom.svelte';
+	import { DatabaseService } from '$lib/services/database.service';
 	import {
 		chatStore,
 		conversationsStore,
@@ -39,7 +41,8 @@
 		settingsStore
 	} from '$lib/stores';
 	import { parseFilesToMessageExtras } from '$lib/utils/browser-only';
-	import { tick, untrack } from 'svelte';
+	import { type DirectRelay, relayCandidates, relayCommand } from '$lib/utils/cross-chat';
+	import { onDestroy, tick, untrack } from 'svelte';
 
 	let { showCenteredEmpty = false } = $props();
 
@@ -116,6 +119,26 @@
 		showDeleteDialog = false;
 	}
 
+	let picker = $state.raw<{
+		choices: DatabaseConversation[];
+		source?: string;
+		resolve: (chat?: DatabaseConversation) => void;
+	}>();
+
+	function selectDestination(chat?: DatabaseConversation) {
+		picker?.resolve(chat);
+		picker = undefined;
+	}
+
+	$effect(() => {
+		const pending = picker;
+
+		if (pending && pending.source !== conversationsStore.activeConversation?.id)
+			selectDestination();
+	});
+
+	onDestroy(() => selectDestination());
+
 	async function handleSendMessage(message: string, files?: ChatUploadedFile[]): Promise<boolean> {
 		const plainFiles = files ? $state.snapshot(files) : undefined;
 		const result = plainFiles
@@ -137,10 +160,55 @@
 			return false;
 		}
 
+		let directRelay: DirectRelay | undefined;
+
+		const source = conversationsStore.activeConversation?.id;
+		const previous = conversationsStore.activeMessages.at(-1);
+		const command =
+			IS_PICO_BUILD &&
+			DatabaseService.serverStore &&
+			!files?.length &&
+			!isCurrentConversationLoading
+				? relayCommand(message, previous)
+				: undefined;
+
+		if (command) {
+			const { choices, exact } = relayCandidates(
+				command.destination,
+				conversationsStore.conversations.filter((chat) => chat.id !== source)
+			);
+			const selected = !exact || choices.length > 1;
+
+			let target = choices[0];
+
+			if (target && selected) {
+				const choice = await new Promise<DatabaseConversation | undefined>((resolve) => {
+					picker = { choices, resolve, source };
+				});
+
+				if (source !== conversationsStore.activeConversation?.id) return true;
+
+				if (!choice || previous?.id !== conversationsStore.activeMessages.at(-1)?.id) return false;
+
+				target = choice;
+			}
+
+			if (target)
+				directRelay = {
+					destination: command.destination,
+					id: target.id,
+					message: command.message,
+					run: command.run,
+					selected,
+					source,
+					title: target.name
+				};
+		}
+
 		// Sending re-arms following: the reply streams in under the message.
 		stick.scrollToBottom();
 
-		await chatStore.sendMessage(message, result?.extras);
+		await chatStore.sendMessage(message, result?.extras, directRelay);
 
 		return true;
 	}
@@ -359,6 +427,10 @@
 			/>
 		</div>
 	</div>
+{/if}
+
+{#if picker}
+	<RelayDestination choices={picker.choices} onSelect={selectDestination} />
 {/if}
 
 <ChatScreenDialogsAndAlerts

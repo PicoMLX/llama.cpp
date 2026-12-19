@@ -29,6 +29,7 @@ import {
 	ToolCallType
 } from '$lib/enums';
 import { ChatService } from '$lib/services';
+import { DatabaseService } from '$lib/services/database.service';
 import { ReadMediaService } from '$lib/services/read-media.service';
 import { SandboxService } from '$lib/services/sandbox.service';
 import { ToolsService } from '$lib/services/tools.service';
@@ -90,6 +91,7 @@ import {
 	isPicoSchedulingTool,
 	unansweredApprovalRequests
 } from '$lib/utils';
+import { type DirectRelay, matchesDirectRelay } from '$lib/utils/cross-chat';
 import { SvelteMap } from 'svelte/reactivity';
 import { toast } from 'svelte-sonner';
 
@@ -379,6 +381,7 @@ class AgenticStore {
 				agenticConfig,
 				callbacks,
 				conversationId,
+				directRelay: params.directRelay,
 				listedPicoTools,
 				messages: normalizedMessages,
 				options,
@@ -422,6 +425,7 @@ class AgenticStore {
 		requests: ReturnType<typeof unansweredApprovalRequests>,
 		items: ResponsesMcpItem[],
 		listedTools: PicoToolInfo[],
+		directRelay?: DirectRelay,
 		signal?: AbortSignal
 	): Promise<ResponsesMcpItem[]> {
 		const answered = [...items];
@@ -431,26 +435,59 @@ class AgenticStore {
 
 			const tool = listedTools.find((entry) => entry.name === request.name);
 			const current = toolsStore.getPicoTool(request.name, conversationId);
-			const decision = await this.gates.requestPermission(
-				conversationId,
-				request.name,
-				TOOL_SERVER_LABELS[ToolSource.PICO],
-				signal,
-				{
-					// Keep the stricter policy if another chat refreshed the list.
-					alwaysAsk:
-						!tool ||
-						!current ||
-						tool.alwaysAsks ||
-						current.alwaysAsks ||
-						isPicoSchedulingTool(request.name),
-					denyOnSteering: true,
-					details: request.arguments,
-					label: tool?.title ?? request.name,
-					permissionKey: toolsStore.getPicoToolKey(request.name),
-					source: ToolSource.PICO
-				}
-			);
+			// An explicit send is a single approval, never a change to stored permissions.
+			const send = request.name === 'send_to_chat';
+			const store = DatabaseService.serverStore;
+
+			let approved = false;
+
+			if (
+				directRelay &&
+				send &&
+				request.server_label === 'pico' &&
+				tool?.alwaysAsks &&
+				current?.alwaysAsks &&
+				store
+			) {
+				const refreshed = await conversationsStore.reloadConversations().then(
+					() => true,
+					() => false
+				);
+
+				approved =
+					refreshed &&
+					store === DatabaseService.serverStore &&
+					matchesDirectRelay(
+						directRelay,
+						request.arguments,
+						conversationsStore.conversations.filter((chat) => chat.id !== conversationId)
+					) &&
+					!this.gates.hasPendingSteeringMessage(conversationId);
+			}
+
+			const decision = approved
+				? ToolPermissionDecision.ONCE
+				: await this.gates.requestPermission(
+						conversationId,
+						request.name,
+						TOOL_SERVER_LABELS[ToolSource.PICO],
+						signal,
+						{
+							// Keep the stricter policy if another chat refreshed the list.
+							alwaysAsk:
+								send ||
+								!tool ||
+								!current ||
+								tool.alwaysAsks ||
+								current.alwaysAsks ||
+								isPicoSchedulingTool(request.name),
+							denyOnSteering: true,
+							details: request.arguments,
+							label: tool?.title ?? request.name,
+							permissionKey: toolsStore.getPicoToolKey(request.name),
+							source: ToolSource.PICO
+						}
+					);
 
 			// Yield to allow Svelte to flush the UI update (hide permission dialog)
 			await new Promise((r) => setTimeout(r, 0));
@@ -494,6 +531,7 @@ class AgenticStore {
 	}
 
 	private async executeAgenticLoop(params: {
+		directRelay?: DirectRelay;
 		conversationId: string;
 		messages: ApiChatMessageData[];
 		options: AgenticFlowOptions;
@@ -535,6 +573,26 @@ class AgenticStore {
 			updateTurnToolCalls
 		} = callbacks;
 		const sessionMessages: AgenticMessage[] = toAgenticMessages(messages);
+		const last = sessionMessages.at(-1);
+
+		let directRelay =
+			options.storedChat?.conversationId === conversationId &&
+			options.storedChat.itemId &&
+			picoMcpTool?.allowed_tools.includes('send_to_chat') &&
+			last?.role === MessageRole.USER &&
+			typeof last.content === 'string' &&
+			params.directRelay?.id !== conversationId &&
+			(!params.directRelay?.source || params.directRelay.source === conversationId)
+				? params.directRelay
+				: undefined;
+
+		// Supply the exact ID without asking the model to list or read unrelated chats.
+		// This hint is local to inference. Only the matching composer grant authorizes a send.
+		if (directRelay && last) {
+			const args = { chat_id: directRelay.id, message: directRelay.message, run: directRelay.run };
+
+			last.content += '\nUse send_to_chat once with these exact arguments: ' + JSON.stringify(args);
+		}
 
 		let capturedTimings: ChatMessageTimings | undefined;
 		let totalToolCallCount = 0;
@@ -755,6 +813,9 @@ class AgenticStore {
 
 			// Pico paused for the user's approval of these calls
 			const approvalRequests = unansweredApprovalRequests(turnMcpItems);
+			const firstRelay = directRelay;
+
+			directRelay = undefined;
 
 			// No tool calls = final turn, save and complete
 			if (turnToolCalls.length === 0 && approvalRequests.length === 0) {
@@ -1084,6 +1145,7 @@ class AgenticStore {
 					approvalRequests,
 					turnMcpItems,
 					listedPicoTools,
+					approvalRequests.length === 1 && !turnToolCalls.length ? firstRelay : undefined,
 					signal
 				);
 

@@ -196,6 +196,7 @@ export interface AgenticToolPolicy {
 }
 
 export interface AgenticFlowParams {
+	directRelay?: import('$lib/utils/cross-chat').DirectRelay;
 	conversationId: string;
 	/** ID of the flow's first assistant message, used to keep its stats live */
 	flowRootMessageId?: string;
