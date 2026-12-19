@@ -42,17 +42,27 @@
 			? parseScheduledTaskArguments(details)
 			: null
 	);
+
+	// Match PicoCore's lenient boolean decoding for the preview only. Keep the
+	// original arguments intact for the approval request.
+	function relayRunFlag(value: unknown): boolean | null {
+		const flag = typeof value === 'string' ? value.trim().toLowerCase() : value;
+
+		if (flag === true || flag === 'true' || flag === 1) return true;
+
+		if (flag === undefined || flag === false || flag === 'false' || flag === 0) return false;
+
+		return null;
+	}
+
 	const relay = $derived.by(() => {
 		if (source !== ToolSource.PICO || toolName !== 'send_to_chat' || !details) return null;
 
 		try {
 			const input = JSON.parse(details);
+			const run = relayRunFlag(input.run);
 
-			if (
-				typeof input.chat_id !== 'string' ||
-				typeof input.message !== 'string' ||
-				(input.run !== undefined && typeof input.run !== 'boolean')
-			)
+			if (typeof input.chat_id !== 'string' || typeof input.message !== 'string' || run === null)
 				return null;
 
 			const chat = conversationsStore.conversations.find((c) => c.id === input.chat_id);
@@ -60,7 +70,7 @@
 			return {
 				id: input.chat_id,
 				message: input.message,
-				run: input.run === true,
+				run,
 				title: chat?.name
 			};
 		} catch {

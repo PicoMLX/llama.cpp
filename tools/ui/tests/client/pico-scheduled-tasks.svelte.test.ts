@@ -276,7 +276,7 @@ afterEach(async () => {
 		chatStore.dismissResponseError(activeId);
 	}
 
-	for (const name of SCHEDULING_TOOLS.map((tool) => tool.name)) {
+	for (const name of [...SCHEDULING_TOOLS.map((tool) => tool.name), 'send_to_chat']) {
 		permissionsStore.revokeTool(toolsStore.getPicoToolKey(name));
 	}
 
@@ -322,7 +322,17 @@ describe.runIf(IS_PICO_BUILD)('cross-chat delivery', () => {
 			.element(screen.getByRole('button', { exact: true, name: 'Show less' }))
 			.toBeVisible();
 	});
-	it('previews the destination, payload and run mode even if preapproved', async () => {
+
+	it.each([
+		[true, 'Send to “Mistral 5” and request a reply?'],
+		['True', 'Send to “Mistral 5” and request a reply?'],
+		['  fAlSe ', 'Send to “Mistral 5”?'],
+		[undefined, 'Send to “Mistral 5”?'],
+		[false, 'Send to “Mistral 5”?'],
+		[1, 'Send to “Mistral 5” and request a reply?'],
+		[0, 'Send to “Mistral 5”?'],
+		['maybe', null]
+	] as const)('previews run=%j even if preapproved', async (run, question) => {
 		const target = await DatabaseService.createConversation('Mistral 5');
 
 		await openChat();
@@ -330,19 +340,29 @@ describe.runIf(IS_PICO_BUILD)('cross-chat delivery', () => {
 			{ alwaysAsks: true, approvalRequired: true, name: 'send_to_chat', title: 'Send to Chat' }
 		];
 		permissionsStore.allowTools(['pico:send_to_chat']);
-		streams.push(
-			approvalFor('send_to_chat', { chat_id: target.id, message: 'Use the new timings', run: true })
-		);
+		const args = { chat_id: target.id, message: 'Use the new timings', run };
+
+		streams.push(approvalFor('send_to_chat', args));
 		const screen = render(PicoChatScreenHarness);
 
-		await send(screen, 'Forward the results and ask for a reply');
-		await expect
-			.element(screen.getByText('Send to “Mistral 5” and request a reply?'))
-			.toBeVisible();
-		await expect.element(screen.getByText('Use the new timings', { exact: true })).toBeVisible();
+		await send(screen, 'Forward the results');
+
+		if (question === null) {
+			await expect.element(screen.getByText('Run “Send to Chat”?')).toBeVisible();
+			await expect.element(screen.getByText('"run": "maybe"')).toBeVisible();
+		} else {
+			await expect.element(screen.getByText(question, { exact: true })).toBeVisible();
+			await expect.element(screen.getByText('Use the new timings', { exact: true })).toBeVisible();
+			await expect.element(screen.getByText(target.id, { exact: true })).toBeVisible();
+		}
+
 		expect(picoTool(0).allowed_tools).toContain('send_to_chat');
 		expect(picoTool(0).require_approval?.never.tool_names).not.toContain('send_to_chat');
 		await deny(screen);
+		expect((responseBodies[1].input as unknown[]).at(-2)).toMatchObject({
+			arguments: JSON.stringify(args),
+			type: 'mcp_approval_request'
+		});
 	});
 });
 
