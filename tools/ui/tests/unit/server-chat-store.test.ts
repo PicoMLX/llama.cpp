@@ -445,6 +445,19 @@ describe('ServerChatStore writes', () => {
 		expect(server.requests).toEqual([]);
 	});
 
+	it('archives and restores without changing the pin or writing chat settings', async () => {
+		const chat = await DatabaseService.createConversation('Research', { pinned: true });
+
+		for (const archived of [true, false]) {
+			await DatabaseService.updateConversation(chat.id, { archived });
+			expect(server.requests.at(-1)!.body).toEqual({ archived });
+			const current = await DatabaseService.getConversation(chat.id);
+
+			expect(Boolean(current?.archived)).toBe(archived);
+			expect(current?.pinned).toBe(true);
+		}
+	});
+
 	it('sends an explicit pinned value', async () => {
 		const a = await DatabaseService.createConversation('A');
 		const b = await DatabaseService.createConversation('B', { pinned: true });

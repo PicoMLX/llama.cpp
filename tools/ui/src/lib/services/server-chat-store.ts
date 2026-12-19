@@ -136,6 +136,8 @@ function toConversation(record: ApiConversation): DatabaseConversation {
 		version: record.version
 	};
 
+	if (record.archived) conversation.archived = true;
+
 	if (record.group_id) conversation.groupId = record.group_id;
 
 	if (record.forked_from_conversation_id) {
@@ -160,6 +162,7 @@ function toConversationPatch(updates: Partial<DatabaseConversation>): Body {
 
 	for (const [key, value] of Object.entries(updates)) {
 		if (key === 'name') patch.name = value;
+		else if (key === 'archived') patch.archived = Boolean(value);
 		else if (key === 'pinned') patch.pinned = Boolean(value);
 		else if (key === 'groupId') patch.group_id = value ?? null;
 		else if (key === 'currNode') patch.current_item_id = value || null;

@@ -664,6 +664,8 @@ export class MockConversationsServer {
 			conversation.version++;
 		}
 
+		if (body.archived !== undefined) conversation.archived = Boolean(body.archived);
+
 		if (body.pinned !== undefined) conversation.pinned = Boolean(body.pinned);
 
 		if (body.group_id !== undefined) {

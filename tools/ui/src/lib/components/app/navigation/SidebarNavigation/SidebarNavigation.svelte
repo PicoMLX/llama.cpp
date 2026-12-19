@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { PanelLeftClose, PanelLeftOpen, X } from '@lucide/svelte';
+	import { Archive, ArchiveRestore, PanelLeftClose, PanelLeftOpen, X } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import {
@@ -182,12 +182,13 @@
 	// the chat's version when the rename began, so a rename made elsewhere since is not overwritten
 	let renameVersion: Promise<number | undefined> = Promise.resolve(undefined);
 
+	const visibleChats = $derived(conversationsStore.conversations.filter((chat) => !chat.archived));
+	const archivedChats = $derived(conversationsStore.conversations.filter((chat) => chat.archived));
+
 	const renderedOrderIds = $derived(
 		IS_PICO_BUILD
-			? [...conversationsStore.conversations]
-					.sort(comparePinnedThenRecent)
-					.map((conversation) => conversation.id)
-			: buildConversationTree(conversationsStore.conversations).map((t) => t.conversation.id)
+			? [...visibleChats].sort(comparePinnedThenRecent).map((conversation) => conversation.id)
+			: buildConversationTree(visibleChats).map((t) => t.conversation.id)
 	);
 
 	const allSelectedArePinned = $derived.by(() => {
@@ -227,7 +228,7 @@
 	});
 
 	const visibleSelectionStats = $derived.by(() => {
-		const visibleIds = conversationsStore.conversations.map((c) => c.id);
+		const visibleIds = visibleChats.map((c) => c.id);
 
 		let selectedVisible = 0;
 
@@ -271,7 +272,7 @@
 	}
 
 	function toggleSelectAllVisible() {
-		const visibleIds = conversationsStore.conversations.map((c) => c.id);
+		const visibleIds = visibleChats.map((c) => c.id);
 		const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
 
 		if (allSelected) {
@@ -737,7 +738,7 @@
 					allVisibleSelected={visibleSelectionStats.visibleCount > 0 &&
 						visibleSelectionStats.selectedVisibleCount === visibleSelectionStats.visibleCount}
 					class="px-2"
-					conversations={conversationsStore.conversations}
+					conversations={visibleChats}
 					{currentChatId}
 					{isSelectionMode}
 					onBulkDelete={handleBulkDelete}
@@ -759,6 +760,37 @@
 						visibleSelectionStats.selectedVisibleCount < visibleSelectionStats.visibleCount}
 					visibleCount={visibleSelectionStats.visibleCount}
 				/>
+
+				{#if archivedChats.length && !isSelectionMode}
+					<details class="mx-3 my-2 text-sm">
+						<summary class="cursor-pointer py-2 text-muted-foreground">
+							<Archive aria-hidden="true" class="mr-1 inline size-4" /> Archived chats ({archivedChats.length})
+						</summary>
+
+						{#each archivedChats as chat (chat.id)}
+							<div
+								class:bg-accent={chat.id === currentChatId}
+								class="flex items-center rounded-lg hover:bg-accent"
+							>
+								<button
+									class="min-w-0 flex-1 truncate p-2 text-left"
+									onclick={() => selectConversation(chat.id)}
+								>
+									{chat.name || 'Untitled chat'}
+								</button>
+
+								<button
+									aria-label={'Restore ' + (chat.name || 'Untitled chat')}
+									class="p-2 text-muted-foreground hover:text-foreground"
+									onclick={() => conversationsStore.setArchived(chat.id, false)}
+									title="Restore chat"
+								>
+									<ArchiveRestore aria-hidden="true" class="size-4" />
+								</button>
+							</div>
+						{/each}
+					</details>
+				{/if}
 			</div>
 
 			{#if IS_PICO_BUILD}

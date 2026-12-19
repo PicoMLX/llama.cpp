@@ -817,6 +817,15 @@ class ConversationsStore implements ConversationsPreferencesHost {
 		return undefined;
 	}
 
+	async setArchived(id: string, archived: boolean): Promise<void> {
+		try {
+			await DatabaseService.updateConversation(id, { archived });
+			this.applyConversationUpdate(id, { archived });
+		} catch {
+			toast.error(archived ? 'Could not archive chat' : 'Could not restore chat');
+		}
+	}
+
 	/**
 	 * Moves a conversation with its whole fork family into a group, or out of one
 	 * when `groupId` is null: a family never splits across sections. A pinned chat

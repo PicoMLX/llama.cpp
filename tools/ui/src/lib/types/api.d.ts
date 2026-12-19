@@ -568,6 +568,7 @@ export interface ApiConversation {
 	last_modified_ms: number;
 	version: number;
 	current_item_id: string | null;
+	archived?: boolean;
 	pinned: boolean;
 	group_id: string | null;
 	forked_from_conversation_id: string | null;

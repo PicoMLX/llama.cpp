@@ -29,6 +29,7 @@ export interface DatabaseConversation {
 	forkedFromConversationId?: string;
 	/** Sidebar group the conversation is sorted into. */
 	groupId?: string;
+	archived?: boolean;
 	pinned?: boolean;
 	/** Pico Server's version of the record, changed by renames; unset in this browser's database */
 	version?: number;

@@ -1,8 +1,28 @@
 import MarkdownContent from '$lib/components/app/content/MarkdownContent/MarkdownContent.svelte';
+import { IS_PICO_BUILD } from '$lib/constants/app.constants';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render } from 'vitest-browser-svelte';
 
 afterEach(cleanup);
+
+it.runIf(IS_PICO_BUILD)(
+	'keeps inline chat citations in this tab and external links in a new one',
+	async () => {
+		const route =
+			'#/chat/11111111-1111-4111-8111-111111111111#message-22222222-2222-4222-8222-222222222222';
+		const screen = render(MarkdownContent, {
+			content: 'You asked in [Research](' + route + '). [Reference](https://example.com).'
+		});
+		const link = screen.getByRole('link', { name: 'Research' });
+
+		await expect.element(link).toBeVisible();
+		expect(link.element().getAttribute('href')).toBe(route);
+		expect(link.element().hasAttribute('target')).toBe(false);
+		expect(screen.getByRole('link', { name: 'Reference' }).element().getAttribute('target')).toBe(
+			'_blank'
+		);
+	}
+);
 
 describe('Pico cards in the chat Markdown pipeline', () => {
 	it.each([

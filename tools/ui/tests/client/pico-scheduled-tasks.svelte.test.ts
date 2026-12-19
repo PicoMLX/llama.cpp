@@ -314,6 +314,30 @@ describe.runIf(IS_PICO_BUILD)('cross-chat delivery', () => {
 		return args;
 	}
 
+	it.each([
+		[{ query: 'benchmarks' }, 'Search your active chats?', 'Titles and messages'],
+		[{ include_messages: false, query: 'benchmarks' }, 'Search your active chats?', 'Chat titles'],
+		[
+			{ include_archived: true, query: 'benchmarks', role: 'user' },
+			'Search your chats, including archived chats?',
+			'Your messages'
+		]
+	] as const)('shows search scope and respects denial for %j', async (args, question, scope) => {
+		await openChat();
+		server.storedChatTools = [
+			{ alwaysAsks: true, approvalRequired: true, name: 'search_chats', title: 'Search Chats' }
+		];
+		streams.push(approvalFor('search_chats', args), TEXT_STREAM);
+		const screen = render(PicoChatScreenHarness);
+		const turn = chatStore.sendMessage('Where did I ask about benchmarks?');
+
+		await expect.element(screen.getByText(question)).toBeVisible();
+		await expect.element(screen.getByText(scope + ' matching “benchmarks”')).toBeVisible();
+		await screen.getByRole('button', { exact: true, name: 'Deny' }).click();
+		await turn;
+		expect((responseBodies[1].input as unknown[]).at(-1)).toMatchObject({ approve: false });
+	});
+
 	it('accepts one exact composer send and links the confirmed delivery', async () => {
 		const target = await DatabaseService.createConversation('Infographics');
 

@@ -6,6 +6,21 @@ import type { ResponsesMcpCallItem } from '$lib/types/pico-tools';
 type Chat = Pick<DatabaseConversation, 'id' | 'name'>;
 type Relay = { id: string; message: string; run: boolean };
 
+// Small models sometimes write **"Title"** [link](...) instead of linking the
+// title itself. Only fold an adjacent label when it names the actual destination.
+export function inlineChatTitles(content: string, chats: Chat[]): string {
+	if (!content.includes('](#/chat/') || content.includes('`')) return content;
+
+	const citation =
+		/(\*\*)?["“]([^"”\n[\]<>\\*]{1,256})["”]\1( chat)? \[(?:here|link|open chat)\]\((#\/chat\/([a-f\d-]{36})(?:#message-[a-f\d-]{36})?)\)/gi;
+
+	return content.replace(citation, (original, _bold, title, suffix, route, id) => {
+		if (!chats.some((chat) => chat.id === id && chat.name === title)) return original;
+
+		return '[' + title + '](' + route + ')' + (suffix ?? '');
+	});
+}
+
 // Match PicoCore's lenient boolean decoding for the preview only.
 function relayRunFlag(value: unknown): boolean | null {
 	const flag = typeof value === 'string' ? value.trim().toLowerCase() : value;

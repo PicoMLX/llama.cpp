@@ -1,6 +1,7 @@
 <script lang="ts">
 	import SidebarNavigationGroupSubmenu from './SidebarNavigationGroupSubmenu.svelte';
 	import {
+		Archive,
 		Download,
 		FolderInput,
 		GitBranch,
@@ -29,6 +30,7 @@
 		UI_DATA_ATTRS
 	} from '$lib/constants';
 	import type { MenuKind } from '$lib/enums';
+	import { DatabaseService } from '$lib/services/database.service';
 	import { RouterService } from '$lib/services/router.service';
 	import {
 		chatStore,
@@ -190,6 +192,18 @@
 			shortcut: isActive ? SHORTCUT_EDIT_CONVERSATION : undefined
 		},
 		...groupActions,
+		...(IS_PICO_BUILD && DatabaseService.serverStore
+			? [
+					{
+						icon: Archive,
+						label: 'Archive',
+						onclick: (event: Event) => {
+							event.stopPropagation();
+							void conversationsStore.setArchived(conversation.id, true);
+						}
+					}
+				]
+			: []),
 		{
 			icon: Download,
 			label: 'Export',
