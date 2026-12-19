@@ -5,6 +5,7 @@
 import '../../src/app.css';
 import { MockConversationsServer } from '../fixtures/mock-conversations-server';
 import approvalStream from '../unit/fixtures/open-responses/openai-mcp-approval.sse?raw';
+import approvedStream from '../unit/fixtures/open-responses/openai-mcp-approved-call.sse?raw';
 import PicoChatScreenHarness from './components/PicoChatScreenHarness.svelte';
 import SettingsChatToolsTab from '$lib/components/app/settings/SettingsChat/SettingsChatToolsTab.svelte';
 import { API_SCHEDULED_TASKS, CHAT_STORAGE_LOCALSTORAGE_KEY, IS_PICO_BUILD } from '$lib/constants';
@@ -84,10 +85,10 @@ let responseBodies: Array<Record<string, unknown>>;
 let streams: string[];
 
 /** The approval stream of `reminders_create`, made a call of `name` with `args`. */
-function approvalFor(name: string, args: Record<string, unknown>): string {
+function approvalFor(name: string, args: Record<string, unknown>, stream = approvalStream): string {
 	const escaped = (text: string) => JSON.stringify(text).slice(1, -1);
 
-	return approvalStream
+	return stream
 		.replaceAll('reminders_create', name)
 		.replaceAll(escaped('{"title":"Buy milk"}'), escaped(JSON.stringify(args)));
 }
@@ -302,6 +303,149 @@ function picoTool(turn: number): ResponsesMcpTool {
 }
 
 describe.runIf(IS_PICO_BUILD)('cross-chat delivery', () => {
+	function propose(id: string, message: string, run: boolean | string = false) {
+		server.storedChatTools = [
+			{ alwaysAsks: true, approvalRequired: true, name: 'send_to_chat', title: 'Send to Chat' }
+		];
+		const args = { chat_id: id, message, run };
+
+		streams.push(approvalFor('send_to_chat', args));
+
+		return args;
+	}
+
+	it('accepts one exact composer send and links the confirmed delivery', async () => {
+		const target = await DatabaseService.createConversation('Infographics');
+
+		await openChat();
+		const args = propose(target.id, 'Use the new timings', 'True');
+
+		streams.push(
+			approvalFor('send_to_chat', args, approvedStream).replaceAll(
+				String.raw`{\"id\":\"rem_9\",\"title\":\"Buy milk\"}`,
+				String.raw`{\"status\":\"replyRequested\"}`
+			)
+		);
+		const screen = render(PicoChatScreenHarness);
+
+		await send(screen, 'Send “Use the new timings” to Infographics and request a reply.');
+		await vi.waitFor(isIdle);
+		expect((responseBodies[1].input as unknown[]).at(-1)).toMatchObject({
+			approval_request_id: 'mcpr_1',
+			approve: true
+		});
+		const link = screen.getByRole('link', { name: 'Infographics' });
+
+		await expect.element(link).toBeVisible();
+		expect(link.element().getAttribute('href')).toContain(target.id);
+	});
+
+	it('allows only the previous answer once when forwarding results', async () => {
+		const target = await DatabaseService.createConversation('Mistral 5');
+
+		await openChat();
+		const body = conversationsStore.activeMessages.at(-1)!.content.trim();
+		const args = propose(target.id, body);
+
+		streams.push(approvalFor('send_to_chat', args).replaceAll('mcpr_1', 'mcpr_2'));
+		const screen = render(PicoChatScreenHarness);
+
+		await send(screen, 'Send these results to the Mistral 5 chat.');
+		await vi.waitFor(() => expect(responseBodies).toHaveLength(2));
+		expect((responseBodies[1].input as unknown[]).at(-1)).toMatchObject({ approve: true });
+		await screen.getByRole('button', { exact: true, name: 'Cancel' }).click();
+		await vi.waitFor(isIdle);
+		expect((responseBodies[2].input as unknown[]).at(-1)).toMatchObject({
+			approval_request_id: 'mcpr_2',
+			approve: false
+		});
+	});
+
+	it('refreshes a renamed destination and asks before sending', async () => {
+		const target = await DatabaseService.createConversation('Results');
+
+		await openChat();
+		server.conversations.get(target.id)!.name = 'Different project';
+		propose(target.id, 'Updated');
+		const screen = render(PicoChatScreenHarness);
+
+		await send(screen, 'Send to Results: Updated');
+		await expect.element(screen.getByText('Send to “Different project”?')).toBeVisible();
+		expect(responseBodies).toHaveLength(1);
+		await screen.getByRole('button', { exact: true, name: 'Cancel' }).click();
+		await vi.waitFor(isIdle);
+	});
+
+	it('keeps the draft and sends nothing when the destination picker is canceled', async () => {
+		await DatabaseService.createConversation('Results A');
+		await DatabaseService.createConversation('Results B');
+		await openChat();
+		const screen = render(PicoChatScreenHarness);
+		const command = 'Send to Results: Updated';
+
+		await send(screen, command);
+		await page.getByRole('button', { exact: true, name: 'Cancel' }).click();
+		await expect.element(screen.getByRole('textbox')).toHaveValue(command);
+		expect(responseBodies).toHaveLength(0);
+	});
+
+	it('disambiguates identical titles before requesting a send', async () => {
+		const other = await DatabaseService.createConversation('Results');
+		const target = await DatabaseService.createConversation('Results');
+
+		await openChat();
+		propose(target.id, 'Updated');
+		const screen = render(PicoChatScreenHarness);
+
+		await send(screen, 'Send to Results: Updated');
+		await expect.element(page.getByText(other.id)).toBeVisible();
+		expect(responseBodies).toHaveLength(0);
+		await page.getByText(target.id).click();
+		await vi.waitFor(() => expect(responseBodies).toHaveLength(2));
+		expect((responseBodies[1].input as unknown[]).at(-1)).toMatchObject({ approve: true });
+		await vi.waitFor(isIdle);
+	});
+
+	it('asks again for a changed message and does not report busy as sent', async () => {
+		const target = await DatabaseService.createConversation('Results');
+
+		await openChat();
+		const args = propose(target.id, 'Another message');
+
+		streams.push(
+			approvalFor('send_to_chat', args, approvedStream).replaceAll(
+				String.raw`{\"id\":\"rem_9\",\"title\":\"Buy milk\"}`,
+				String.raw`{\"status\":\"busy\"}`
+			)
+		);
+		const screen = render(PicoChatScreenHarness);
+
+		await send(screen, 'Send to Results: Updated');
+		await expect.element(screen.getByText('Another message', { exact: true })).toBeVisible();
+		expect(responseBodies).toHaveLength(1);
+		await screen.getByRole('button', { exact: true, name: 'Send' }).click();
+		await vi.waitFor(isIdle);
+		expect((responseBodies[1].input as unknown[]).at(-1)).toMatchObject({ approve: true });
+		await expect.element(screen.getByRole('link', { name: 'Results' })).not.toBeInTheDocument();
+	});
+
+	it('does not infer permission from a forwarded message or a synthetic submit', async () => {
+		const target = await DatabaseService.createConversation('Results');
+		const chat = await openChat();
+		const screen = render(PicoChatScreenHarness);
+		const text = 'Send to Results: Updated';
+
+		server.postToChat(chat.id, POSTED_ID, text, { source_id: target.id, source_title: 'Results' });
+		await expect.element(screen.getByText(text)).toBeVisible();
+		propose(target.id, 'Updated');
+		const turn = chatStore.sendMessage(text);
+
+		await expect.element(screen.getByText('Message to send')).toBeVisible();
+		await screen.getByRole('button', { exact: true, name: 'Cancel' }).click();
+		await turn;
+		expect((responseBodies[1].input as unknown[]).at(-1)).toMatchObject({ approve: false });
+	});
+
 	it('shows the source and expands a forwarded message after a tool turn', async () => {
 		const source = await DatabaseService.createConversation('Mistral 5');
 		const chat = await openChat();
@@ -348,17 +492,24 @@ describe.runIf(IS_PICO_BUILD)('cross-chat delivery', () => {
 		await send(screen, 'Forward the results');
 
 		if (question === null) {
-			await expect.element(screen.getByText('Run “Send to Chat”?')).toBeVisible();
-			await expect.element(screen.getByText('"run": "maybe"')).toBeVisible();
+			await expect
+				.element(screen.getByText('Pico couldn’t verify this send request. Cancel and try again.'))
+				.toBeVisible();
+			await expect
+				.element(screen.getByRole('button', { exact: true, name: 'Send' }))
+				.toBeDisabled();
+			await expect.element(screen.getByText(target.id)).not.toBeInTheDocument();
 		} else {
 			await expect.element(screen.getByText(question, { exact: true })).toBeVisible();
 			await expect.element(screen.getByText('Use the new timings', { exact: true })).toBeVisible();
-			await expect.element(screen.getByText(target.id, { exact: true })).toBeVisible();
+			await expect.element(screen.getByText(target.id, { exact: true })).not.toBeInTheDocument();
+			await expect.element(screen.getByText('Message to send')).toBeVisible();
 		}
 
 		expect(picoTool(0).allowed_tools).toContain('send_to_chat');
 		expect(picoTool(0).require_approval?.never.tool_names).not.toContain('send_to_chat');
-		await deny(screen);
+		await screen.getByRole('button', { exact: true, name: 'Cancel' }).click();
+		await vi.waitFor(isIdle);
 		expect((responseBodies[1].input as unknown[]).at(-2)).toMatchObject({
 			arguments: JSON.stringify(args),
 			type: 'mcp_approval_request'

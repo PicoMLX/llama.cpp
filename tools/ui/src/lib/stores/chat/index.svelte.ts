@@ -63,6 +63,7 @@ import {
 	sliceAtLastCompaction,
 	splitStoredToolCalls
 } from '$lib/utils';
+import type { DirectRelay } from '$lib/utils/cross-chat';
 import { SvelteMap } from 'svelte/reactivity';
 
 class ChatStore implements ChatStreamHost, ChatFlowsHost {
@@ -798,7 +799,11 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		}
 	}
 
-	async sendMessage(content: string, extras?: DatabaseMessageExtra[]): Promise<void> {
+	async sendMessage(
+		content: string,
+		extras?: DatabaseMessageExtra[],
+		directRelay?: DirectRelay
+	): Promise<void> {
 		if (!content.trim() && (!extras || extras.length === 0)) return;
 
 		const activeConv = conversationsStore.activeConversation;
@@ -908,7 +913,9 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 				undefined,
 				undefined,
 				undefined,
-				settingsStore.config.titleGenerationUseLLM && isNewConversation ? content : undefined
+				settingsStore.config.titleGenerationUseLLM && isNewConversation ? content : undefined,
+				this.getRequestSnapshot(),
+				!allExtras?.length && directRelay?.source === activeConv?.id ? directRelay : undefined
 			);
 		} catch (error) {
 			if (isAbortError(error)) {
@@ -1039,7 +1046,8 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		onError?: (error: Error) => void,
 		modelOverride?: string | null,
 		firstUserMessageContent?: string,
-		requestSnapshot = this.getRequestSnapshot()
+		requestSnapshot = this.getRequestSnapshot(),
+		directRelay?: DirectRelay
 	): Promise<void> {
 		// the ::model suffix in the stream identity is only for router mode, where it routes to the
 		// owning child. in single-model mode the identity stays the bare conv id so that attach, stop
@@ -1449,6 +1457,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			const agenticResult = await agenticStore.runAgenticFlow({
 				callbacks: streamCallbacks,
 				conversationId: convId,
+				directRelay,
 				flowRootMessageId: assistantMessage.id,
 				messages: allMessages,
 				options: {

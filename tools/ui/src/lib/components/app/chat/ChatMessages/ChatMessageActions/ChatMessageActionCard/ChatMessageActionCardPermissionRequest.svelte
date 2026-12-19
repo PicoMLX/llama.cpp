@@ -7,6 +7,7 @@
 	import { ToolPermissionDecision, ToolSource } from '$lib/enums';
 	import { conversationsStore } from '$lib/stores/conversations/index.svelte';
 	import { getToolUi, isPicoSchedulingTool, parseScheduledTaskArguments } from '$lib/utils';
+	import { parseRelay, sameTitle } from '$lib/utils/cross-chat';
 
 	interface Props {
 		toolName: string;
@@ -43,40 +44,17 @@
 			: null
 	);
 
-	// Match PicoCore's lenient boolean decoding for the preview only. Keep the
-	// original arguments intact for the approval request.
-	function relayRunFlag(value: unknown): boolean | null {
-		const flag = typeof value === 'string' ? value.trim().toLowerCase() : value;
-
-		if (flag === true || flag === 'true' || flag === 1) return true;
-
-		if (flag === undefined || flag === false || flag === 'false' || flag === 0) return false;
-
-		return null;
-	}
-
-	const relay = $derived.by(() => {
-		if (source !== ToolSource.PICO || toolName !== 'send_to_chat' || !details) return null;
-
-		try {
-			const input = JSON.parse(details);
-			const run = relayRunFlag(input.run);
-
-			if (typeof input.chat_id !== 'string' || typeof input.message !== 'string' || run === null)
-				return null;
-
-			const chat = conversationsStore.conversations.find((c) => c.id === input.chat_id);
-
-			return {
-				id: input.chat_id,
-				message: input.message,
-				run,
-				title: chat?.name
-			};
-		} catch {
-			return null;
-		}
-	});
+	const isRelay = $derived(source === ToolSource.PICO && toolName === 'send_to_chat');
+	const relay = $derived(isRelay ? parseRelay(details) : null);
+	const target = $derived(
+		relay && conversationsStore.conversations.find((chat) => chat.id === relay.id)
+	);
+	const duplicate = $derived(
+		target &&
+			conversationsStore.conversations.some(
+				(chat) => chat.id !== target.id && sameTitle(chat.name, target.name)
+			)
+	);
 	const destination = $derived.by(() => {
 		if (source !== ToolSource.PICO) return null;
 
@@ -139,14 +117,20 @@
 
 <ChatMessageActionCard icon={ShieldQuestion}>
 	{#snippet message()}
-		{#if relay}
+		{#if isRelay && (!relay || !target)}
+			<span>Pico couldn’t verify this send request. Cancel and try again.</span>
+		{:else if relay && target}
 			<span class="font-medium"
-				>Send to “{relay.title || relay.id}”{relay.run ? ' and request a reply' : ''}?</span
+				>Send to “{target.name || 'Untitled chat'}”{relay.run ? ' and request a reply' : ''}?</span
 			>
 
-			{#if relay.title}<span class="block text-xs text-muted-foreground">{relay.id}</span>{/if}
+			{#if duplicate}
+				<span class="block break-all text-xs text-muted-foreground">{relay.id}</span>
+			{/if}
 
-			<p class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words">{relay.message}</p>
+			<span class="mt-2 block text-xs font-medium text-muted-foreground">Message to send</span>
+
+			<p class="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words">{relay.message}</p>
 		{:else if scheduledTaskArgs}
 			<ChatMessageActionCardScheduledTask args={scheduledTaskArgs} {toolName} />
 		{:else}
@@ -164,15 +148,19 @@
 	{/snippet}
 
 	{#snippet actions()}
-		<Button onclick={() => onDecision(ToolPermissionDecision.ONCE)} size="sm">
-			{alwaysAsk ? 'Allow' : 'Allow once'}
+		<Button
+			disabled={isRelay && (!relay || !target)}
+			onclick={() => onDecision(ToolPermissionDecision.ONCE)}
+			size="sm"
+		>
+			{isRelay ? 'Send' : alwaysAsk ? 'Allow' : 'Allow once'}
 		</Button>
 
 		<Button onclick={() => onDecision(ToolPermissionDecision.DENY)} size="sm" variant="outline">
-			Deny
+			{isRelay ? 'Cancel' : 'Deny'}
 		</Button>
 
-		{#if !alwaysAsk}
+		{#if !alwaysAsk && !isRelay}
 			<DropdownMenu.Root>
 				<DropdownMenu.Trigger class={buttonVariants({ size: 'sm', variant: 'ghost' })}>
 					More options <ChevronDown aria-hidden="true" />
