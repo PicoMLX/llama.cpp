@@ -5,7 +5,7 @@ import { ToolsService } from '$lib/services/tools.service';
 import { serverStore } from '$lib/stores/server.svelte';
 import { toolsStore } from '$lib/stores/tools.svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
 afterEach(async () => {
@@ -15,6 +15,103 @@ afterEach(async () => {
 
 describe('Add menu', () => {
 	for (const width of [1280, 390]) {
+		it(`refreshes an open picker over one MCP stream and disconnects on close at ${width}px`, async () => {
+			await page.viewport(width, 900);
+			vi.spyOn(serverStore, 'isPicoServer', 'get').mockReturnValue(true);
+			vi.spyOn(ToolsService, 'list').mockResolvedValue([]);
+			const requests: string[] = [];
+			const originalFetch = globalThis.fetch;
+
+			let stream!: ReadableStreamDefaultController<Uint8Array>;
+			let signal: AbortSignal | null | undefined;
+			let names = ['weather_current'];
+
+			// Exercise the SDK's real notification handler and Streamable HTTP transport.
+			vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+				if (!String(input).endsWith('/mcp')) return originalFetch(input, init);
+
+				if (init?.method === 'GET') {
+					requests.push('GET');
+					signal = init.signal;
+
+					return new Response(
+						new ReadableStream({
+							start(controller) {
+								stream = controller;
+							}
+						}),
+						{
+							headers: { 'Content-Type': 'text/event-stream' }
+						}
+					);
+				}
+
+				if (init?.method === 'DELETE') {
+					requests.push('DELETE');
+
+					return new Response(null);
+				}
+
+				const { id, method, params } = JSON.parse(init?.body as string);
+
+				requests.push(method);
+
+				if (method === 'notifications/initialized') return new Response(null, { status: 202 });
+
+				const result =
+					method === 'initialize'
+						? {
+								capabilities: { tools: { listChanged: true } },
+								protocolVersion: params.protocolVersion,
+								serverInfo: { name: 'Pico', version: '1' }
+							}
+						: { tools: names.map((name) => ({ inputSchema: { type: 'object' }, name })) };
+
+				return Response.json(
+					{ id, jsonrpc: '2.0', result },
+					{ headers: { 'Mcp-Session-Id': 'picker' } }
+				);
+			});
+
+			const screen = render(PicoAddMenuHarness, { onFiles: vi.fn(), onInstructions: vi.fn() });
+
+			await screen
+				.getByRole('button', {
+					name: IS_PICO_BUILD ? 'Add files and tools' : ATTACHMENT_TOOLTIP_TEXT
+				})
+				.click();
+			const tools = page.getByRole(width < 768 ? 'button' : 'menuitem', {
+				exact: true,
+				name: ATTACHMENT_MENU_TEXT.TOOLS
+			});
+
+			await tools.click();
+			await expect.element(page.getByRole('button', { name: /Pico\s*1\/1/ })).toBeVisible();
+			expect(signal?.aborted).toBe(false);
+			names = ['calendar_query', 'calendar_list'];
+			stream.enqueue(
+				new TextEncoder().encode(
+					'data: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n'
+				)
+			);
+			await expect.element(page.getByRole('button', { name: /Pico\s*2\/2/ })).toBeVisible();
+			expect(toolsStore.picoTools.map((tool) => tool.name)).toEqual(names);
+
+			if (width < 768) await tools.click();
+			else await userEvent.keyboard('{Escape}');
+
+			await vi.waitFor(() => expect(signal?.aborted).toBe(true));
+			expect(requests).toEqual([
+				'initialize',
+				'notifications/initialized',
+				'GET',
+				'tools/list',
+				'tools/list',
+				'DELETE'
+			]);
+			stream.close();
+		});
+
 		it(`refreshes Pico tools on open and recovers after a failed listing at ${width}px`, async () => {
 			await page.viewport(width, 900);
 			vi.spyOn(serverStore, 'isPicoServer', 'get').mockReturnValue(true);

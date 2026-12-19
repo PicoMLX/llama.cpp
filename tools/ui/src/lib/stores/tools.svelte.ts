@@ -31,7 +31,7 @@ import {
 } from '$lib/enums';
 import { DatabaseService } from '$lib/services/database.service';
 import type { ServerChatStore } from '$lib/services/server-chat-store';
-import { ToolsService } from '$lib/services/tools.service';
+import { PicoToolWatch, ToolsService } from '$lib/services/tools.service';
 // direct imports between stores, not via the barrel, to avoid circular deps
 import { conversationsStore } from '$lib/stores/conversations/index.svelte';
 import { mcpStore } from '$lib/stores/mcp/index.svelte';
@@ -68,7 +68,12 @@ class ToolsStore {
 	private _error = $state<string | null>(null);
 	private _loading = $state(false);
 	private _picoListing = $state.raw<PicoToolsListing | null>(null);
-	private _picoToolsRequest: { key: string; promise: Promise<boolean> } | null = null;
+	private _picoToolsRequest: {
+		key: string;
+		promise: Promise<boolean>;
+		watch?: PicoToolWatch;
+	} | null = null;
+	private _picoWatch?: { key: string; users: number; dirty: boolean; session: PicoToolWatch };
 	private _serverHome = $state<string | null | undefined>(undefined);
 	private _serverTools = $state<OpenAIToolDefinition[]>([]);
 	private _storedChatTools = $state.raw<{
@@ -237,18 +242,32 @@ class ToolsStore {
 	}
 
 	/** List the current caller's tools. Concurrent readers share the in-flight request. */
-	async fetchPicoTools(): Promise<boolean> {
+	async fetchPicoTools(background = false): Promise<boolean> {
 		if (!serverStore.isPicoServer) return false;
 
 		const key = this.picoToolsCaller();
+		const watch = this._picoWatch?.key === key ? this._picoWatch : undefined;
 
-		if (this._picoToolsRequest?.key === key) return this._picoToolsRequest.promise;
+		if (this._picoToolsRequest?.key === key && this._picoToolsRequest.watch === watch?.session)
+			return this._picoToolsRequest.promise;
 
-		this._picoListing = { key, status: 'loading', tools: this.currentPicoListing?.tools ?? null };
-		const promise = ToolsService.listPicoTools()
-			.then((tools) => {
-				if (this._picoToolsRequest?.promise !== promise || this.picoToolsCaller() !== key)
-					return false;
+		if (!background) {
+			this._picoListing = { key, status: 'loading', tools: this.currentPicoListing?.tools ?? null };
+		}
+
+		const list = async (): Promise<boolean> => {
+			try {
+				let tools: PicoToolInfo[];
+
+				// A notification during tools/list invalidates that snapshot. Coalesce changes into one more read.
+				do {
+					if (watch) watch.dirty = false;
+
+					tools = await ToolsService.listPicoTools(watch?.session);
+
+					if (this._picoToolsRequest?.promise !== promise || this.picoToolsCaller() !== key)
+						return false;
+				} while (watch?.dirty);
 
 				this._picoListing = {
 					key,
@@ -257,8 +276,7 @@ class ToolsStore {
 				};
 
 				return true;
-			})
-			.catch((error: unknown) => {
+			} catch (error) {
 				if (this._picoToolsRequest?.promise !== promise || this.picoToolsCaller() !== key)
 					return false;
 
@@ -266,12 +284,13 @@ class ToolsStore {
 				this._picoListing = { key, status: 'error', tools: null };
 
 				return false;
-			})
-			.finally(() => {
+			} finally {
 				if (this._picoToolsRequest?.promise === promise) this._picoToolsRequest = null;
-			});
+			}
+		};
+		const promise = list();
 
-		this._picoToolsRequest = { key, promise };
+		this._picoToolsRequest = { key, promise, watch: watch?.session };
 
 		return promise;
 	}
@@ -306,7 +325,7 @@ class ToolsStore {
 	}
 
 	/** Refresh the tools the server will accept for this chat. Concurrent reads for that chat share one request. */
-	async fetchStoredChatTools(conversationId?: string): Promise<void> {
+	async fetchStoredChatTools(conversationId?: string, refresh = false): Promise<void> {
 		const store = DatabaseService.serverStore;
 
 		if (!serverStore.isPicoServer || !store?.usesApiKey(this.picoToolsCaller())) {
@@ -324,7 +343,7 @@ class ToolsStore {
 		const catalog = this._storedChatTools;
 		const pending = catalog.requests.get(conversationId);
 
-		if (pending) return pending;
+		if (pending && !refresh) return pending;
 
 		const request = store
 			.listStoredChatTools(conversationId)
@@ -695,6 +714,58 @@ class ToolsStore {
 
 	toggleTool(key: string): void {
 		this.setToolEnabled(key, !this.isToolEnabled(key));
+	}
+
+	/** Share one notification stream across open pickers for this caller. */
+	watchPicoTools(): () => void {
+		const key = this.picoToolsCaller();
+
+		if (this._picoWatch?.key !== key) {
+			this._picoWatch?.session.close();
+			const session = new PicoToolWatch(() => {
+				const active = this._picoWatch;
+
+				if (
+					active?.session !== session ||
+					this.picoToolsCaller() !== key ||
+					!serverStore.isPicoServer
+				)
+					return;
+
+				active.dirty = true;
+				void this.fetchPicoTools(true);
+				void this.fetchStoredChatTools(conversationsStore.activeConversation?.id, true);
+			});
+
+			this._picoWatch = { dirty: false, key, session, users: 0 };
+
+			// Let an in-flight send finish its one-off lookup before starting the listener.
+			if (this._picoToolsRequest?.key === key) {
+				void this._picoToolsRequest.promise.then(() => {
+					if (!session.closed && this.picoToolsCaller() === key) void this.fetchPicoTools();
+				});
+			} else {
+				void this.fetchPicoTools();
+			}
+		}
+
+		const watch = this._picoWatch;
+
+		watch.users++;
+
+		return () => {
+			if (--watch.users || this._picoWatch !== watch) return;
+
+			this._picoWatch = undefined;
+
+			if (this._picoToolsRequest?.watch === watch.session) {
+				this._picoToolsRequest = null;
+
+				if (this._picoListing?.status === 'loading') this._picoListing = null;
+			}
+
+			watch.session.close();
+		};
 	}
 
 	/** First registered entry matching a name for permission settings and display labels. */

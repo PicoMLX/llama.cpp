@@ -598,7 +598,11 @@ export class MCPService {
 			if (connection.transport instanceof StreamableHTTPClientTransport) {
 				await connection.transport.terminateSession();
 			}
+		} catch (error) {
+			console.warn(`[MCPService][${connection.serverName}] Error terminating session:`, error);
+		}
 
+		try {
 			// Clear error handlers before closing to prevent noise from expected
 			// abort errors during shutdown. The inspector avoids this entirely
 			// by not setting onerror, but since we use it for protocol logging,
