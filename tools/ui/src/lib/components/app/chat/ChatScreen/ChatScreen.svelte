@@ -214,6 +214,7 @@
 	}
 
 	let lastScrolledConversationId: string | null = null;
+	let lastScrolledTarget: string | undefined;
 
 	// Every navigation lands anew: this screen outlives its routes, so coming
 	// back to the conversation it last landed on (via the new-chat screen)
@@ -234,7 +235,11 @@
 
 		const id = conversationsStore.activeConversation?.id ?? null;
 
-		if (!id || id === lastScrolledConversationId) return;
+		// A same-chat citation can resolve after its branch finishes loading.
+		if (!id || (id === lastScrolledConversationId && (!target || target === lastScrolledTarget)))
+			return;
+
+		lastScrolledTarget = target;
 
 		lastScrolledConversationId = id;
 		await tick();

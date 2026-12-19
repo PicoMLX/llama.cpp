@@ -4,10 +4,13 @@
 	import { page } from '$app/state';
 	import { DialogModelNotAvailable } from '$lib/components/app';
 	import { APP_NAME, IS_PICO_BUILD, ROUTES, URL_PARAMS } from '$lib/constants';
+	import { RouterService } from '$lib/services/router.service';
 	import { chatStore, conversationsStore, modelsStore, serverStore } from '$lib/stores';
 
 	let chatId = $derived(page.params.id);
 	let currentChatId: string | undefined = undefined;
+	const citation = $derived(IS_PICO_BUILD ? RouterService.citedMessage(page.url.hash) : undefined);
+	let currentCitation: string | undefined;
 
 	// URL parameters for prompt and model selection
 	let qParam = $derived(page.url.searchParams.get(URL_PARAMS.QUERY));
@@ -81,13 +84,24 @@
 	});
 
 	$effect(() => {
-		if (chatId && chatId !== currentChatId) {
-			currentChatId = chatId;
-			urlParamsProcessed = false; // Reset for new chat
+		const id = chatId;
+		const target = citation;
+		const changedChat = id !== currentChatId;
+		const changedCitation = target !== currentCitation;
+
+		currentCitation = target;
+
+		if (id && (changedChat || changedCitation)) {
+			currentChatId = id;
+
+			if (changedChat) urlParamsProcessed = false;
 
 			// Skip loading if this conversation is already active (e.g., just created)
-			if (conversationsStore.activeConversation?.id === chatId) {
-				void chatStore.discoverActiveStream(chatId);
+			if (
+				conversationsStore.activeConversation?.id === id &&
+				(!target || conversationsStore.activeMessages.some((m) => m.id === target))
+			) {
+				void chatStore.discoverActiveStream(id);
 
 				if ((qParam !== null || modelParam !== null) && !urlParamsProcessed) {
 					handleUrlParams();
@@ -97,7 +111,10 @@
 			}
 
 			(async () => {
-				const success = await conversationsStore.loadConversation(chatId);
+				const isCurrent = () => chatId === id && citation === target;
+				const success = await conversationsStore.loadConversation(id, target, isCurrent);
+
+				if (!isCurrent()) return;
 
 				if (!success) {
 					await goto(ROUTES.START);
@@ -105,11 +122,16 @@
 					return;
 				}
 
-				chatStore.syncLoadingStateForChat(chatId);
+				chatStore.syncLoadingStateForChat(id);
 				// server probe (with localStorage fallback) and attach
-				await chatStore.discoverActiveStream(chatId);
+				await chatStore.discoverActiveStream(id);
+
+				if (!isCurrent()) return;
+
 				// a message queued here may have finished its turn while another chat was open
-				await chatStore.flushPendingMessage(chatId);
+				await chatStore.flushPendingMessage(id);
+
+				if (!isCurrent()) return;
 
 				if ((qParam !== null || modelParam !== null) && !urlParamsProcessed) {
 					await handleUrlParams();

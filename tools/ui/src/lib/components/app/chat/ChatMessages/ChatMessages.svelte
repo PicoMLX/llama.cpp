@@ -6,6 +6,7 @@
 	import { ChatMessageUserPending } from '$lib/components/app';
 	import { IS_PICO_BUILD, LANDING_EAGER_ROWS } from '$lib/constants';
 	import { MessageRole } from '$lib/enums';
+	import { RouterService } from '$lib/services/router.service';
 	import { agenticStore, chatStore, conversationsStore, settingsStore } from '$lib/stores';
 	import type { ChatMessageActions } from '$lib/types';
 	import {
@@ -152,7 +153,7 @@
 	const targetRow = $derived.by(() => {
 		if (!IS_PICO_BUILD) return;
 
-		const id = page.url.hash.split('#message-')[1];
+		const id = RouterService.citedMessage(page.url.hash);
 
 		if (!id) return;
 
