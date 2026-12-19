@@ -10,7 +10,13 @@ import { API_TOOLS, HEADERS, HOME_TILDE, PICO_MCP, SEARCH } from '$lib/constants
 import { DEFAULT_MCP_CONFIG } from '$lib/constants/mcp.constants';
 import { BuiltInTool, GlobSearchType, MCPTransportType, ToolResponseField } from '$lib/enums';
 import { MCPService } from '$lib/services/mcp.service';
-import type { GlobEntry, PicoToolInfo, ServerToolInfo, ToolExecutionResult } from '$lib/types';
+import type {
+	GlobEntry,
+	MCPConnection,
+	PicoToolInfo,
+	ServerToolInfo,
+	ToolExecutionResult
+} from '$lib/types';
 import {
 	apiFetch,
 	buildCaseInsensitiveGlob,
@@ -22,9 +28,28 @@ import { getAuthHeaders, getJsonHeaders } from '$lib/utils/api-headers';
 import { listedAppMetadata, MCP_APP_MIME } from '$lib/utils/pico-apps';
 import { parseSseJsonStream, type SseJsonEvent } from '$lib/utils/sse';
 
+/** A visible picker can reuse the connection that supplied its initial listing. */
+export class PicoToolWatch {
+	closed = false;
+	connection?: MCPConnection;
+
+	close(): void {
+		this.closed = true;
+		this.disconnect();
+	}
+
+	constructor(readonly onChanged: () => void) {}
+
+	disconnect(): void {
+		if (this.connection) void MCPService.disconnect(this.connection);
+
+		this.connection = undefined;
+	}
+}
+
 export class ToolsService {
 	/** Connect to the Pico endpoint that owns Responses items labeled "pico". */
-	static connectPico() {
+	static connectPico(onChanged?: () => void) {
 		return MCPService.connect(
 			PICO_MCP.SERVER_LABEL,
 			{
@@ -36,7 +61,9 @@ export class ToolsService {
 			{
 				...DEFAULT_MCP_CONFIG.capabilities,
 				extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: [MCP_APP_MIME] } }
-			}
+			},
+			undefined,
+			onChanged ? { tools: { autoRefresh: false, debounceMs: 0, onChanged } } : undefined
 		);
 	}
 
@@ -110,13 +137,19 @@ export class ToolsService {
 	}
 
 	/** List Pico tools with the authenticated caller's approval and app metadata. */
-	static async listPicoTools(): Promise<PicoToolInfo[]> {
-		const connection = await ToolsService.connectPico();
+	static async listPicoTools(watch?: PicoToolWatch): Promise<PicoToolInfo[]> {
+		const existing = watch?.connection;
+		const connection = existing ?? (await ToolsService.connectPico(watch?.onChanged));
+		const live = watch && !watch.closed && connection.serverCapabilities?.tools?.listChanged;
+
+		if (live) watch.connection = connection;
 
 		try {
+			if (watch?.closed) return [];
+
 			// connect reports a failed list as no tools; list again so a failure throws
 			const tools: typeof connection.tools =
-				connection.tools.length > 0
+				!existing && connection.tools.length > 0
 					? connection.tools
 					: (await connection.client.listTools()).tools;
 
@@ -131,8 +164,16 @@ export class ToolsService {
 				readOnly: tool.annotations?.readOnlyHint,
 				title: tool.title ?? tool.annotations?.title
 			}));
+		} catch (error) {
+			if (live) watch.disconnect();
+
+			if (existing && watch && !watch.closed && MCPService.isSessionExpiredError(error)) {
+				return ToolsService.listPicoTools(watch);
+			}
+
+			throw error;
 		} finally {
-			await MCPService.disconnect(connection);
+			if (!live) await MCPService.disconnect(connection);
 		}
 	}
 

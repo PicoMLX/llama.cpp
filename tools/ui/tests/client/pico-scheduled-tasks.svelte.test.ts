@@ -347,6 +347,38 @@ describe.runIf(IS_PICO_BUILD)('cross-chat delivery', () => {
 });
 
 describe('discovering scheduling tools for a saved chat', () => {
+	it('waits for a notification-triggered refresh before sending the saved chat tool list', async () => {
+		await openChat();
+		const screen = render(PicoChatScreenHarness);
+		const first = Promise.withResolvers<PicoToolInfo[]>();
+		const latest = Promise.withResolvers<PicoToolInfo[]>();
+		const list = vi
+			.spyOn(DatabaseService.serverStore!, 'listStoredChatTools')
+			.mockReturnValueOnce(first.promise)
+			.mockReturnValueOnce(latest.promise);
+		const close = toolsStore.watchPicoTools();
+		const watch = vi.mocked(ToolsService.listPicoTools).mock.calls[0][0]!;
+
+		try {
+			await send(screen, 'Schedule a reminder');
+			await vi.waitFor(() => expect(list).toHaveBeenCalledOnce());
+			watch.onChanged();
+			first.resolve([]);
+			await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+			await new Promise(requestAnimationFrame);
+			expect(responseBodies).toHaveLength(0);
+
+			latest.resolve(SCHEDULING_TOOLS);
+			await vi.waitFor(() => expect(responseBodies).toHaveLength(1));
+			expect(picoTool(0).allowed_tools).toContain('schedule_task');
+			expect(picoTool(0).require_approval?.never.tool_names).not.toContain('schedule_task');
+			await vi.waitFor(isIdle);
+		} finally {
+			latest.resolve([]);
+			close();
+		}
+	});
+
 	it('offers scheduling on the first send and respects the chat’s tool choices', async () => {
 		permissionsStore.allowTools(['pico:schedule_task', 'pico:edit_scheduled_task']);
 		const screen = render(PicoChatScreenHarness);

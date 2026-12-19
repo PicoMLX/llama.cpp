@@ -1,3 +1,4 @@
+import { StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { MessageRole, MessageType, ToolPermissionDecision, ToolSource } from '$lib/enums';
 import { MCPService } from '$lib/services/mcp.service';
 import { OpenResponsesService } from '$lib/services/open-responses';
@@ -464,6 +465,129 @@ describe('Pico mcp tool entry', () => {
 			expect(toolsStore.picoTools).toEqual([]);
 			expect(toolsStore.picoToolsError).toBeNull();
 		} finally {
+			settingsStore.config.apiKey = previousKey;
+		}
+	});
+
+	it('shares one listener and re-lists after changes during the first request', async () => {
+		usePicoServer();
+		const initial = Promise.withResolvers<MCPConnection>();
+		const listTools = vi.fn().mockResolvedValue({
+			tools: [
+				{ _meta: { 'pico/approval': 'always' }, name: 'new_tool' },
+				{ name: 'list_scheduled_tasks' }
+			]
+		});
+		const connect = vi.spyOn(MCPService, 'connect').mockReturnValue(initial.promise);
+		const disconnect = vi.spyOn(MCPService, 'disconnect').mockResolvedValue();
+		const stopFirst = toolsStore.watchPicoTools();
+		const stopSecond = toolsStore.watchPicoTools();
+		const changed = connect.mock.calls[0][5]!.tools!.onChanged;
+
+		stopFirst();
+		changed(null, null);
+		changed(null, null);
+		initial.resolve({
+			client: { listTools },
+			serverCapabilities: { tools: { listChanged: true } },
+			tools: [{ name: 'old_tool' }]
+		} as unknown as MCPConnection);
+		await vi.waitFor(() => expect(toolsStore.picoToolsLoading).toBe(false));
+		expect(toolsStore.picoTools).toMatchObject([{ alwaysAsks: true, name: 'new_tool' }]);
+		expect(connect).toHaveBeenCalledOnce();
+		expect(listTools).toHaveBeenCalledOnce();
+		expect(disconnect).not.toHaveBeenCalled();
+
+		stopSecond();
+		changed(null, null);
+		expect(disconnect).toHaveBeenCalledOnce();
+		expect(listTools).toHaveBeenCalledOnce();
+		expect(connect).toHaveBeenCalledOnce();
+	});
+
+	it('keeps a shared discovery alive when the last picker closes during a send', async () => {
+		usePicoServer();
+		const initial = Promise.withResolvers<MCPConnection>();
+		const connect = vi.spyOn(MCPService, 'connect').mockReturnValue(initial.promise);
+		const disconnect = vi.spyOn(MCPService, 'disconnect').mockResolvedValue();
+		const close = toolsStore.watchPicoTools();
+		const send = toolsStore.fetchPicoTools();
+
+		close();
+		initial.resolve({
+			serverCapabilities: { tools: { listChanged: true } },
+			tools: [{ name: 'weather_current' }]
+		} as unknown as MCPConnection);
+
+		expect(await send).toBe(true);
+		expect(toolsStore.getPicoMcpTool()?.allowed_tools).toEqual(['weather_current']);
+		expect(connect).toHaveBeenCalledOnce();
+		expect(disconnect).toHaveBeenCalledOnce();
+	});
+
+	it('reconnects once if the open picker session expired and accepts an empty new list', async () => {
+		usePicoServer();
+		const serverCapabilities = { tools: { listChanged: true } };
+		const expired = {
+			client: { listTools: vi.fn().mockRejectedValue(new StreamableHTTPError(404, 'Expired')) },
+			serverCapabilities,
+			tools: [{ name: 'old' }]
+		};
+		const replacement = {
+			client: { listTools: vi.fn().mockResolvedValue({ tools: [] }) },
+			serverCapabilities,
+			tools: []
+		};
+		const connect = vi
+			.spyOn(MCPService, 'connect')
+			.mockResolvedValueOnce(expired as unknown as MCPConnection)
+			.mockResolvedValueOnce(replacement as unknown as MCPConnection);
+		const disconnect = vi.spyOn(MCPService, 'disconnect').mockResolvedValue();
+		const close = toolsStore.watchPicoTools();
+
+		try {
+			await vi.waitFor(() => expect(toolsStore.picoToolsLoading).toBe(false));
+			connect.mock.calls[0][5]!.tools!.onChanged(null, null);
+			await vi.waitFor(() => expect(toolsStore.picoTools).toEqual([]));
+			expect(toolsStore.hasListedPicoTools).toBe(true);
+			expect(connect).toHaveBeenCalledTimes(2);
+			expect(disconnect).toHaveBeenCalledWith(expired);
+		} finally {
+			close();
+		}
+		expect(disconnect).toHaveBeenCalledWith(replacement);
+	});
+
+	it('releases a late connection and ignores notifications from a previous account', async () => {
+		usePicoServer();
+		const previousKey = settingsStore.config.apiKey;
+		const initial = Promise.withResolvers<MCPConnection>();
+		const old = { serverCapabilities: { tools: { listChanged: true } }, tools: [{ name: 'old' }] };
+		const legacy = { serverCapabilities: { tools: {} }, tools: [{ name: 'current' }] };
+		const connect = vi
+			.spyOn(MCPService, 'connect')
+			.mockReturnValueOnce(initial.promise)
+			.mockResolvedValue(legacy as unknown as MCPConnection);
+		const disconnect = vi.spyOn(MCPService, 'disconnect').mockResolvedValue();
+
+		settingsStore.config.apiKey = 'key-a';
+		const stop = toolsStore.watchPicoTools();
+		const changed = connect.mock.calls[0][5]!.tools!.onChanged;
+
+		stop();
+		settingsStore.config.apiKey = 'key-b';
+		const close = toolsStore.watchPicoTools();
+
+		try {
+			await vi.waitFor(() => expect(toolsStore.picoToolsLoading).toBe(false));
+			expect(disconnect).toHaveBeenCalledWith(legacy);
+			initial.resolve(old as unknown as MCPConnection);
+			await vi.waitFor(() => expect(disconnect).toHaveBeenCalledWith(old));
+			changed(null, null);
+			expect(toolsStore.picoTools).toMatchObject([{ name: 'current' }]);
+			expect(connect).toHaveBeenCalledTimes(2);
+		} finally {
+			close();
 			settingsStore.config.apiKey = previousKey;
 		}
 	});

@@ -25,7 +25,7 @@
 	import { AttachmentAction, AttachmentItemEnabledWhen } from '$lib/enums/attachment.enums';
 	import { useAttachmentMenu } from '$lib/hooks/use-attachment-menu.svelte';
 	import { useToolsPanel } from '$lib/hooks/use-tools-panel.svelte';
-	import { serverStore, toolsStore } from '$lib/stores';
+	import { serverStore } from '$lib/stores';
 	import type { ToolGroup } from '$lib/types';
 	import type { Snippet } from 'svelte';
 
@@ -80,15 +80,7 @@
 	const toolsPanel = useToolsPanel(() => drawerOpen && toolsExpanded);
 
 	function openDrawer() {
-		if (toolsExpanded) void toolsStore.fetchPicoTools();
-
 		drawerOpen = true;
-	}
-
-	function openTools(open: boolean) {
-		toolsExpanded = open;
-
-		if (open) void toolsStore.fetchPicoTools();
 	}
 
 	const itemClass =
@@ -157,7 +149,7 @@
 				{/if}
 
 				{#if toolsPanel.totalToolCount > 0 || serverStore.isPicoServer}
-					<Collapsible.Root onOpenChange={openTools} open={toolsExpanded}>
+					<Collapsible.Root bind:open={toolsExpanded}>
 						<Collapsible.Trigger class={itemClass}>
 							{#if toolsExpanded}
 								<ChevronDown class="{ICON_CLASS_DEFAULT} shrink-0" />
