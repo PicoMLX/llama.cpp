@@ -505,6 +505,26 @@ describe('Pico mcp tool entry', () => {
 		expect(connect).toHaveBeenCalledOnce();
 	});
 
+	it('keeps a shared discovery alive when the last picker closes during a send', async () => {
+		usePicoServer();
+		const initial = Promise.withResolvers<MCPConnection>();
+		const connect = vi.spyOn(MCPService, 'connect').mockReturnValue(initial.promise);
+		const disconnect = vi.spyOn(MCPService, 'disconnect').mockResolvedValue();
+		const close = toolsStore.watchPicoTools();
+		const send = toolsStore.fetchPicoTools();
+
+		close();
+		initial.resolve({
+			serverCapabilities: { tools: { listChanged: true } },
+			tools: [{ name: 'weather_current' }]
+		} as unknown as MCPConnection);
+
+		expect(await send).toBe(true);
+		expect(toolsStore.getPicoMcpTool()?.allowed_tools).toEqual(['weather_current']);
+		expect(connect).toHaveBeenCalledOnce();
+		expect(disconnect).toHaveBeenCalledOnce();
+	});
+
 	it('reconnects once if the open picker session expired and accepts an empty new list', async () => {
 		usePicoServer();
 		const serverCapabilities = { tools: { listChanged: true } };

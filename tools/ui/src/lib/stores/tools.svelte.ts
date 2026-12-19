@@ -241,58 +241,16 @@ class ToolsStore {
 		this.persistDisabledTools();
 	}
 
-	/** List the current caller's tools. Concurrent readers share the in-flight request. */
-	async fetchPicoTools(background = false): Promise<boolean> {
-		if (!serverStore.isPicoServer) return false;
+	/** A send sharing a picker's connection must outlive the picker. */
+	async fetchPicoTools(): Promise<boolean> {
+		const release =
+			this._picoWatch?.key === this.picoToolsCaller() ? this.watchPicoTools() : undefined;
 
-		const key = this.picoToolsCaller();
-		const watch = this._picoWatch?.key === key ? this._picoWatch : undefined;
-
-		if (this._picoToolsRequest?.key === key && this._picoToolsRequest.watch === watch?.session)
-			return this._picoToolsRequest.promise;
-
-		if (!background) {
-			this._picoListing = { key, status: 'loading', tools: this.currentPicoListing?.tools ?? null };
+		try {
+			return await this.refreshPicoTools();
+		} finally {
+			release?.();
 		}
-
-		const list = async (): Promise<boolean> => {
-			try {
-				let tools: PicoToolInfo[];
-
-				// A notification during tools/list invalidates that snapshot. Coalesce changes into one more read.
-				do {
-					if (watch) watch.dirty = false;
-
-					tools = await ToolsService.listPicoTools(watch?.session);
-
-					if (this._picoToolsRequest?.promise !== promise || this.picoToolsCaller() !== key)
-						return false;
-				} while (watch?.dirty);
-
-				this._picoListing = {
-					key,
-					status: 'ready',
-					tools: tools.filter((tool) => !PICO_STORED_CHAT_TOOLS.has(tool.name))
-				};
-
-				return true;
-			} catch (error) {
-				if (this._picoToolsRequest?.promise !== promise || this.picoToolsCaller() !== key)
-					return false;
-
-				console.warn('[ToolsStore] Failed to list Pico tools:', error);
-				this._picoListing = { key, status: 'error', tools: null };
-
-				return false;
-			} finally {
-				if (this._picoToolsRequest?.promise === promise) this._picoToolsRequest = null;
-			}
-		};
-		const promise = list();
-
-		this._picoToolsRequest = { key, promise, watch: watch?.session };
-
-		return promise;
 	}
 
 	async fetchServerTools(): Promise<void> {
@@ -345,13 +303,16 @@ class ToolsStore {
 
 		if (pending && !refresh) return pending;
 
-		const request = store
+		const request: Promise<void> = store
 			.listStoredChatTools(conversationId)
 			.then((tools) => tools.filter((tool) => PICO_STORED_CHAT_TOOLS.has(tool.name)))
 			// Older servers omit this route. A failed discovery withdraws any prior grants for the chat.
 			.catch(() => [])
 			.then((tools) => {
-				if (catalog.requests.get(conversationId) !== request) return;
+				// A send waiting for a superseded read must also wait for the replacement.
+				const latest = catalog.requests.get(conversationId);
+
+				if (latest !== request) return latest;
 
 				if (tools.length > 0) catalog.tools.set(conversationId, tools);
 				else catalog.tools.delete(conversationId);
@@ -716,7 +677,7 @@ class ToolsStore {
 		this.setToolEnabled(key, !this.isToolEnabled(key));
 	}
 
-	/** Share one notification stream across open pickers for this caller. */
+	/** Share one notification stream across open pickers and their pending readers. */
 	watchPicoTools(): () => void {
 		const key = this.picoToolsCaller();
 
@@ -733,7 +694,7 @@ class ToolsStore {
 					return;
 
 				active.dirty = true;
-				void this.fetchPicoTools(true);
+				void this.refreshPicoTools(true);
 				void this.fetchStoredChatTools(conversationsStore.activeConversation?.id, true);
 			});
 
@@ -742,10 +703,10 @@ class ToolsStore {
 			// Let an in-flight send finish its one-off lookup before starting the listener.
 			if (this._picoToolsRequest?.key === key) {
 				void this._picoToolsRequest.promise.then(() => {
-					if (!session.closed && this.picoToolsCaller() === key) void this.fetchPicoTools();
+					if (!session.closed && this.picoToolsCaller() === key) void this.refreshPicoTools(true);
 				});
 			} else {
-				void this.fetchPicoTools();
+				void this.refreshPicoTools();
 			}
 		}
 
@@ -1006,6 +967,59 @@ class ToolsStore {
 		if (!vision && !audio) return null;
 
 		return buildReadMediaToolDefinition(vision, audio);
+	}
+
+	/** List the current caller's tools. Concurrent readers share the in-flight request. */
+	private async refreshPicoTools(background = false): Promise<boolean> {
+		if (!serverStore.isPicoServer) return false;
+
+		const key = this.picoToolsCaller();
+		const watch = this._picoWatch?.key === key ? this._picoWatch : undefined;
+
+		if (this._picoToolsRequest?.key === key) return this._picoToolsRequest.promise;
+
+		if (!background) {
+			this._picoListing = { key, status: 'loading', tools: this.currentPicoListing?.tools ?? null };
+		}
+
+		const list = async (): Promise<boolean> => {
+			try {
+				let tools: PicoToolInfo[];
+
+				// A notification during tools/list invalidates that snapshot. Coalesce changes into one more read.
+				do {
+					if (watch) watch.dirty = false;
+
+					tools = await ToolsService.listPicoTools(watch?.session);
+
+					if (this._picoToolsRequest?.promise !== promise || this.picoToolsCaller() !== key)
+						return false;
+				} while (watch?.dirty);
+
+				this._picoListing = {
+					key,
+					status: 'ready',
+					tools: tools.filter((tool) => !PICO_STORED_CHAT_TOOLS.has(tool.name))
+				};
+
+				return true;
+			} catch (error) {
+				if (this._picoToolsRequest?.promise !== promise || this.picoToolsCaller() !== key)
+					return false;
+
+				console.warn('[ToolsStore] Failed to list Pico tools:', error);
+				this._picoListing = { key, status: 'error', tools: null };
+
+				return false;
+			} finally {
+				if (this._picoToolsRequest?.promise === promise) this._picoToolsRequest = null;
+			}
+		};
+		const promise = list();
+
+		this._picoToolsRequest = { key, promise, watch: watch?.session };
+
+		return promise;
 	}
 
 	private toolKey(source: ToolSource, name: string, serverId?: string): string {
