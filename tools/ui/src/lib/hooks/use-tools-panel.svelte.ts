@@ -33,7 +33,7 @@ export interface UseToolsPanelReturn {
 }
 
 /** Refresh a visible picker when its saved chat or account changes. */
-export function useSchedulingTools(isOpen: () => boolean): void {
+export function useStoredChatTools(isOpen: () => boolean): void {
 	$effect(() => {
 		if (!isOpen() || !serverStore.isPicoServer) return;
 
@@ -42,7 +42,7 @@ export function useSchedulingTools(isOpen: () => boolean): void {
 		void settingsStore.config.apiKey;
 		void chatStorageStore.location;
 
-		untrack(() => void toolsStore.fetchSchedulingTools(conversationId));
+		untrack(() => void toolsStore.fetchStoredChatTools(conversationId));
 	});
 }
 
@@ -58,7 +58,7 @@ export function useSchedulingTools(isOpen: () => boolean): void {
  * new-chat screen it edits the global defaults seeded into new conversations.
  */
 export function useToolsPanel(isOpen: () => boolean): UseToolsPanelReturn {
-	useSchedulingTools(isOpen);
+	useStoredChatTools(isOpen);
 	const expandedGroups = new SvelteSet<string>();
 	const groups = $derived(toolsStore.toolGroups);
 	// non-MCP groups are 1:1 with tool categories; MCP tools group per server

@@ -272,7 +272,7 @@ describe('ServerChatStore scheduled tasks', () => {
 		const { conversation } = await chatWithMessage();
 		const itemId = '00000000-0000-4000-8000-0000000000a1';
 
-		server.postScheduledTask(conversation.id, itemId, 'Take the pizza out', POST);
+		server.postToChat(conversation.id, itemId, 'Take the pizza out', POST);
 
 		const posted = (await DatabaseService.getConversationMessages(conversation.id)).find(
 			(m) => m.id === itemId

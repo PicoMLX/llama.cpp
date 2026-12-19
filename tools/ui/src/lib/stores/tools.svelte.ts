@@ -16,8 +16,8 @@ import {
 	DISABLED_TOOL_CATEGORIES_LOCALSTORAGE_KEY,
 	DISABLED_TOOL_KEYS_LOCALSTORAGE_KEY,
 	HOME_TILDE,
-	PICO_CHAT_SCHEDULING_TOOLS,
 	PICO_MCP,
+	PICO_STORED_CHAT_TOOLS,
 	TOOL_GROUP_LABELS,
 	TOOL_SERVER_LABELS
 } from '$lib/constants';
@@ -69,13 +69,13 @@ class ToolsStore {
 	private _loading = $state(false);
 	private _picoListing = $state.raw<PicoToolsListing | null>(null);
 	private _picoToolsRequest: { key: string; promise: Promise<boolean> } | null = null;
-	private _scheduling = $state.raw<{
+	private _serverHome = $state<string | null | undefined>(undefined);
+	private _serverTools = $state<OpenAIToolDefinition[]>([]);
+	private _storedChatTools = $state.raw<{
 		store: ServerChatStore;
 		tools: SvelteMap<string, PicoToolInfo[]>;
 		requests: Map<string, Promise<void>>;
 	} | null>(null);
-	private _serverHome = $state<string | null | undefined>(undefined);
-	private _serverTools = $state<OpenAIToolDefinition[]>([]);
 	private _toolsEndpointUnreachable = $state(false);
 	// server tools that resolve their paths against the working directory,
 	// as declared by the server in its `/tools` listing
@@ -253,7 +253,7 @@ class ToolsStore {
 				this._picoListing = {
 					key,
 					status: 'ready',
-					tools: tools.filter((tool) => !PICO_CHAT_SCHEDULING_TOOLS.has(tool.name))
+					tools: tools.filter((tool) => !PICO_STORED_CHAT_TOOLS.has(tool.name))
 				};
 
 				return true;
@@ -274,46 +274,6 @@ class ToolsStore {
 		this._picoToolsRequest = { key, promise };
 
 		return promise;
-	}
-
-	/** Refresh the tools the server will accept for this chat. Concurrent reads for that chat share one request. */
-	async fetchSchedulingTools(conversationId?: string): Promise<void> {
-		const store = DatabaseService.serverStore;
-
-		if (!serverStore.isPicoServer || !store?.usesApiKey(this.picoToolsCaller())) {
-			this._scheduling = null;
-
-			return;
-		}
-
-		if (!conversationId) return;
-
-		if (this._scheduling?.store !== store) {
-			this._scheduling = { requests: new Map(), store, tools: new SvelteMap() };
-		}
-
-		const catalog = this._scheduling;
-		const pending = catalog.requests.get(conversationId);
-
-		if (pending) return pending;
-
-		const request = store
-			.listSchedulingTools(conversationId)
-			.then((tools) => tools.filter((tool) => PICO_CHAT_SCHEDULING_TOOLS.has(tool.name)))
-			// Older servers omit this route. A failed discovery withdraws any prior grants for the chat.
-			.catch(() => [])
-			.then((tools) => {
-				if (catalog.requests.get(conversationId) !== request) return;
-
-				if (tools.length > 0) catalog.tools.set(conversationId, tools);
-				else catalog.tools.delete(conversationId);
-
-				catalog.requests.delete(conversationId);
-			});
-
-		catalog.requests.set(conversationId, request);
-
-		return request;
 	}
 
 	async fetchServerTools(): Promise<void> {
@@ -343,6 +303,46 @@ class ToolsStore {
 		} finally {
 			this._loading = false;
 		}
+	}
+
+	/** Refresh the tools the server will accept for this chat. Concurrent reads for that chat share one request. */
+	async fetchStoredChatTools(conversationId?: string): Promise<void> {
+		const store = DatabaseService.serverStore;
+
+		if (!serverStore.isPicoServer || !store?.usesApiKey(this.picoToolsCaller())) {
+			this._storedChatTools = null;
+
+			return;
+		}
+
+		if (!conversationId) return;
+
+		if (this._storedChatTools?.store !== store) {
+			this._storedChatTools = { requests: new Map(), store, tools: new SvelteMap() };
+		}
+
+		const catalog = this._storedChatTools;
+		const pending = catalog.requests.get(conversationId);
+
+		if (pending) return pending;
+
+		const request = store
+			.listStoredChatTools(conversationId)
+			.then((tools) => tools.filter((tool) => PICO_STORED_CHAT_TOOLS.has(tool.name)))
+			// Older servers omit this route. A failed discovery withdraws any prior grants for the chat.
+			.catch(() => [])
+			.then((tools) => {
+				if (catalog.requests.get(conversationId) !== request) return;
+
+				if (tools.length > 0) catalog.tools.set(conversationId, tools);
+				else catalog.tools.delete(conversationId);
+
+				catalog.requests.delete(conversationId);
+			});
+
+		catalog.requests.set(conversationId, request);
+
+		return request;
 	}
 
 	/** The first enabled client entry for each wire name, in server, browser, MCP, custom order. */
@@ -596,8 +596,8 @@ class ToolsStore {
 
 		conversationsStore.onConversationsDeleted((ids) => {
 			for (const id of ids) {
-				this._scheduling?.requests.delete(id);
-				this._scheduling?.tools.delete(id);
+				this._storedChatTools?.requests.delete(id);
+				this._storedChatTools?.tools.delete(id);
 			}
 		});
 		this.fetchServerTools();
@@ -629,7 +629,7 @@ class ToolsStore {
 
 	picoToolsFor(conversationId?: string): PicoToolInfo[] {
 		const generic = this.picoTools;
-		const catalog = this._scheduling;
+		const catalog = this._storedChatTools;
 
 		if (
 			!this.hasListedPicoTools ||

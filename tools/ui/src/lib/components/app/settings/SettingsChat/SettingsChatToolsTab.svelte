@@ -7,7 +7,7 @@
 	import { BROWSER_DATETIME_PERMISSION_KEY, ICON_CLASS_DEFAULT } from '$lib/constants';
 	import { ColorMode } from '$lib/enums';
 	import { ToolSource } from '$lib/enums/tools.enums';
-	import { useSchedulingTools } from '$lib/hooks/use-tools-panel.svelte';
+	import { useStoredChatTools } from '$lib/hooks/use-tools-panel.svelte';
 	import { conversationsStore, mcpStore, permissionsStore, toolsStore } from '$lib/stores';
 	import { getMcpIconUrl, getToolUi, isPicoSchedulingTool } from '$lib/utils';
 	import { mode } from 'mode-watcher';
@@ -19,7 +19,7 @@
 
 	// Pico's list answers for the signed-in user and the admin's current switches
 	onMount(() => void toolsStore.fetchPicoTools());
-	useSchedulingTools(() => true);
+	useStoredChatTools(() => true);
 
 	function toggleExpanded(key: string) {
 		if (expandedGroups.has(key)) {

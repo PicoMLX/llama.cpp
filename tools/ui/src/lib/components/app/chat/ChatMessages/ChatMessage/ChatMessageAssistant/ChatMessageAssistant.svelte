@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Forward } from '@lucide/svelte';
 	import {
 		ChatMessageActionIcons,
 		ChatMessageAgenticContent,
@@ -14,6 +15,7 @@
 	import { getChatMessageEditContext } from '$lib/contexts';
 	import { MessageRole } from '$lib/enums';
 	import { useProcessingState } from '$lib/hooks/use-processing-state.svelte';
+	import { RouterService } from '$lib/services/router.service';
 	import {
 		agenticStore,
 		chatStore,
@@ -44,6 +46,28 @@
 		textareaElement = $bindable(),
 		toolMessages = []
 	}: Props = $props();
+
+	let expanded = $state(false);
+	let forwardedText = $state<HTMLParagraphElement>();
+	let overflows = $state(false);
+	$effect(() => {
+		const text = forwardedText;
+
+		if (!text) return;
+
+		const observer = new ResizeObserver(() => {
+			if (!expanded) overflows = text.scrollHeight > text.clientHeight;
+		});
+
+		observer.observe(text);
+
+		return () => observer.disconnect();
+	});
+
+	const sourceChat = $derived(
+		message.crossChat &&
+			conversationsStore.conversations.find((c) => c.id === message.crossChat?.sourceId)
+	);
 
 	// Get edit context
 	const editCtx = getChatMessageEditContext();
@@ -208,7 +232,42 @@
 		<ChatMessageAssistantProcessingInfo {modelLoadingText} position="top" {processingState} />
 	{/if}
 
-	{#if editCtx.isEditing}
+	{#if message.crossChat && !editCtx.isEditing}
+		<div class="ml-auto w-fit max-w-[90%]">
+			<div class="mb-1 flex items-center justify-end gap-1 text-sm text-muted-foreground">
+				<Forward aria-hidden="true" class="size-4 shrink-0" />
+				Sent by Pico from
+				{#if sourceChat}
+					<a class="truncate text-primary hover:underline" href={RouterService.chat(sourceChat.id)}
+						>{sourceChat.name || message.crossChat.sourceTitle}</a
+					>
+				{:else}
+					<span class="truncate">{message.crossChat.sourceTitle}</span>
+				{/if}
+			</div>
+
+			<div class="rounded-3xl bg-muted px-5 py-3">
+				<p
+					bind:this={forwardedText}
+					class:line-clamp-3={!expanded}
+					class="whitespace-pre-wrap wrap-anywhere"
+				>
+					{message.content}
+				</p>
+
+				{#if overflows || expanded}
+					<button
+						aria-expanded={expanded}
+						class="mt-1 text-sm font-medium hover:underline"
+						onclick={() => (expanded = !expanded)}
+						type="button"
+					>
+						{expanded ? 'Show less' : 'Show more'}
+					</button>
+				{/if}
+			</div>
+		</div>
+	{:else if editCtx.isEditing}
 		<ChatMessageEditForm />
 	{:else}
 		<ChatMessageContextMenu

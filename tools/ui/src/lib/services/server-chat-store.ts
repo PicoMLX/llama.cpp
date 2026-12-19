@@ -207,6 +207,13 @@ function toMessage(convId: string, item: ApiConversationItem): DatabaseMessage {
 	if (item.tool_calls) message.toolCalls = JSON.stringify(item.tool_calls);
 
 	// read only: the server sets it when a task posts the message
+	if (item.cross_chat) {
+		message.crossChat = {
+			sourceId: item.cross_chat.source_id,
+			sourceTitle: item.cross_chat.source_title
+		};
+	}
+
 	if (item.scheduled_task) message.scheduledTask = toScheduledTaskPost(item.scheduled_task);
 
 	return message;
@@ -629,12 +636,15 @@ export class ServerChatStore implements ChatStore {
 		return list.data;
 	}
 
-	/** Scheduling tools available to this account in a saved chat. Older servers omit this route. */
-	async listSchedulingTools(convId: string): Promise<PicoToolInfo[]> {
-		const list = await apiFetch<{ data: PicoToolInfo[] }>(
-			`${conversationPath(convId)}/scheduling_tools`,
-			this.auth
-		);
+	/** Saved-chat tools. Older servers only offer scheduling. */
+	async listStoredChatTools(convId: string): Promise<PicoToolInfo[]> {
+		const fetchTools = (route: string) =>
+			apiFetch<{ data: PicoToolInfo[] }>(`${conversationPath(convId)}/${route}`, this.auth);
+		const list = await fetchTools('chat_tools').catch((error: unknown) => {
+			if (!isMissing(error)) throw error;
+
+			return fetchTools('scheduling_tools');
+		});
 
 		return Array.isArray(list.data) ? list.data : [];
 	}

@@ -151,6 +151,7 @@ export interface DatabaseMessage {
 	version?: number;
 	/** Set on a message a Pico Server scheduled task posted */
 	scheduledTask?: DatabaseMessageScheduledTask;
+	crossChat?: { sourceId: string; sourceTitle: string };
 	/** Passages the reader marked in this message; never sent to the model */
 	highlights?: DatabaseMessageHighlight[];
 }
