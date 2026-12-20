@@ -146,8 +146,10 @@ describe.runIf(IS_PICO_BUILD)('Pico composing controls', () => {
 		'keeps document depth and Thinking independent at width %s',
 		async (width) => {
 			await page.viewport(width, 900);
-			vi.spyOn(serverStore, 'supportsDocumentSearch', 'get').mockReturnValue(true);
-			vi.spyOn(conversationsStore.preferences, 'canSearchDocuments').mockReturnValue(true);
+			vi.spyOn(serverStore, 'supportsSearchSource').mockImplementation(
+				(source) => source === 'documents'
+			);
+			vi.spyOn(conversationsStore.preferences, 'canSearch').mockReturnValue(true);
 			vi.mocked(modelsStore.props.checkModelSupportsThinking).mockReturnValue(true);
 			const screen = render(PicoComposerHarness);
 			const picker = screen.getByRole('button', { name: 'Model for the next response' });
@@ -178,10 +180,34 @@ describe.runIf(IS_PICO_BUILD)('Pico composing controls', () => {
 		}
 	);
 
+	it.each([
+		{ documents: true, label: 'Search', web: true },
+		{ documents: false, label: 'Web search', web: true },
+		{ documents: true, label: 'Document search', web: false }
+	])('shows one $label selector for permitted sources', async ({ documents, label, web }) => {
+		vi.spyOn(serverStore, 'supportsSearchSource').mockReturnValue(true);
+		vi.spyOn(conversationsStore.preferences, 'canSearch').mockImplementation((source) =>
+			source === 'documents' ? documents : web
+		);
+		const screen = render(PicoComposerHarness);
+
+		await screen.getByRole('button', { name: 'Model for the next response' }).click();
+		const group = page.getByRole('group', { exact: true, name: label });
+
+		await expect.element(group).toBeVisible();
+		expect(
+			Array.from(group.element().querySelectorAll('button'), (button) => button.textContent?.trim())
+		).toEqual(['Auto', 'Quick', 'Thorough']);
+		await group.getByRole('button', { name: 'Quick' }).click();
+		expect(conversationsStore.preferences.getSearchDepth()).toBe('quick');
+	});
+
 	it('keeps search available without model selection and reports save failures', async () => {
 		serverStore.role = ServerRole.MODEL;
-		vi.spyOn(serverStore, 'supportsDocumentSearch', 'get').mockReturnValue(true);
-		vi.spyOn(conversationsStore.preferences, 'canSearchDocuments').mockReturnValue(true);
+		vi.spyOn(serverStore, 'supportsSearchSource').mockImplementation(
+			(source) => source === 'documents'
+		);
+		vi.spyOn(conversationsStore.preferences, 'canSearch').mockReturnValue(true);
 		vi.spyOn(conversationsStore.preferences, 'setSearchDepth').mockRejectedValue(
 			new Error('Storage unavailable')
 		);
@@ -200,8 +226,10 @@ describe.runIf(IS_PICO_BUILD)('Pico composing controls', () => {
 	it('keeps Thinking available for a fixed model with document search disabled', async () => {
 		serverStore.role = ServerRole.MODEL;
 		vi.spyOn(modelsStore.props, 'supportsThinking', 'get').mockReturnValue(true);
-		vi.spyOn(serverStore, 'supportsDocumentSearch', 'get').mockReturnValue(true);
-		vi.spyOn(conversationsStore.preferences, 'canSearchDocuments').mockReturnValue(false);
+		vi.spyOn(serverStore, 'supportsSearchSource').mockImplementation(
+			(source) => source === 'documents'
+		);
+		vi.spyOn(conversationsStore.preferences, 'canSearch').mockReturnValue(false);
 		const screen = render(PicoComposerHarness);
 
 		await screen.getByRole('button', { name: 'Response settings' }).click();

@@ -42,7 +42,11 @@ import {
 	rebaseHighlights,
 	sliceAtLastCompaction
 } from '$lib/utils';
-import { documentSearchForAnswer, editedAnswer } from '$lib/utils/pico-document-search';
+import {
+	documentSearchForAnswer,
+	editedAnswer,
+	hasPrivateEvidence
+} from '$lib/utils/pico-document-search';
 
 /** The highlights that survive an in-place edit, saved in the same write as the new content. */
 async function highlightsAfterEdit(
@@ -691,10 +695,15 @@ export class ChatMessageFlows {
 
 		if (!msg || msg.role !== MessageRole.ASSISTANT) return;
 
+		const retrySource = searchDeeper
+			? documentSearchForAnswer(msg, messages.slice(index + 1))?.retrySource
+			: undefined;
+
 		if (
 			searchDeeper &&
-			(!serverStore.supportsDocumentSearch ||
-				!documentSearchForAnswer(msg, messages.slice(index + 1))?.canDeepen)
+			(!retrySource ||
+				!serverStore.supportsSearchSource(retrySource) ||
+				(retrySource === 'web' && messages.slice(0, index).some(hasPrivateEvidence)))
 		)
 			return;
 
@@ -702,10 +711,10 @@ export class ChatMessageFlows {
 		const selectedNode = activeConv.currNode;
 		const abortController = this.host.getOrCreateAbortController(convId);
 		const snapshot = this.host.getRequestSnapshot();
-		const requestSnapshot: ChatRequestSnapshot = searchDeeper
+		const requestSnapshot: ChatRequestSnapshot = retrySource
 			? {
 					...snapshot,
-					options: { ...snapshot.options, searchDeeper: true, searchDepth: 'thorough' }
+					options: { ...snapshot.options, searchDeeper: retrySource, searchDepth: 'thorough' }
 				}
 			: snapshot;
 		const modelToUse =
@@ -729,6 +738,15 @@ export class ChatMessageFlows {
 			)
 				return;
 
+			const conversationPath = filterByLeafNodeId(
+				allMessages,
+				parentMessage.id,
+				false
+			) as DatabaseMessage[];
+
+			// Recheck the persisted branch after loading it. It may have changed in another window.
+			if (retrySource === 'web' && conversationPath.some(hasPrivateEvidence)) return;
+
 			const newAssistantMessage = await DatabaseService.createMessageBranch(
 				{
 					children: [],
@@ -744,12 +762,6 @@ export class ChatMessageFlows {
 			);
 
 			if (abortController.signal.aborted) return;
-
-			const conversationPath = filterByLeafNodeId(
-				allMessages,
-				parentMessage.id,
-				false
-			) as DatabaseMessage[];
 
 			// The branch transaction already moved this conversation's persisted cursor.
 			if (

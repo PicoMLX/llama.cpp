@@ -19,7 +19,8 @@ import type {
 	ResponsesMcpCallItem,
 	ResponsesMcpItem,
 	ResponsesMcpTool,
-	ResponsesMcpWireItem
+	ResponsesMcpWireItem,
+	SettingsChatServiceOptions
 } from '$lib/types';
 import { isAbortError } from '$lib/utils/abort';
 import { getJsonHeaders } from '$lib/utils/api-headers';
@@ -27,9 +28,10 @@ import { capImageDataURLSize } from '$lib/utils/cap-img-size';
 import { picoAccountScope } from '$lib/utils/pico-account';
 import { bindPicoAppCalls, isRecord, picoRequestTool } from '$lib/utils/pico-apps';
 import {
-	DOCUMENT_SEARCH_TOOL,
+	isPicoWebCall,
 	parseDocumentSearch,
-	SEARCH_EXTENSION
+	SEARCH_EXTENSION,
+	SEARCH_TOOLS
 } from '$lib/utils/pico-document-search';
 import { isMcpItem, mcpItemRuns, picoMcpUrl, splitStoredToolCalls } from '$lib/utils/pico-tools';
 import { createReasoningTiming } from '$lib/utils/reasoning-timing';
@@ -350,7 +352,7 @@ export class OpenResponsesService {
 			excludeReasoningFromContext
 		);
 		const headers = getJsonHeaders();
-		const supportsSearch = serverStore.supportsDocumentSearch;
+		const supportsSearch = serverStore.supportsSearchDepth;
 
 		if (supportsSearch) headers[HEADERS.X_PICO_EXTENSIONS_HEADER] = SEARCH_EXTENSION;
 
@@ -498,7 +500,12 @@ export class OpenResponsesService {
 		}
 
 		const allowed = supportsSearch ? picoRequestTool(requestBody.tools)?.allowed_tools : undefined;
-		const offersSearch = Array.isArray(allowed) && allowed.includes(DOCUMENT_SEARCH_TOOL);
+		const offersSearch =
+			Array.isArray(allowed) &&
+			(['documents', 'web'] as const).some(
+				(source) =>
+					serverStore.supportsSearchSource(source) && allowed.includes(SEARCH_TOOLS[source])
+			);
 		const requestedDepth = offersSearch
 			? options.searchDeeper
 				? 'thorough'
@@ -523,13 +530,29 @@ export class OpenResponsesService {
 
 		try {
 			if (options.searchDeeper) {
+				const retryTool = SEARCH_TOOLS[options.searchDeeper];
+
+				if (
+					options.searchDeeper === 'web' &&
+					input.some(
+						(item) =>
+							'type' in item &&
+							(item.type === 'function_call' ||
+								item.type === 'function_call_output' ||
+								(item.type === 'mcp_call' && !isPicoWebCall(item)))
+					)
+				) {
+					throw new Error('A web search retry is unavailable after using other tools.');
+				}
+
 				if (
 					!offersSearch ||
 					!picoTool ||
+					picoTool.allowed_tools[0] !== retryTool ||
 					picoTool.allowed_tools.length !== 1 ||
 					requestTools.length !== 1
 				) {
-					throw new Error('Document search is no longer available in this chat.');
+					throw new Error('This search is no longer available in this chat.');
 				}
 
 				const lastInput = input.at(-1);

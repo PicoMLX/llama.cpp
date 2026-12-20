@@ -69,11 +69,14 @@
 	const responseSettings = $derived.by(() => {
 		if (!reasoning) return;
 
-		const searchEnabled =
-			serverStore.supportsDocumentSearch && conversationsStore.preferences.canSearchDocuments();
+		const documents =
+			serverStore.supportsSearchSource('documents') &&
+			conversationsStore.preferences.canSearch('documents');
+		const web =
+			serverStore.supportsSearchSource('web') && conversationsStore.preferences.canSearch('web');
 
-		if (reasoning.modelSupportsThinking || searchEnabled)
-			return { reasoning, searchEnabled, summaryId };
+		if (reasoning.modelSupportsThinking || documents || web)
+			return { documents, reasoning, summaryId, web };
 	});
 
 	// the store's pick wins while it differs from the conversation's model: the

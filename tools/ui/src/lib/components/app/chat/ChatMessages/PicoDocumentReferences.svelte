@@ -62,7 +62,7 @@
 		</button>
 	{/if}
 
-	{#if search.canDeepen && onSearchDeeper}
+	{#if search.retrySource && onSearchDeeper}
 		<button
 			class="-ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 md:min-h-8"
 			disabled={busy}
@@ -72,7 +72,15 @@
 			<Search aria-hidden="true" class="size-4" />
 			Search deeper
 		</button>
-	{:else if search.mode === 'thorough'}
+	{:else if search.mode === 'thorough' && !search.webLimit}
 		<span class="text-xs leading-5">Thorough search</span>
+	{/if}
+
+	{#if search.webLimit}
+		<span class="text-xs leading-5">
+			{search.webLimit === 'thorough'
+				? 'Thorough web search was limited.'
+				: 'Web search was limited.'}
+		</span>
 	{/if}
 </div>

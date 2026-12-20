@@ -16,6 +16,20 @@ export const fileCitation = {
 	type: 'file_citation' as const
 };
 
+export function webResult(actual_depth: 'quick' | 'thorough' = 'quick'): PicoSearch {
+	return {
+		requested_depth: 'quick',
+		results: {
+			web: {
+				actual_depth,
+				can_deepen: actual_depth === 'quick',
+				page_requests: 2,
+				search_requests: 1
+			}
+		}
+	};
+}
+
 export const urlCitation = {
 	end_index: 2,
 	start_index: 0,

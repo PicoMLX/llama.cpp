@@ -1,5 +1,11 @@
 import '../../src/app.css';
-import { fileCitation, picoExtensions, searchResult, urlCitation } from '../fixtures/pico-search';
+import {
+	fileCitation,
+	picoExtensions,
+	searchResult,
+	urlCitation,
+	webResult
+} from '../fixtures/pico-search';
 import PicoMessageFooterHarness from './components/PicoMessageFooterHarness.svelte';
 import PicoResponseDetails from '$lib/components/app/chat/ChatMessages/PicoResponseDetails.svelte';
 import { IS_PICO_BUILD } from '$lib/constants/app.constants';
@@ -282,6 +288,65 @@ describe.runIf(IS_PICO_BUILD)('Pico response footer', () => {
 		expect(chatActions.regenerateWithBranching).not.toHaveBeenCalled();
 	});
 
+	it.each(['provider_limit', 'request_budget'])(
+		'reports a limited thorough web search without exposing %s or offering another retry',
+		async (limit) => {
+			const picoSearch = webResult();
+
+			picoSearch.requested_depth = 'thorough';
+			picoSearch.results.web!.limited_by = limit;
+			const assistant = { ...message(), picoSearch };
+
+			activate(assistant);
+			const screen = render(PicoMessageFooterHarness, {
+				chatActions: actions(),
+				message: assistant
+			});
+
+			await expect.element(screen.getByText('Thorough web search was limited.')).toBeVisible();
+			expect(screen.container.textContent).not.toContain(limit);
+			await expect
+				.element(screen.getByRole('button', { name: 'Search deeper' }))
+				.not.toBeInTheDocument();
+		}
+	);
+
+	it.each(['quick', 'auto'] as const)(
+		'offers %s web retry only without private context',
+		async (requested_depth) => {
+			const user = message(MessageRole.USER);
+			const assistant = {
+				...message(),
+				annotations: [urlCitation],
+				parent: user.id,
+				picoSearch: { ...webResult(), requested_depth }
+			};
+
+			activate(assistant);
+			conversationsStore.activeMessages = [user, assistant];
+			serverStore.props = {
+				pico_extensions: { search: { ...picoExtensions.search, sources: ['web'] } },
+				server_name: 'Pico'
+			} as ApiLlamaCppServerProps;
+			vi.spyOn(conversationsStore.preferences, 'canSearch').mockImplementation(
+				(source) => source === 'web'
+			);
+			const screen = render(PicoMessageFooterHarness, {
+				chatActions: actions(),
+				message: assistant
+			});
+			const deeper = screen.getByRole('button', { name: 'Search deeper' });
+
+			await expect.element(deeper).toBeVisible();
+			conversationsStore.activeMessages.unshift({
+				...message(),
+				id: 'earlier',
+				picoSearch: searchResult()
+			});
+			await expect.element(deeper).not.toBeInTheDocument();
+		}
+	);
+
 	it('shows only cited documents and retries a completed quick answer once with thorough search', async () => {
 		const chatActions = actions();
 		const user = message(MessageRole.USER);
@@ -303,7 +368,7 @@ describe.runIf(IS_PICO_BUILD)('Pico response footer', () => {
 			pico_extensions: picoExtensions,
 			server_name: 'Pico'
 		} as ApiLlamaCppServerProps;
-		vi.spyOn(conversationsStore.preferences, 'canSearchDocuments').mockReturnValue(true);
+		vi.spyOn(conversationsStore.preferences, 'canSearch').mockReturnValue(true);
 		const screen = render(PicoMessageFooterHarness, { chatActions, message: assistant });
 		const references = screen.getByRole('list', { name: 'Documents cited' });
 
@@ -333,6 +398,51 @@ describe.runIf(IS_PICO_BUILD)('Pico response footer', () => {
 		});
 		expect(screen.container.textContent).not.toContain('Staff handbook');
 		expect(screen.container.textContent).not.toContain('Search deeper');
+	});
+
+	it('links repeated exact handles after tool boundaries and keeps the source footer', async () => {
+		const assistant = message();
+		const prefix = 'Text 🍏 [W1] ';
+		const suffix = '🍊 [W1][W128] [W1] `[W1]` [1]';
+		const content = prefix + suffix;
+		const url = 'https://example.org/a(b)?q=Hi&copy;=yes';
+
+		assistant.content = content;
+		assistant.toolCalls = JSON.stringify([
+			{
+				content_offset: prefix.length,
+				id: 'list',
+				server_label: 'pico',
+				tools: [],
+				type: 'mcp_list_tools'
+			}
+		]);
+		assistant.annotations = [...suffix.matchAll(/\[W\d+\]/g)].map((match) => {
+			const start = Array.from(prefix + suffix.slice(0, match.index)).length;
+
+			return {
+				...urlCitation,
+				end_index: start + match[0].length,
+				start_index: start,
+				url: match[0] === '[W1]' ? url : urlCitation.url
+			};
+		});
+		const screen = render(PicoMessageFooterHarness, { chatActions: actions(), message: assistant });
+
+		await expect.element(screen.getByRole('link', { name: '[W128]' })).toBeVisible();
+		const links = [...screen.container.querySelectorAll<HTMLAnchorElement>('.agentic-text a')];
+
+		expect(links.map((link) => link.textContent)).toEqual(['[W1]', '[W128]', '[W1]']);
+		expect(links.map((link) => link.href)).toEqual([url, urlCitation.url, url]);
+		expect(links.every((link) => link.target === '_blank' && link.rel.includes('noreferrer'))).toBe(
+			true
+		);
+		expect(
+			screen.getByRole('list', { name: 'Sources cited' }).element().querySelectorAll('a')
+		).toHaveLength(2);
+		expect(assistant.content).toBe(content);
+		await screen.rerender({ message: { ...assistant, annotations: [] } });
+		await expect.element(screen.getByRole('link', { name: '[W128]' })).not.toBeInTheDocument();
 	});
 
 	it('renders canonical citations without extensions and drops unsafe links from saved chats', async () => {

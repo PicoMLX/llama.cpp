@@ -605,7 +605,7 @@ export class ServerChatStore implements ChatStore {
 
 		let list: ApiList<ApiConversationItem>;
 
-		const negotiated = serverStore.supportsDocumentSearch;
+		const negotiated = serverStore.supportsSearchDepth;
 
 		try {
 			list = await request(() =>
@@ -752,7 +752,7 @@ export class ServerChatStore implements ChatStore {
 			throw new Error(`Message ${id} not found`);
 		}
 
-		const negotiated = serverStore.supportsDocumentSearch;
+		const negotiated = serverStore.supportsSearchDepth;
 		const patch = toItemPatch(item.role, updates, negotiated);
 
 		if (Object.keys(patch).length === 0) return;
@@ -855,7 +855,7 @@ export class ServerChatStore implements ChatStore {
 		messages: DatabaseMessage[],
 		currentItemId?: string
 	): Promise<ApiConversationItem[]> {
-		const negotiated = serverStore.supportsDocumentSearch;
+		const negotiated = serverStore.supportsSearchDepth;
 		const body: Body = { items: messages.map((message) => toItemInput(message, negotiated)) };
 
 		if (currentItemId) body.current_item_id = currentItemId;
@@ -883,7 +883,7 @@ export class ServerChatStore implements ChatStore {
 					apiDelete<ApiConversation & { deleted_ids: string[] }>(
 						itemPath(convId, itemId),
 						cascade ? { cascade: 'true' } : undefined,
-						this.itemAuth(serverStore.supportsDocumentSearch)
+						this.itemAuth(serverStore.supportsSearchDepth)
 					)
 				);
 

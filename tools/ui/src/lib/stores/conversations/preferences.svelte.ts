@@ -18,8 +18,8 @@ import { DatabaseService } from '$lib/services/database.service';
 import { mcpStore } from '$lib/stores/mcp/index.svelte';
 import { toolsStore } from '$lib/stores/tools.svelte';
 import type { DatabaseConversation, ToolEntry, ToolGroup } from '$lib/types';
-import type { SearchDepth } from '$lib/types/pico-document-search';
-import { DOCUMENT_SEARCH_TOOL } from '$lib/utils/pico-document-search';
+import type { SearchDepth, SearchSource } from '$lib/types/pico-document-search';
+import { SEARCH_TOOLS } from '$lib/utils/pico-document-search';
 
 /** Load reasoning effort default from localStorage, DEFAULT defers to the server */
 function loadReasoningEffortDefault(): ReasoningEffort {
@@ -108,14 +108,15 @@ export class ConversationPreferences {
 		return buildDisabledTools(this.host.activeConversation);
 	}
 
-	canSearchDocuments(): boolean {
-		const tool = toolsStore.getPicoTool(DOCUMENT_SEARCH_TOOL);
+	canSearch(source: SearchSource): boolean {
+		const name = SEARCH_TOOLS[source];
+		const tool = toolsStore.getPicoTool(name);
 
 		return (
 			!!tool &&
 			tool.modelVisible !== false &&
 			this.isCategoryEnabled(ToolSource.PICO) &&
-			this.isToolEnabled(toolsStore.getPicoToolKey(DOCUMENT_SEARCH_TOOL))
+			this.isToolEnabled(toolsStore.getPicoToolKey(name))
 		);
 	}
 

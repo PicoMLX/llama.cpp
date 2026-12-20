@@ -92,7 +92,7 @@ import {
 	unansweredApprovalRequests
 } from '$lib/utils';
 import { type DirectRelay, matchesDirectRelay } from '$lib/utils/cross-chat';
-import { DOCUMENT_SEARCH_TOOL } from '$lib/utils/pico-document-search';
+import { SEARCH_TOOLS } from '$lib/utils/pico-document-search';
 import { SvelteMap } from 'svelte/reactivity';
 import { toast } from 'svelte-sonner';
 
@@ -351,7 +351,7 @@ class AgenticStore {
 		this.gates.clear(conversationId);
 
 		const agenticConfig = this.getConfig(settingsStore.config);
-		const searchDeeper = options.searchDeeper === true;
+		const searchDeeper = options.searchDeeper;
 		// A deeper answer must not repeat actions from the original request.
 		const toolEntries = searchDeeper
 			? new Map<string, ToolEntry>()
@@ -362,26 +362,25 @@ class AgenticStore {
 		if (searchDeeper) {
 			if (signal?.aborted) return { handled: true };
 
+			const tool = SEARCH_TOOLS[searchDeeper];
+
 			if (
-				!serverStore.supportsDocumentSearch ||
-				!picoMcpTool?.allowed_tools.includes(DOCUMENT_SEARCH_TOOL)
+				!serverStore.supportsSearchSource(searchDeeper) ||
+				!picoMcpTool?.allowed_tools.includes(tool)
 			) {
-				const error = new Error('Document search is no longer available in this chat.');
+				const error = new Error('This search is no longer available in this chat.');
 
 				await callbacks.onError?.(error);
 
 				return { error, handled: true };
 			}
 
-			const preapproved =
-				picoMcpTool.require_approval?.never.tool_names.includes(DOCUMENT_SEARCH_TOOL);
+			const preapproved = picoMcpTool.require_approval?.never.tool_names.includes(tool);
 
 			picoMcpTool = {
 				...picoMcpTool,
-				allowed_tools: [DOCUMENT_SEARCH_TOOL],
-				require_approval: preapproved
-					? { never: { tool_names: [DOCUMENT_SEARCH_TOOL] } }
-					: undefined
+				allowed_tools: [tool],
+				require_approval: preapproved ? { never: { tool_names: [tool] } } : undefined
 			};
 		}
 
@@ -851,17 +850,18 @@ class AgenticStore {
 
 			// Pico paused for the user's approval of these calls
 			const approvalRequests = unansweredApprovalRequests(turnMcpItems);
+			const retrySource = options.searchDeeper;
 
 			if (
-				options.searchDeeper &&
+				retrySource &&
 				(turnToolCalls.length > 0 ||
 					approvalRequests.some(
 						(request) =>
-							request.name !== DOCUMENT_SEARCH_TOOL ||
+							request.name !== SEARCH_TOOLS[retrySource] ||
 							request.server_label !== PICO_MCP.SERVER_LABEL
 					))
 			) {
-				throw new Error('A deeper search can only use the document search tool.');
+				throw new Error('A deeper search can only use the original search tool.');
 			}
 
 			const firstRelay = directRelay;
