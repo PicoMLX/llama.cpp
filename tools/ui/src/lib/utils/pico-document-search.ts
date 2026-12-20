@@ -287,12 +287,16 @@ export function hasPrivateEvidence(message: DatabaseMessage): boolean {
 
 	if (!message.toolCalls) return false;
 
-	// Discovery can list search_documents on an entirely web-only turn.
+	// Earlier approvals with no result become failed calls in the request history.
+	// Discovery alone can list search_documents on an entirely web-only turn.
 	const { mcpItems, toolCalls } = splitStoredToolCalls(message.toolCalls);
 
 	return (
 		toolCalls.length > 0 ||
-		mcpItems.some((item) => item.type === 'mcp_call' && !isPicoWebCall(item))
+		mcpItems.some(
+			(item) =>
+				(item.type === 'mcp_call' || item.type === 'mcp_approval_request') && !isPicoWebCall(item)
+		)
 	);
 }
 

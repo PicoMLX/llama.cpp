@@ -108,6 +108,12 @@ describe.runIf(IS_PICO_BUILD)('Search deeper', () => {
 				item.annotations = [urlCitation];
 				item.toolCalls = JSON.stringify([
 					{ tools: [{ name: 'search_documents' }], type: 'mcp_list_tools' },
+					{
+						id: 'approval',
+						name: 'search_web',
+						server_label: 'pico',
+						type: 'mcp_approval_request'
+					},
 					{ name: 'search_web', server_label: 'pico', type: 'mcp_call' }
 				]);
 
@@ -128,6 +134,7 @@ describe.runIf(IS_PICO_BUILD)('Search deeper', () => {
 		it.each([
 			'earlier search',
 			'prior tool',
+			'interrupted approval',
 			'files',
 			'other server',
 			'mixed',
@@ -144,13 +151,16 @@ describe.runIf(IS_PICO_BUILD)('Search deeper', () => {
 			if (reason === 'earlier search')
 				conversationsStore.activeMessages.unshift({ ...reply, id: 'earlier' });
 
-			if (reason === 'prior tool')
+			if (reason === 'prior tool' || reason === 'interrupted approval')
 				conversationsStore.activeMessages.unshift({
 					...reply,
 					annotations: undefined,
 					id: 'earlier',
 					picoSearch: undefined,
-					toolCalls: '[{"name":"search_documents","type":"mcp_call","server_label":"pico"}]'
+					toolCalls:
+						reason === 'prior tool'
+							? '[{"name":"search_documents","type":"mcp_call","server_label":"pico"}]'
+							: '[{"id":"approval","name":"files_write","type":"mcp_approval_request","server_label":"pico"}]'
 				});
 
 			if (reason === 'files')
