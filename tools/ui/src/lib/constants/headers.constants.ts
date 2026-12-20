@@ -36,6 +36,8 @@ export const HEADERS = {
 	/** Header naming the Pico Server chat a chat request belongs to */
 	X_PICO_CONVERSATION_ID_HEADER: 'X-Pico-Conversation-Id',
 
+	X_PICO_EXTENSIONS_HEADER: 'X-Pico-Extensions',
+
 	/** Header naming the chat's current item when the turn started; the same for every request of the turn */
 	X_PICO_ITEM_ID_HEADER: 'X-Pico-Item-Id',
 

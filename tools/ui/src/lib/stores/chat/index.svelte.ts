@@ -48,6 +48,7 @@ import type {
 	ErrorDialogState
 } from '$lib/types';
 import type { AgenticToolPolicy } from '$lib/types/agentic';
+import type { AnswerReferences } from '$lib/types/pico-document-search';
 import {
 	canCompactMessages,
 	compactionCut,
@@ -64,6 +65,7 @@ import {
 	splitStoredToolCalls
 } from '$lib/utils';
 import type { DirectRelay } from '$lib/utils/cross-chat';
+import { editedAnswer } from '$lib/utils/pico-document-search';
 import { SvelteMap } from 'svelte/reactivity';
 
 class ChatStore implements ChatStreamHost, ChatFlowsHost {
@@ -595,7 +597,12 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 
 	getRequestSnapshot(): ChatRequestSnapshot {
 		return {
-			options: this.getApiOptions(false),
+			options: {
+				...this.getApiOptions(false),
+				...(IS_PICO_BUILD && serverStore.supportsDocumentSearch
+					? { searchDepth: conversationsStore.preferences.getSearchDepth() }
+					: {})
+			},
 			reasoningEffort: conversationsStore.preferences.getReasoningEffort(),
 			toolPolicy: this.toolPolicy()
 		};
@@ -717,8 +724,12 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		return this.flows.regenerateMessage(messageId);
 	}
 
-	async regenerateMessageWithBranching(messageId: string, modelOverride?: string): Promise<void> {
-		return this.flows.regenerateMessageWithBranching(messageId, modelOverride);
+	async regenerateMessageWithBranching(
+		messageId: string,
+		modelOverride?: string,
+		searchDeeper = false
+	): Promise<void> {
+		return this.flows.regenerateMessageWithBranching(messageId, modelOverride, searchDeeper);
 	}
 
 	async removeSystemPromptPlaceholder(messageId: string): Promise<boolean> {
@@ -1087,9 +1098,14 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 
 		// the write that made the reply's message saved it as the chat's current item.
 		// Taken once, so every request of the turn names the same item, also the one sent after an approval
+		let documentSearch: AnswerReferences | undefined;
+
 		const requestOptions: Record<string, unknown> = {
 			...requestSnapshot.options,
 			foregroundChat: true,
+			onDocumentSearch: (result: AnswerReferences) => {
+				documentSearch = result;
+			},
 			storedChat: DatabaseService.storedChat(assistantMessage.convId, assistantMessage.id)
 		};
 
@@ -1198,6 +1214,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		const streamCallbacks: ChatStreamCallbacks = {
 			createAssistantMessage: async () => {
 				// Reset streaming state for new message
+				documentSearch = undefined;
 				streamedContent = '';
 				streamedReasoningContent = '';
 
@@ -1274,6 +1291,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 				const storedToolCalls = serializeStoredToolCalls(toolCalls, mcpItems);
 				const updateData: Record<string, unknown> = {
 					content,
+					...documentSearch,
 					reasoningContent: reasoningContent || undefined,
 					timings,
 					toolCalls: storedToolCalls
@@ -1284,6 +1302,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 				await DatabaseService.updateMessage(currentMessageId, updateData);
 				const uiUpdate: Partial<DatabaseMessage> = {
 					content,
+					...documentSearch,
 					reasoningContent: reasoningContent || undefined,
 					toolCalls: storedToolCalls
 				};
@@ -1501,6 +1520,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 					const reasoning = streamedReasoningContent || reasoningContent;
 					const updateData: Record<string, unknown> = {
 						content,
+						...documentSearch,
 						reasoningContent: reasoning || undefined,
 						timings,
 						toolCalls: toolCalls || ''
@@ -1511,6 +1531,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 					await DatabaseService.updateMessage(currentMessageId, updateData);
 					const uiUpdate: Partial<DatabaseMessage> = {
 						content,
+						...documentSearch,
 						reasoningContent: reasoning || undefined,
 						toolCalls: toolCalls || ''
 					};
@@ -1574,7 +1595,10 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			const idx = conversationsStore.findMessageIndex(s.messageId);
 
 			if (idx !== -1) {
-				conversationsStore.updateMessageAtIndex(idx, { content: s.response });
+				conversationsStore.updateMessageAtIndex(
+					idx,
+					editedAnswer(conversationsStore.activeMessages[idx], s.response)
+				);
 			}
 		}
 	}
@@ -1771,7 +1795,8 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 				toolCalls: keptToolCalls
 			};
 
-			if (partialContent.trim()) updateData.content = partialContent;
+			if (partialContent.trim())
+				Object.assign(updateData, editedAnswer(streamedMessage, partialContent));
 
 			if (partialReasoning.trim()) updateData.reasoningContent = partialReasoning;
 
@@ -1795,7 +1820,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			mirrorPartial(updateData);
 		} catch (error) {
 			mirrorPartial({
-				content: partialContent,
+				...editedAnswer(streamedMessage, partialContent),
 				reasoningContent: partialReasoning,
 				toolCalls: keptToolCalls
 			});

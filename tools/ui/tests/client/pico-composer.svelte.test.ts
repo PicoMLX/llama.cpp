@@ -1,6 +1,13 @@
+import '../../src/app.css';
 import PicoComposerHarness from './components/PicoComposerHarness.svelte';
 import { IS_PICO_BUILD } from '$lib/constants';
-import { MessageRole, MessageType, ServerModelStatus, ServerRole } from '$lib/enums';
+import {
+	MessageRole,
+	MessageType,
+	ReasoningEffort,
+	ServerModelStatus,
+	ServerRole
+} from '$lib/enums';
 import { PropsService } from '$lib/services/props.service';
 import {
 	chatStore,
@@ -16,6 +23,7 @@ import type {
 	ModelOption
 } from '$lib/types';
 import { tick } from 'svelte';
+import { toast } from 'svelte-sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
@@ -81,6 +89,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+	conversationsStore.preferences.pendingSearchDepth = 'auto';
 	chatStore.clearPendingEditMessageId();
 	chatStore.processing.setState(CONVERSATION, null);
 	chatStore.processing.setActiveConversation(null);
@@ -108,15 +117,98 @@ describe.runIf(IS_PICO_BUILD)('Pico composing controls', () => {
 		).toBeNull();
 		expect(screen.container.querySelector('[aria-label="Thinking"]')).toBeNull();
 		expect(screen.container.querySelector('[data-context-gauge-trigger]')).toBeNull();
+		await screen.getByRole('button', { name: 'Model for the next response' }).click();
+		await expect.element(page.getByPlaceholder('Search models...')).toBeVisible();
+		await expect.element(page.getByLabelText('Thinking')).not.toBeInTheDocument();
+		await expect
+			.element(page.getByRole('group', { name: 'Document search' }))
+			.not.toBeInTheDocument();
 	});
 
-	it('shows Thinking only when the selected model supports it', async () => {
+	it('offers Thinking inside the model menu and lets Tab reach it from model search', async () => {
 		vi.mocked(modelsStore.props.checkModelSupportsThinking).mockReturnValue(true);
+		const save = vi.spyOn(conversationsStore.preferences, 'setReasoningEffort').mockResolvedValue();
+		const screen = render(PicoComposerHarness);
+		const picker = screen.getByRole('button', { name: 'Model for the next response' });
+
+		await expect.element(picker).toHaveTextContent('Thinking');
+		await picker.click();
+		await expect.element(page.getByPlaceholder('Search models...')).toHaveFocus();
+		await userEvent.keyboard('{Tab}');
+		const thinking = page.getByRole('combobox', { name: 'Thinking' });
+
+		await expect.element(thinking).toHaveFocus();
+		await thinking.selectOptions('high');
+		expect(save).toHaveBeenCalledWith(ReasoningEffort.HIGH);
+	});
+
+	it.each([1280, 360])(
+		'keeps document depth and Thinking independent at width %s',
+		async (width) => {
+			await page.viewport(width, 900);
+			vi.spyOn(serverStore, 'supportsDocumentSearch', 'get').mockReturnValue(true);
+			vi.spyOn(conversationsStore.preferences, 'canSearchDocuments').mockReturnValue(true);
+			vi.mocked(modelsStore.props.checkModelSupportsThinking).mockReturnValue(true);
+			const screen = render(PicoComposerHarness);
+			const picker = screen.getByRole('button', { name: 'Model for the next response' });
+			const before = conversationsStore.preferences.getReasoningEffort();
+
+			await expect.element(picker).toHaveTextContent('Auto');
+			await picker.click();
+			await expect.element(page.getByRole('combobox', { name: 'Thinking' })).toBeVisible();
+			const modes = page.getByRole('group', { name: 'Document search' });
+
+			await expect
+				.element(modes.getByRole('button', { name: 'Auto' }))
+				.toHaveAttribute('aria-pressed', 'true');
+			await modes.getByRole('button', { name: 'Thorough' }).click();
+			await expect.element(picker).toHaveTextContent('Thorough search');
+			for (const element of [picker.element(), modes.element()]) {
+				const bounds = element.getBoundingClientRect();
+
+				expect(bounds.left).toBeGreaterThanOrEqual(0);
+				expect(bounds.right).toBeLessThanOrEqual(width);
+				expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth);
+			}
+			expect(conversationsStore.preferences.getSearchDepth()).toBe('thorough');
+			expect(conversationsStore.preferences.getReasoningEffort()).toBe(before);
+			expect(modelsStore.selectedModelName).toBe(MODEL);
+			await modes.getByRole('button', { name: 'Quick' }).click();
+			await expect.element(picker).toHaveTextContent('Quick');
+		}
+	);
+
+	it('keeps search available without model selection and reports save failures', async () => {
+		serverStore.role = ServerRole.MODEL;
+		vi.spyOn(serverStore, 'supportsDocumentSearch', 'get').mockReturnValue(true);
+		vi.spyOn(conversationsStore.preferences, 'canSearchDocuments').mockReturnValue(true);
+		vi.spyOn(conversationsStore.preferences, 'setSearchDepth').mockRejectedValue(
+			new Error('Storage unavailable')
+		);
+		const warning = vi.spyOn(toast, 'error').mockReturnValue('warning');
 		const screen = render(PicoComposerHarness);
 
+		await screen.getByRole('button', { name: 'Response settings' }).click();
+		await page.getByRole('button', { name: 'Quick' }).click();
+		await expect.poll(() => warning.mock.calls.length).toBe(1);
 		await expect
-			.element(screen.getByRole('button', { exact: true, name: 'Thinking' }))
-			.toBeVisible();
+			.element(page.getByRole('button', { name: 'Auto' }))
+			.toHaveAttribute('aria-pressed', 'true');
+		await expect.element(page.getByPlaceholder('Search models...')).not.toBeInTheDocument();
+	});
+
+	it('keeps Thinking available for a fixed model with document search disabled', async () => {
+		serverStore.role = ServerRole.MODEL;
+		vi.spyOn(modelsStore.props, 'supportsThinking', 'get').mockReturnValue(true);
+		vi.spyOn(serverStore, 'supportsDocumentSearch', 'get').mockReturnValue(true);
+		vi.spyOn(conversationsStore.preferences, 'canSearchDocuments').mockReturnValue(false);
+		const screen = render(PicoComposerHarness);
+
+		await screen.getByRole('button', { name: 'Response settings' }).click();
+		await expect.element(page.getByRole('combobox', { name: 'Thinking' })).toBeVisible();
+		await expect
+			.element(page.getByRole('group', { name: 'Document search' }))
+			.not.toBeInTheDocument();
 	});
 
 	it('fetches reasoning metadata in effects and refreshes it when the selected model changes', async () => {
@@ -139,15 +231,14 @@ describe.runIf(IS_PICO_BUILD)('Pico composing controls', () => {
 		);
 		const screen = render(PicoComposerHarness);
 
-		await expect
-			.element(screen.getByRole('button', { exact: true, name: 'Thinking' }))
-			.toBeVisible();
+		await screen.getByRole('button', { name: 'Model for the next response' }).click();
+		await expect.element(page.getByRole('combobox', { name: 'Thinking' })).toBeVisible();
 		expect(fetchProps.mock.calls.filter(([id]) => id === first)).toHaveLength(1);
 
 		modelsStore.selectedModelId = second;
 		modelsStore.selectedModelName = second;
 		await expect.poll(() => fetchProps.mock.calls.filter(([id]) => id === second).length).toBe(1);
-		await expect.poll(() => screen.container.querySelector('[aria-label="Thinking"]')).toBeNull();
+		await expect.element(page.getByRole('combobox', { name: 'Thinking' })).not.toBeInTheDocument();
 	});
 
 	it('shows the unique raw identifier only when friendly model names collide', async () => {

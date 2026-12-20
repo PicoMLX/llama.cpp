@@ -236,13 +236,8 @@ export function savedAppResult(call: ResponsesMcpCallItem) {
 	};
 }
 
-/** Capture the server binding from the actual request before reading any streamed results. */
-export function bindPicoAppCalls(
-	tools: unknown,
-	caller: string,
-	receive: (items: ResponsesMcpItem[]) => void,
-	catalog: readonly PicoToolInfo[] = []
-) {
+/** Only a unique, same-origin Pico entry can identify the local server in a response. */
+export function picoRequestTool(tools: unknown) {
 	const matching = Array.isArray(tools)
 		? tools.filter(
 				(tool: unknown) =>
@@ -250,11 +245,23 @@ export function bindPicoAppCalls(
 			)
 		: [];
 	const entry: unknown = matching.length === 1 ? matching[0] : null;
-	const ownsCalls =
-		isRecord(entry) && typeof entry.server_url === 'string' && isPicoMcpUrl(entry.server_url);
+
+	return isRecord(entry) && typeof entry.server_url === 'string' && isPicoMcpUrl(entry.server_url)
+		? entry
+		: undefined;
+}
+
+/** Capture the server binding from the actual request before reading any streamed results. */
+export function bindPicoAppCalls(
+	tools: unknown,
+	caller: string,
+	receive: (items: ResponsesMcpItem[]) => void,
+	catalog: readonly PicoToolInfo[] = []
+) {
+	const entry = picoRequestTool(tools);
 	const connectors = new Map<string, string>();
 
-	if (ownsCalls && Array.isArray(entry.allowed_tools)) {
+	if (entry && Array.isArray(entry.allowed_tools)) {
 		const allowed = new Set(entry.allowed_tools);
 
 		for (const tool of catalog) {
@@ -271,7 +278,7 @@ export function bindPicoAppCalls(
 
 				const { pico_app_scope: _untrusted, pico_connector_app: _connector, ...call } = item;
 
-				if (!ownsCalls || call.server_label !== PICO_MCP.SERVER_LABEL) return call;
+				if (!entry || call.server_label !== PICO_MCP.SERVER_LABEL) return call;
 
 				const key = connectors.get(call.name);
 

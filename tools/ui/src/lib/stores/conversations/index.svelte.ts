@@ -301,12 +301,16 @@ class ConversationsStore implements ConversationsPreferencesHost {
 		// new chats.
 		const conversation = await DatabaseService.createConversation(conversationName, {
 			cwd: this.preferences.pendingCwd ?? undefined,
+			...(this.preferences.pendingSearchDepth !== 'auto'
+				? { searchDepth: this.preferences.pendingSearchDepth }
+				: {}),
 			groupId: this.preferences.pendingGroupId ?? undefined,
 			reasoningEffort: this.preferences.pendingReasoningEffort,
 			...this.preferences.getToolPolicySnapshot()
 		});
 
 		this.preferences.pendingCwd = null;
+		this.preferences.pendingSearchDepth = 'auto';
 		this.preferences.pendingGroupId = null;
 
 		this.conversations = [conversation, ...this.conversations];

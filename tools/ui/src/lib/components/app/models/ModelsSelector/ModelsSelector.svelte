@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ModelLoadHighlight from '../ModelLoadHighlight.svelte';
+	import PicoResponseSettings from './PicoResponseSettings.svelte';
 	import { ChevronDown, Loader2 } from '@lucide/svelte';
 	import {
 		ModelId,
@@ -9,6 +10,7 @@
 		ModelsSelectorOption,
 		ModelsSelectorTriggerIcon
 	} from '$lib/components/app';
+	import * as Popover from '$lib/components/ui/popover';
 	import * as Tooltip from '$lib/components/ui/tooltip';
 	import {
 		DROPDOWN_MENU_CONTENT_SEARCH_SELECTOR,
@@ -19,8 +21,16 @@
 	import { KeyboardKey, ServerModelStatus } from '$lib/enums';
 	import { useChatFormModel } from '$lib/hooks/use-chat-form-model.svelte';
 	import { useModelsSelector } from '$lib/hooks/use-models-selector.svelte';
+	import { useReasoningMenu } from '$lib/hooks/use-reasoning-menu.svelte';
 	import { t } from '$lib/i18n';
-	import { deviceStore, modelsStore, serverStore, settingsStore, uiStore } from '$lib/stores';
+	import {
+		conversationsStore,
+		deviceStore,
+		modelsStore,
+		serverStore,
+		settingsStore,
+		uiStore
+	} from '$lib/stores';
 	import { type ModelItem, modelLoadFraction } from '$lib/utils';
 	import { untrack } from 'svelte';
 
@@ -52,6 +62,19 @@
 	let highlightedId = $state<string | null>(null);
 
 	const formModel = useChatFormModel({ synchronizeSelection: () => !IS_PICO_BUILD });
+	const summaryId = $props.id();
+	// Only the composer owns chat preferences. Retry pickers change one reply.
+	const reasoning =
+		IS_PICO_BUILD && untrack(() => useGlobalSelection) ? useReasoningMenu() : undefined;
+	const responseSettings = $derived.by(() => {
+		if (!reasoning) return;
+
+		const searchEnabled =
+			serverStore.supportsDocumentSearch && conversationsStore.preferences.canSearchDocuments();
+
+		if (reasoning.modelSupportsThinking || searchEnabled)
+			return { reasoning, searchEnabled, summaryId };
+	});
 
 	// the store's pick wins while it differs from the conversation's model: the
 	// trigger follows the model the user just picked, whose load state and
@@ -159,7 +182,10 @@
 	function handleSearchKeyDown(event: KeyboardEvent) {
 		if (event.isComposing) return;
 
-		if (event.key === KeyboardKey.ARROW_DOWN) {
+		if (event.key === KeyboardKey.TAB && responseSettings && !event.shiftKey) {
+			// Allow keyboard focus to enter the preferences before the model list.
+			event.stopPropagation();
+		} else if (event.key === KeyboardKey.ARROW_DOWN) {
 			event.preventDefault();
 			moveHighlight(1, renderedModelRows(event));
 		} else if (event.key === KeyboardKey.ARROW_UP) {
@@ -243,6 +269,10 @@
 			/>
 		{:else}
 			<span class="min-w-0 font-medium">Select model</span>
+		{/if}
+
+		{#if responseSettings}
+			<PicoResponseSettings {...responseSettings} summary />
 		{/if}
 	</span>
 
@@ -335,7 +365,7 @@
 	>
 {/snippet}
 
-{#if IS_PICO_BUILD && !ms.isMultiModel}
+{#snippet fixedModel()}
 	<span
 		aria-label="Response model"
 		class="inline-flex min-w-0 items-center px-1.5 py-1 text-xs text-muted-foreground"
@@ -352,6 +382,31 @@
 			{t('pico.models.empty')}
 		{/if}
 	</span>
+{/snippet}
+
+{#if IS_PICO_BUILD && !ms.isMultiModel}
+	{#if responseSettings}
+		<Popover.Root>
+			<Popover.Trigger
+				aria-describedby={summaryId}
+				aria-label="Response settings"
+				class="flex min-w-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-xs hover:bg-accent max-md:min-h-9"
+				disabled={disabled || isOffline}
+			>
+				{@render fixedModel()}
+
+				<PicoResponseSettings {...responseSettings} summary />
+
+				<ChevronDown class="size-3.5 shrink-0" />
+			</Popover.Trigger>
+
+			<Popover.Content align="end" class="w-80 max-w-[calc(100vw-2rem)] rounded-xl p-0">
+				<PicoResponseSettings {...responseSettings} />
+			</Popover.Content>
+		</Popover.Root>
+	{:else}
+		{@render fixedModel()}
+	{/if}
 {:else if ms.loading && ms.options.length === 0 && (ms.isMultiModel || IS_PICO_BUILD)}
 	<div class="flex items-center gap-2 text-xs text-muted-foreground">
 		<Loader2 class="h-3.5 w-3.5 animate-spin" />
@@ -378,6 +433,7 @@
 {:else if ms.isMultiModel || IS_PICO_BUILD}
 	{#if isMobile}
 		<button
+			aria-describedby={responseSettings?.summaryId}
 			aria-label={IS_PICO_BUILD ? 'Model for the next response' : undefined}
 			class="relative inline-grid min-w-0 cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 rounded-sm bg-background px-1.5 py-1 text-xs shadow-sm transition hover:bg-muted-foreground/20 max-md:gap-1.5 max-md:h-7 max-md:px-2.25 max-md:py-1 max-md:text-[13px] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-muted-foreground/15 dark:text-secondary-foreground"
 			disabled={disabled || ms.updating}
@@ -398,6 +454,10 @@
 			onSearchKeyDown={handleSearchKeyDown}
 			searchTerm={ms.searchTerm}
 		>
+			{#if responseSettings}
+				<PicoResponseSettings {...responseSettings} />
+			{/if}
+
 			{@render pickerList('px-2.5')}
 		</ModelsSelectorDrawer>
 	{:else}
@@ -410,6 +470,7 @@
 			onHighlight={(id) => (highlightedId = id)}
 			onModelKeyAction={(id, unload) => void handleModelKeyAction(id, unload)}
 			onSearchKeyDown={handleSearchKeyDown}
+			{responseSettings}
 			{showOrgName}
 		/>
 	{/if}

@@ -1,6 +1,7 @@
 import type { ChatMessagePromptProgress, ChatMessageTimings } from './chat';
 import type { DatabaseMessageExtra } from './database';
 import type { OpenAIToolDefinition } from './mcp';
+import type { AnswerReferences, SearchDepth } from './pico-document-search';
 import type { ResponsesMcpItem, ResponsesMcpTool } from './pico-tools';
 import type { Icon } from '@lucide/svelte';
 import type { SETTING_CONFIG_DEFAULT, SETTINGS_SECTION_TITLES } from '$lib/constants';
@@ -100,6 +101,9 @@ export interface SettingsChatServiceOptions {
 	tools?: OpenAIToolDefinition[];
 	// Pico's `mcp` tool entry, Responses only; without one a Pico request offers no Pico tools
 	picoMcpTool?: ResponsesMcpTool;
+	searchDepth?: SearchDepth;
+	searchDeeper?: boolean;
+	onDocumentSearch?: (result: AnswerReferences) => void;
 	// Generation parameters
 	temperature?: number;
 	max_tokens?: number;

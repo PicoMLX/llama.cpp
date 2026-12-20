@@ -307,7 +307,11 @@ export interface ChatMessageActions {
 		newExtras?: DatabaseMessageExtra[],
 		ifVersion?: number
 	) => void;
-	regenerateWithBranching: (message: DatabaseMessage, modelOverride?: string) => void;
+	regenerateWithBranching: (
+		message: DatabaseMessage,
+		modelOverride?: string,
+		searchDeeper?: boolean
+	) => void;
 	/** Re-runs the summary of an existing compaction node and replaces it. */
 	regenerateCompaction: (message: DatabaseMessage) => void;
 	continueAssistantMessage: (message: DatabaseMessage) => void;

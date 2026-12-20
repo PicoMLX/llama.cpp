@@ -18,6 +18,8 @@ import { DatabaseService } from '$lib/services/database.service';
 import { mcpStore } from '$lib/stores/mcp/index.svelte';
 import { toolsStore } from '$lib/stores/tools.svelte';
 import type { DatabaseConversation, ToolEntry, ToolGroup } from '$lib/types';
+import type { SearchDepth } from '$lib/types/pico-document-search';
+import { DOCUMENT_SEARCH_TOOL } from '$lib/utils/pico-document-search';
 
 /** Load reasoning effort default from localStorage, DEFAULT defers to the server */
 function loadReasoningEffortDefault(): ReasoningEffort {
@@ -91,6 +93,7 @@ export class ConversationPreferences {
 
 	/** Global (non-conversation-specific) reasoning effort default */
 	pendingReasoningEffort = $state<ReasoningEffort>(loadReasoningEffortDefault());
+	pendingSearchDepth = $state<SearchDepth>('auto');
 
 	private get _disabledToolCategories(): Set<ToolSource> {
 		return buildDisabledToolCategories(this.host.activeConversation);
@@ -103,6 +106,17 @@ export class ConversationPreferences {
 	// reads of the underlying $state stay tracked in reactive contexts
 	private get _disabledTools(): Set<string> {
 		return buildDisabledTools(this.host.activeConversation);
+	}
+
+	canSearchDocuments(): boolean {
+		const tool = toolsStore.getPicoTool(DOCUMENT_SEARCH_TOOL);
+
+		return (
+			!!tool &&
+			tool.modelVisible !== false &&
+			this.isCategoryEnabled(ToolSource.PICO) &&
+			this.isToolEnabled(toolsStore.getPicoToolKey(DOCUMENT_SEARCH_TOOL))
+		);
 	}
 
 	constructor(private host: ConversationsPreferencesHost) {}
@@ -136,6 +150,13 @@ export class ConversationPreferences {
 		}
 
 		return this.pendingReasoningEffort;
+	}
+
+	getSearchDepth(): SearchDepth {
+		const conversation = this.host.activeConversation;
+		const mode = conversation ? conversation.searchDepth : this.pendingSearchDepth;
+
+		return mode === 'quick' || mode === 'thorough' ? mode : 'auto';
 	}
 
 	/** Defaults snapshot for seeding a newly created conversation. */
@@ -207,6 +228,7 @@ export class ConversationPreferences {
 
 	/** Reload persisted defaults, e.g. when the active conversation is cleared. */
 	resetPending(): void {
+		this.pendingSearchDepth = 'auto';
 		this.pendingReasoningEffort = loadReasoningEffortDefault();
 		this.pendingCwd = null;
 	}
@@ -246,8 +268,6 @@ export class ConversationPreferences {
 		this.pendingCwd = null;
 	}
 
-	// Reasoning Effort
-
 	/**
 	 * Sets the reasoning effort for the active conversation.
 	 * If no conversation exists, stores the global default.
@@ -268,6 +288,32 @@ export class ConversationPreferences {
 		await DatabaseService.updateConversation(this.host.activeConversation.id, {
 			reasoningEffort: effort
 		});
+	}
+
+	// Reasoning Effort
+
+	async setSearchDepth(mode: SearchDepth): Promise<void> {
+		const conversation = this.host.activeConversation;
+
+		if (!conversation) {
+			this.pendingSearchDepth = mode;
+
+			return;
+		}
+
+		const { id, searchDepth } = conversation;
+		const updates = { searchDepth: mode };
+
+		this.host.applyConversationUpdate(id, updates);
+		try {
+			await DatabaseService.updateConversation(id, updates);
+		} catch (error) {
+			if (this.host.conversations.find((row) => row.id === id)?.searchDepth === mode) {
+				this.host.applyConversationUpdate(id, { searchDepth });
+			}
+
+			throw error;
+		}
 	}
 
 	async toggleCategory(source: ToolSource): Promise<void> {

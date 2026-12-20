@@ -1,6 +1,7 @@
 import { AttachmentType, ReasoningEffort, ScheduledTaskKind, ToolSource } from '$lib/enums';
 import type { ChatMessageTimings, ChatMessageType, ChatRole } from '$lib/types/chat';
 import type { Group } from '$lib/types/groups';
+import type { AnswerReferences, SearchDepth } from '$lib/types/pico-document-search';
 
 /**
  * @deprecated Legacy per-conversation MCP server flags. MCP server enabled
@@ -21,6 +22,7 @@ export interface DatabaseConversation {
 	mcpServerOverrides?: McpServerOverride[];
 	thinkingEnabled?: boolean;
 	reasoningEffort?: ReasoningEffort;
+	searchDepth?: SearchDepth;
 	cwd?: string;
 	/** Tool keys disabled for this conversation, incl. server-scoped MCP group keys (`mcp:<serverId>`) */
 	disabledTools?: string[];
@@ -116,7 +118,7 @@ export type DatabaseMessageExtra =
 	| DatabaseMessageExtraMcpResource
 	| DatabaseMessageExtraLegacyContext;
 
-export interface DatabaseMessage {
+export interface DatabaseMessage extends AnswerReferences {
 	id: string;
 	convId: string;
 	type: ChatMessageType;

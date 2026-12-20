@@ -1,0 +1,253 @@
+import { fileCitation, picoExtensions, searchResult } from '../fixtures/pico-search';
+import { IS_PICO_BUILD } from '$lib/constants/app.constants';
+import { MessageRole, MessageType, ReasoningEffort } from '$lib/enums';
+import { ChatService } from '$lib/services/chat.service';
+import { DatabaseService } from '$lib/services/database.service';
+import { localChatStore } from '$lib/services/local-chat-store';
+import { agenticStore, chatStore, conversationsStore, serverStore, toolsStore } from '$lib/stores';
+import type { DatabaseMessage, ResponsesMcpTool } from '$lib/types';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+describe.runIf(IS_PICO_BUILD)('Search deeper', () => {
+	const convId = crypto.randomUUID();
+	const question: DatabaseMessage = {
+		children: ['reply'],
+		content: 'Which days are in-office?',
+		convId,
+		id: 'question',
+		parent: null,
+		role: MessageRole.USER,
+		timestamp: 1,
+		type: MessageType.TEXT
+	};
+	const reply: DatabaseMessage = {
+		...question,
+		annotations: [fileCitation],
+		children: [],
+		content: 'Tuesday',
+		id: 'reply',
+		model: 'original-model',
+		parent: question.id,
+		picoSearch: searchResult(),
+		role: MessageRole.ASSISTANT,
+		timestamp: 2
+	};
+
+	beforeEach(() => {
+		serverStore.props = {
+			pico_extensions: picoExtensions,
+			server_name: 'Pico'
+		} as ApiLlamaCppServerProps;
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		agenticStore.clearSession(convId);
+		serverStore.clear();
+	});
+
+	describe('answer history', () => {
+		beforeEach(async () => {
+			await DatabaseService.useStore(localChatStore);
+			const conv = { currNode: reply.id, id: convId, lastModified: 2, name: 'Document chat' };
+
+			await DatabaseService.importConversations([{ conv, messages: [question, reply] }]);
+			conversationsStore.activeConversation = { ...conv };
+			conversationsStore.activeMessages = structuredClone([question, reply]);
+		});
+
+		afterEach(async () => {
+			chatStore.cleanupStreaming(convId);
+			conversationsStore.activeConversation = null;
+			conversationsStore.activeMessages = [];
+			await DatabaseService.bulkDeleteConversations([convId]);
+		});
+
+		it('branches at the question and overrides only this request', async () => {
+			const snapshot = {
+				options: { searchDepth: 'auto', temperature: 0.2 },
+				reasoningEffort: ReasoningEffort.HIGH,
+				toolPolicy: { disabledToolCategories: [], disabledTools: ['pico:files_write'] }
+			};
+
+			vi.spyOn(chatStore, 'getRequestSnapshot').mockReturnValue(snapshot);
+			const stream = vi.spyOn(chatStore, 'streamChatCompletion').mockResolvedValue();
+
+			await chatStore.regenerateMessageWithBranching(reply.id, undefined, true);
+
+			expect(stream).toHaveBeenCalledOnce();
+			const [path, sibling, , , model, , request] = stream.mock.calls[0];
+
+			expect(path.map((message) => message.id)).toEqual([question.id]);
+			expect(sibling.parent).toBe(question.id);
+			expect(sibling.id).not.toBe(reply.id);
+			expect(model).toBe(reply.model);
+			expect(request).toEqual({
+				...snapshot,
+				options: { searchDeeper: true, searchDepth: 'thorough', temperature: 0.2 }
+			});
+			expect(snapshot.options).toEqual({ searchDepth: 'auto', temperature: 0.2 });
+			expect(await DatabaseService.getConversationMessages(convId)).toContainEqual(
+				expect.objectContaining({ content: reply.content, id: reply.id })
+			);
+		});
+
+		it('branches from the start of a grouped answer with search results in a later turn', async () => {
+			const stream = vi.spyOn(chatStore, 'streamChatCompletion').mockResolvedValue();
+			const firstTurn = conversationsStore.activeMessages[1];
+
+			firstTurn.picoSearch = undefined;
+			firstTurn.annotations = undefined;
+			firstTurn.content = '';
+			firstTurn.toolCalls = JSON.stringify([
+				{
+					arguments: '{}',
+					id: 'approval',
+					name: 'search_documents',
+					server_label: 'pico',
+					type: 'mcp_approval_request'
+				}
+			]);
+			conversationsStore.activeMessages.push({
+				...reply,
+				id: 'continuation',
+				parent: firstTurn.id
+			});
+			await chatStore.regenerateMessageWithBranching(firstTurn.id, undefined, true);
+			expect(stream).toHaveBeenCalledOnce();
+			expect(stream.mock.calls[0][1].parent).toBe(question.id);
+		});
+
+		it('does not retry ordinary replies, thorough answers, or a tool continuation', async () => {
+			const create = vi.spyOn(DatabaseService, 'createMessageBranch');
+
+			for (const picoSearch of [
+				undefined,
+				searchResult('thorough', true),
+				searchResult('quick', false),
+				{ ...searchResult(), requested_depth: 'thorough' as const }
+			]) {
+				conversationsStore.activeMessages[1].picoSearch = picoSearch;
+				await chatStore.regenerateMessageWithBranching(reply.id, undefined, true);
+			}
+			conversationsStore.activeMessages[1].picoSearch = reply.picoSearch;
+			vi.spyOn(conversationsStore, 'getConversationMessages').mockResolvedValue([
+				{ ...question, role: MessageRole.TOOL },
+				reply
+			]);
+			await chatStore.regenerateMessageWithBranching(reply.id, undefined, true);
+			expect(create).not.toHaveBeenCalled();
+		});
+
+		it.each(['complete', 'stop', 'unchanged'])(
+			'invalidates stale references when continuing in place (%s)',
+			async (ending) => {
+				vi.spyOn(ChatService, 'sendMessage').mockImplementation(async (_messages, options = {}) => {
+					if (ending !== 'unchanged') options.onChunk?.(' and Thursday.');
+
+					if (ending === 'stop') await chatStore.stopGenerationForChat(convId);
+					else await options.onComplete?.('');
+				});
+				await chatStore.continueAssistantMessage(reply.id);
+				const stored = (await DatabaseService.getConversationMessages(convId)).find(
+					(m) => m.id === reply.id
+				);
+
+				for (const row of [stored, conversationsStore.activeMessages[1]]) {
+					expect(row?.content).toBe(
+						ending === 'unchanged' ? reply.content : reply.content + ' and Thursday.'
+					);
+					expect(row?.annotations).toEqual(ending === 'unchanged' ? reply.annotations : undefined);
+					expect(row?.picoSearch).toEqual(ending === 'unchanged' ? reply.picoSearch : undefined);
+				}
+			}
+		);
+
+		it.each([true, false])(
+			'removes search metadata from edited answers (branch %s)',
+			async (branch) => {
+				await chatStore.editAssistantMessage(reply.id, 'Wednesday', branch);
+				const stored = await DatabaseService.getConversationMessages(convId);
+				const edited = stored.find((message) => message.content === 'Wednesday');
+
+				expect(edited).toBeDefined();
+				expect(edited?.picoSearch).toBeUndefined();
+				expect(edited?.annotations).toBeUndefined();
+
+				if (branch)
+					expect(stored.find((message) => message.id === reply.id)?.picoSearch).toEqual(
+						reply.picoSearch
+					);
+			}
+		);
+	});
+
+	it.each(['allowed', 'disabled', 'unexpected tool', 'cancelled'])(
+		'limits the retry to a permitted search (%s)',
+		async (state) => {
+			const controller = new AbortController();
+			const names = state === 'disabled' ? ['files_write'] : ['search_documents', 'files_write'];
+			const tool: ResponsesMcpTool = {
+				allowed_tools: names,
+				require_approval: { never: { tool_names: names } },
+				server_label: 'pico',
+				server_url: '/mcp',
+				type: 'mcp'
+			};
+
+			vi.spyOn(toolsStore, 'fetchPicoTools').mockImplementation(async () => {
+				if (state === 'cancelled') controller.abort();
+
+				return true;
+			});
+			vi.spyOn(toolsStore, 'fetchStoredChatTools').mockResolvedValue();
+			vi.spyOn(toolsStore, 'getPicoMcpTool').mockReturnValue(tool);
+			const localTools = vi.spyOn(toolsStore, 'getEnabledToolEntries');
+			const send = vi
+				.spyOn(ChatService, 'sendMessage')
+				.mockImplementationOnce(async (_, options) => {
+					if (state === 'unexpected tool') {
+						options?.onToolCallChunk?.(
+							JSON.stringify([
+								{
+									function: { arguments: '{}', name: 'files_write' },
+									id: 'write',
+									type: 'function'
+								}
+							])
+						);
+					}
+				});
+			const onError = vi.fn();
+			const onDocumentSearch = vi.fn();
+			const result = await agenticStore.runAgenticFlow({
+				callbacks: { onError },
+				conversationId: convId,
+				messages: [question],
+				options: { onDocumentSearch, searchDeeper: true, searchDepth: 'thorough' },
+				signal: controller.signal
+			});
+
+			expect(result.handled).toBe(true);
+			expect(localTools).not.toHaveBeenCalled();
+
+			if (state === 'unexpected tool' || state === 'disabled')
+				expect(onError).toHaveBeenCalledOnce();
+			else expect(onError).not.toHaveBeenCalled();
+
+			if (state === 'allowed' || state === 'unexpected tool') {
+				expect(send).toHaveBeenCalledOnce();
+				const options = send.mock.calls[0][1];
+
+				expect(options?.tools).toBeUndefined();
+				expect(options?.onDocumentSearch).toBe(onDocumentSearch);
+				expect(options?.picoMcpTool).toEqual({
+					...tool,
+					allowed_tools: ['search_documents'],
+					require_approval: { never: { tool_names: ['search_documents'] } }
+				});
+				expect(tool.allowed_tools).toContain('files_write');
+			} else expect(send).not.toHaveBeenCalled();
+		}
+	);
+});

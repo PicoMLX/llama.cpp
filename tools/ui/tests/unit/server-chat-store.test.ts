@@ -1,13 +1,14 @@
 // The server store keeps DatabaseService's contract over Pico Server's
 // conversations API: snake_case on the wire, client-made ids, writes to a chat
 // in call order, settings patched per key, and the tree kept by parents only.
-
 import { MockConversationsServer } from '../fixtures/mock-conversations-server';
+import { fileCitation, searchResult, urlCitation } from '../fixtures/pico-search';
 import { API_CONVERSATIONS, API_SCHEDULED_TASKS } from '$lib/constants';
 import { MessageRole, MessageType, ScheduledTaskKind } from '$lib/enums';
 import { DatabaseService } from '$lib/services/database.service';
 import { localChatStore } from '$lib/services/local-chat-store';
 import { ServerChatStore } from '$lib/services/server-chat-store';
+import { serverStore } from '$lib/stores/server.svelte';
 import { settingsStore } from '$lib/stores/settings/index.svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -179,6 +180,53 @@ describe('ServerChatStore records', () => {
 		});
 		expect(JSON.parse(read.toolCalls!)).toEqual(toolCalls);
 	});
+
+	it.each([true, false])(
+		'round trips canonical citations and negotiates search metadata only when supported (%s)',
+		async (negotiated) => {
+			vi.spyOn(serverStore, 'supportsDocumentSearch', 'get').mockReturnValue(negotiated);
+			const { conversation, user } = await chatWithMessage();
+			const annotations = [fileCitation, urlCitation];
+			const picoSearch = searchResult();
+			const content = 'Two days.';
+			const assistant = await DatabaseService.createMessageBranch(
+				message(conversation.id, { annotations, content, picoSearch, role: MessageRole.ASSISTANT }),
+				user.id
+			);
+			const expected = {
+				content: [{ annotations, text: content, type: 'output_text' }],
+				...(negotiated && { pico_search: picoSearch })
+			};
+
+			expect(server.requests.at(-1)!.body!.items).toMatchObject([expected]);
+			const read = async () =>
+				(await DatabaseService.getConversationMessages(conversation.id)).find(
+					(m) => m.id === assistant.id
+				);
+
+			await DatabaseService.updateConversation(conversation.id, { searchDepth: 'auto' });
+			expect((await DatabaseService.getConversation(conversation.id))?.searchDepth).toBe('auto');
+			await DatabaseService.updateMessage(assistant.id, { annotations, content, picoSearch });
+			expect(server.requests.at(-1)?.body).toEqual(expected);
+			expect((await read())?.annotations).toEqual(annotations);
+			expect((await read())?.picoSearch).toEqual(negotiated ? picoSearch : undefined);
+			await DatabaseService.updateMessage(assistant.id, {
+				annotations: undefined,
+				content: 'Edited',
+				picoSearch: undefined
+			});
+			expect(server.requests.at(-1)?.body).toEqual({
+				content: [{ annotations: [], text: 'Edited', type: 'output_text' }],
+				...(negotiated && { pico_search: null })
+			});
+			const edited = await read();
+
+			expect(edited?.picoSearch).toBeUndefined();
+			expect(edited?.annotations).toBeUndefined();
+			for (const request of server.requests.filter((r) => r.path.includes('/items')))
+				expect(request.headers.get('X-Pico-Extensions')).toBe(negotiated ? 'search-v1' : null);
+		}
+	);
 
 	it('keeps the request id of an assistant message as request_id', async () => {
 		const { conversation, user } = await chatWithMessage();

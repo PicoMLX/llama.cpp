@@ -10,7 +10,7 @@
  * the permission/continue/steering gates owned by {@link AgenticGates}.
  */
 
-import { DEFAULT_AGENTIC_CONFIG, NEWLINE, TOOL_SERVER_LABELS } from '$lib/constants';
+import { DEFAULT_AGENTIC_CONFIG, NEWLINE, PICO_MCP, TOOL_SERVER_LABELS } from '$lib/constants';
 import {
 	AUDIO_MIME_TO_EXTENSION,
 	DATA_URI_BASE64_REGEX,
@@ -92,6 +92,7 @@ import {
 	unansweredApprovalRequests
 } from '$lib/utils';
 import { type DirectRelay, matchesDirectRelay } from '$lib/utils/cross-chat';
+import { DOCUMENT_SEARCH_TOOL } from '$lib/utils/pico-document-search';
 import { SvelteMap } from 'svelte/reactivity';
 import { toast } from 'svelte-sonner';
 
@@ -350,20 +351,55 @@ class AgenticStore {
 		this.gates.clear(conversationId);
 
 		const agenticConfig = this.getConfig(settingsStore.config);
-		const toolEntries = await this.toolsFor(toolPolicy);
-		const picoMcpTool = await this.picoToolFor(toolPolicy, options.storedChat?.conversationId);
+		const searchDeeper = options.searchDeeper === true;
+		// A deeper answer must not repeat actions from the original request.
+		const toolEntries = searchDeeper
+			? new Map<string, ToolEntry>()
+			: await this.toolsFor(toolPolicy);
+
+		let picoMcpTool = await this.picoToolFor(toolPolicy, options.storedChat?.conversationId);
+
+		if (searchDeeper) {
+			if (signal?.aborted) return { handled: true };
+
+			if (
+				!serverStore.supportsDocumentSearch ||
+				!picoMcpTool?.allowed_tools.includes(DOCUMENT_SEARCH_TOOL)
+			) {
+				const error = new Error('Document search is no longer available in this chat.');
+
+				await callbacks.onError?.(error);
+
+				return { error, handled: true };
+			}
+
+			const preapproved =
+				picoMcpTool.require_approval?.never.tool_names.includes(DOCUMENT_SEARCH_TOOL);
+
+			picoMcpTool = {
+				...picoMcpTool,
+				allowed_tools: [DOCUMENT_SEARCH_TOOL],
+				require_approval: preapproved
+					? { never: { tool_names: [DOCUMENT_SEARCH_TOOL] } }
+					: undefined
+			};
+		}
+
 		const listedPicoTools = toolsStore.picoToolsFor(options.storedChat?.conversationId);
 
 		if (toolEntries.size === 0 && !picoMcpTool?.allowed_tools.length) {
 			return { handled: false };
 		}
 
-		const hasMcpServers = conversationsStore.preferences.policyEnabledServerIds().length > 0;
+		const hasMcpServers =
+			!searchDeeper && conversationsStore.preferences.policyEnabledServerIds().length > 0;
 
 		console.log(`[AgenticStore] Starting agentic flow with ${toolEntries.size} tools`);
 
 		const normalizedMessages: ApiChatMessageData[] =
 			await ChatService.normalizeMessagesForApi(messages);
+
+		if (searchDeeper && signal?.aborted) return { handled: true };
 
 		this.updateSession(conversationId, {
 			currentTurn: 0,
@@ -815,6 +851,19 @@ class AgenticStore {
 
 			// Pico paused for the user's approval of these calls
 			const approvalRequests = unansweredApprovalRequests(turnMcpItems);
+
+			if (
+				options.searchDeeper &&
+				(turnToolCalls.length > 0 ||
+					approvalRequests.some(
+						(request) =>
+							request.name !== DOCUMENT_SEARCH_TOOL ||
+							request.server_label !== PICO_MCP.SERVER_LABEL
+					))
+			) {
+				throw new Error('A deeper search can only use the document search tool.');
+			}
+
 			const firstRelay = directRelay;
 
 			directRelay = undefined;

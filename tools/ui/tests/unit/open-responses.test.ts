@@ -1,4 +1,6 @@
+import { fileCitation, searchResult, urlCitation } from '../fixtures/pico-search';
 import { OpenResponsesService } from '$lib/services/open-responses';
+import { serverStore } from '$lib/stores/server.svelte';
 import type { ChatMessageTimings } from '$lib/types/chat';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -117,6 +119,188 @@ describe('OpenResponsesService', () => {
 		build.isPico = false;
 		vi.restoreAllMocks();
 		vi.unstubAllGlobals();
+	});
+
+	describe('Pico document search', () => {
+		const picoMcpTool = {
+			allowed_tools: ['search_documents'],
+			server_label: 'pico',
+			server_url: 'http://localhost/mcp',
+			type: 'mcp' as const
+		};
+		const messages = [{ content: 'Which days?', role: 'user' as const }];
+		const output = [
+			{ type: 'reasoning' },
+			{
+				content: [
+					{ annotations: [urlCitation], text: 'A😀', type: 'output_text' },
+					{ annotations: [{ type: 'other' }, fileCitation], text: 'Tuesdays.', type: 'output_text' }
+				],
+				type: 'message'
+			}
+		];
+		const result = searchResult('thorough');
+		const annotations = [urlCitation, { ...fileCitation, index: 4 }];
+
+		result.results.documents!.citation_details = [
+			{
+				annotation_index: 1,
+				content_index: 1,
+				file_id: 'staff',
+				output_index: 1,
+				page: 3,
+				section: 'Hours'
+			}
+		];
+		const normalized = searchResult('thorough');
+
+		normalized.results.documents!.citation_details[0].annotation_index = 1;
+
+		it.each([true, false])(
+			'reads standard citations and negotiates search-v1 independently of actual depth, streaming=%s',
+			async (stream) => {
+				const capability = vi
+					.spyOn(serverStore, 'supportsDocumentSearch', 'get')
+					.mockReturnValue(true);
+				const data = { output, pico_search: result, status: 'completed' };
+				const fetchMock = vi
+					.fn()
+					.mockImplementation(() =>
+						stream
+							? createStreamResponse(
+									'data: ' +
+										JSON.stringify({ response: data, type: 'response.completed' }) +
+										'\n\ndata: [DONE]\n\n'
+								)
+							: Response.json(data)
+					);
+				const onDocumentSearch = vi.fn();
+
+				vi.stubGlobal('fetch', fetchMock);
+				const options = { onDocumentSearch, picoMcpTool, searchDepth: 'auto' as const, stream };
+
+				await OpenResponsesService.sendMessage(messages, options);
+				expect(JSON.parse(fetchMock.mock.calls[0][1].body).pico_search_depth).toBe('auto');
+				expect(fetchMock.mock.calls[0][1].headers['X-Pico-Extensions']).toBe('search-v1');
+				expect(onDocumentSearch).toHaveBeenCalledExactlyOnceWith({
+					annotations,
+					picoSearch: normalized
+				});
+				capability.mockReturnValue(false);
+				await OpenResponsesService.sendMessage(messages, options);
+				expect(fetchMock.mock.calls[1][1].headers).not.toHaveProperty('X-Pico-Extensions');
+				expect(JSON.parse(fetchMock.mock.calls[1][1].body)).not.toHaveProperty('pico_search_depth');
+				expect(onDocumentSearch).toHaveBeenLastCalledWith({ annotations });
+			}
+		);
+
+		it('validates citation bounds in Unicode scalars and refuses unsafe names and links', async () => {
+			const onDocumentSearch = vi.fn();
+			const annotations = [
+				fileCitation,
+				urlCitation,
+				{ ...fileCitation, index: 3 },
+				{ ...fileCitation, filename: '../hidden' },
+				{ ...fileCitation, filename: 'C:\\private.txt' },
+				{ ...fileCitation, filename: 'bidi\u202egnp.exe' },
+				{ ...urlCitation, end_index: 3 },
+				{ ...urlCitation, start_index: 2 },
+				{ ...urlCitation, url: 'file:///etc/hosts' },
+				{ ...urlCitation, url: 'javascript:alert(1)' },
+				{ ...urlCitation, url: 'https://admin:secret@example.org' }
+			];
+
+			vi.stubGlobal(
+				'fetch',
+				vi.fn().mockResolvedValue(
+					Response.json({
+						output: [
+							{ content: [{ annotations, text: 'A😀', type: 'output_text' }], type: 'message' }
+						]
+					})
+				)
+			);
+			await OpenResponsesService.sendMessage(messages, { onDocumentSearch, stream: false });
+			expect(onDocumentSearch).toHaveBeenCalledExactlyOnceWith({
+				annotations: [fileCitation, urlCitation]
+			});
+		});
+
+		it('never overrides tool policy through custom search depth', async () => {
+			vi.spyOn(serverStore, 'supportsDocumentSearch', 'get').mockReturnValue(true);
+			const onDocumentSearch = vi.fn();
+			const fetchMock = vi
+				.fn()
+				.mockImplementation(() => Response.json({ output, pico_search: result }));
+
+			vi.stubGlobal('fetch', fetchMock);
+			for (const tools of [[], [{ ...picoMcpTool, server_url: 'https://other.example/mcp' }]]) {
+				await OpenResponsesService.sendMessage(messages, {
+					custom: { pico_search_depth: 'auto', tools },
+					onDocumentSearch,
+					picoMcpTool,
+					searchDepth: 'quick',
+					stream: false
+				});
+			}
+			for (const [, init] of fetchMock.mock.calls)
+				expect(JSON.parse(init.body)).not.toHaveProperty('pico_search_depth');
+			expect(onDocumentSearch).toHaveBeenCalledTimes(2);
+			expect(onDocumentSearch).toHaveBeenLastCalledWith({ annotations });
+		});
+
+		it('drops incomplete results and ignores mismatched file IDs or annotation coordinates', async () => {
+			vi.spyOn(serverStore, 'supportsDocumentSearch', 'get').mockReturnValue(true);
+			const onDocumentSearch = vi.fn();
+			const mismatch = searchResult();
+
+			mismatch.results.documents!.citation_details.push({
+				...result.results.documents!.citation_details[0],
+				file_id: 'different'
+			});
+			const fetchMock = vi
+				.fn()
+				.mockResolvedValueOnce(Response.json({ output, pico_search: result, status: 'incomplete' }))
+				.mockResolvedValueOnce(Response.json({ output, pico_search: mismatch }));
+
+			vi.stubGlobal('fetch', fetchMock);
+			const options = { onDocumentSearch, picoMcpTool, stream: false };
+
+			await OpenResponsesService.sendMessage(messages, options);
+			expect(onDocumentSearch).not.toHaveBeenCalled();
+			await OpenResponsesService.sendMessage(messages, options);
+			expect(onDocumentSearch).toHaveBeenCalledExactlyOnceWith({
+				annotations,
+				picoSearch: {
+					requested_depth: 'auto',
+					results: { documents: { actual_depth: 'quick', can_deepen: true, citation_details: [] } }
+				}
+			});
+		});
+
+		it('requires a fresh document-only search even with custom tool overrides', async () => {
+			vi.spyOn(serverStore, 'supportsDocumentSearch', 'get').mockReturnValue(true);
+			const fetchMock = vi.fn().mockResolvedValue(createStreamResponse(completedStreamFixture));
+			const onDocumentSearch = vi.fn();
+
+			vi.stubGlobal('fetch', fetchMock);
+			await OpenResponsesService.sendMessage(messages, {
+				custom: {
+					pico_search_depth: 'quick',
+					tool_choice: 'none',
+					tools: [{ type: 'function' }]
+				},
+				onDocumentSearch,
+				picoMcpTool,
+				searchDeeper: true
+			});
+			expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
+				pico_search_depth: 'thorough',
+				tool_choice: 'required',
+				tools: [picoMcpTool]
+			});
+			expect(onDocumentSearch).not.toHaveBeenCalled();
+		});
 	});
 
 	it.each([
