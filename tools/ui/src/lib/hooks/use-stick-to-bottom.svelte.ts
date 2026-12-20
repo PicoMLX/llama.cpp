@@ -113,6 +113,13 @@ export class StickToBottom {
 		this.syncAnchor();
 	}
 
+	scrollToMessage(row: HTMLElement): void {
+		this.stick = false;
+		this.syncAnchor();
+		row.scrollIntoView({ block: 'center' });
+		this.measure();
+	}
+
 	setEnabled(enabled: boolean): void {
 		this.enabled = enabled;
 		untrack(() => this.syncAnchor());

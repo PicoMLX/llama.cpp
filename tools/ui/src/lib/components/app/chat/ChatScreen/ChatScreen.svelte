@@ -175,7 +175,7 @@
 		if (command) {
 			const { choices, exact } = relayCandidates(
 				command.destination,
-				conversationsStore.conversations.filter((chat) => chat.id !== source)
+				conversationsStore.conversations.filter((chat) => !chat.archived && chat.id !== source)
 			);
 			const selected = !exact || choices.length > 1;
 
@@ -214,6 +214,7 @@
 	}
 
 	let lastScrolledConversationId: string | null = null;
+	let lastScrolledTarget: string | undefined;
 
 	// Every navigation lands anew: this screen outlives its routes, so coming
 	// back to the conversation it last landed on (via the new-chat screen)
@@ -229,16 +230,26 @@
 	// Lands at the bottom of a conversation the first time its messages render.
 	// The resize observer keeps it there while the list settles (lazy rows,
 	// syntax highlighting, images) without polling for a stable height.
-	async function handleMessagesReady(messageCount: number) {
+	async function handleMessagesReady(messageCount: number, target?: string) {
 		if (messageCount === 0 || showExplore) return;
 
 		const id = conversationsStore.activeConversation?.id ?? null;
 
-		if (!id || id === lastScrolledConversationId) return;
+		// A same-chat citation can resolve after its branch finishes loading.
+		if (!id || (id === lastScrolledConversationId && (!target || target === lastScrolledTarget)))
+			return;
+
+		lastScrolledTarget = target;
 
 		lastScrolledConversationId = id;
 		await tick();
-		stick.scrollToBottom();
+
+		if (id !== conversationsStore.activeConversation?.id) return;
+
+		const row = target && document.getElementById('message-' + target);
+
+		if (row) stick.scrollToMessage(row);
+		else stick.scrollToBottom();
 	}
 
 	let lastLeaf: { convId: string; id: string } | null = null;

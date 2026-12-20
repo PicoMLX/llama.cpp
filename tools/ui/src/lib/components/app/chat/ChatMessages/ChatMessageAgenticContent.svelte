@@ -21,6 +21,7 @@
 		DatabaseMessage
 	} from '$lib/types';
 	import { deriveAgenticSections, isSectionExpandedByDefault } from '$lib/utils';
+	import { inlineChatTitles } from '$lib/utils/cross-chat';
 	import { toast } from 'svelte-sonner';
 
 	interface Props {
@@ -236,7 +237,9 @@
 		>
 			<MarkdownContent
 				attachments={message?.extra}
-				content={section.content}
+				content={IS_PICO_BUILD && section.content.includes('](#/chat/')
+					? inlineChatTitles(section.content, conversationsStore.conversations)
+					: section.content}
 				onCardAction={handleCardAction}
 			/>
 		</div>

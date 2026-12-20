@@ -10,4 +10,8 @@ export class RouterService {
 	static chat(id: string): string {
 		return `${ROUTES.CHAT}/${id}`;
 	}
+
+	static citedMessage(hash: string): string | undefined {
+		return hash.split('#message-')[1] || undefined;
+	}
 }

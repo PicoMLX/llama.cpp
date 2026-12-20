@@ -47,12 +47,12 @@
 	const isRelay = $derived(source === ToolSource.PICO && toolName === 'send_to_chat');
 	const relay = $derived(isRelay ? parseRelay(details) : null);
 	const target = $derived(
-		relay && conversationsStore.conversations.find((chat) => chat.id === relay.id)
+		relay && conversationsStore.conversations.find((chat) => !chat.archived && chat.id === relay.id)
 	);
 	const duplicate = $derived(
 		target &&
 			conversationsStore.conversations.some(
-				(chat) => chat.id !== target.id && sameTitle(chat.name, target.name)
+				(chat) => !chat.archived && chat.id !== target.id && sameTitle(chat.name, target.name)
 			)
 	);
 	const destination = $derived.by(() => {
@@ -91,6 +91,37 @@
 			return { formatted: details, title: '' };
 		}
 	});
+	const search = $derived.by(() => {
+		if (source !== ToolSource.PICO || toolName !== 'search_chats') return null;
+
+		try {
+			const input = JSON.parse(details || '{}');
+
+			if (typeof input.query !== 'string' || !input.query.trim()) return null;
+
+			const includes = (flag: unknown) =>
+				flag !== undefined && flag !== false && flag !== 'false' && flag !== 0 && flag !== null;
+			const role = String(input.role).toLowerCase();
+			const scope =
+				role === 'user'
+					? 'Your messages'
+					: role === 'assistant'
+						? 'Pico replies'
+						: input.include_messages == null || includes(input.include_messages)
+							? 'Titles and messages'
+							: 'Chat titles';
+
+			return {
+				archived: includes(input.include_archived),
+				group: typeof input.group === 'string' ? input.group : '',
+				query: input.query,
+				scope
+			};
+		} catch {
+			return null;
+		}
+	});
+
 	const question = $derived.by(() => {
 		if (destination) {
 			const item = args.title
@@ -131,6 +162,16 @@
 			<span class="mt-2 block text-xs font-medium text-muted-foreground">Message to send</span>
 
 			<p class="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words">{relay.message}</p>
+		{:else if search}
+			<span class="font-medium"
+				>{search.archived
+					? 'Search your chats, including archived chats?'
+					: 'Search your active chats?'}</span
+			>
+
+			<span class="mt-1 block break-words text-sm text-muted-foreground">
+				{search.scope}{search.group ? ' in ' + search.group : ''} matching “{search.query}”
+			</span>
 		{:else if scheduledTaskArgs}
 			<ChatMessageActionCardScheduledTask args={scheduledTaskArgs} {toolName} />
 		{:else}

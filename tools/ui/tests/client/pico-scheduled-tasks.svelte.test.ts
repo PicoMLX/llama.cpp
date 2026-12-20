@@ -3,6 +3,7 @@
 // chat's tasks, and the approval card says what a scheduling call will do, every time.
 
 import '../../src/app.css';
+import SearchPage from '../../src/routes/search/+page.svelte';
 import { MockConversationsServer } from '../fixtures/mock-conversations-server';
 import approvalStream from '../unit/fixtures/open-responses/openai-mcp-approval.sse?raw';
 import approvedStream from '../unit/fixtures/open-responses/openai-mcp-approved-call.sse?raw';
@@ -302,6 +303,60 @@ function picoTool(turn: number): ResponsesMcpTool {
 	)!;
 }
 
+describe.runIf(IS_PICO_BUILD)('saved chat navigation', () => {
+	it('opens the branch containing a citation without changing the saved selection', async () => {
+		const chat = await openChat();
+		const original = conversationsStore.activeConversation!.currNode;
+		const question = conversationsStore.activeMessages.find((m) => m.role === MessageRole.USER)!;
+		const answer = conversationsStore.activeMessages.find(
+			(m) => m.content === 'It is 3 PM. I set the pizza timer.'
+		)!;
+		const sibling = await DatabaseService.createMessageBranch(
+			{
+				children: [],
+				content: 'Alternate answer',
+				convId: chat.id,
+				parent: question.id,
+				role: MessageRole.ASSISTANT,
+				timestamp: clock + 1000,
+				toolCalls: '',
+				type: MessageType.TEXT
+			},
+			question.id
+		);
+
+		await DatabaseService.updateCurrentNode(chat.id, sibling.id);
+		await conversationsStore.loadConversation(chat.id, answer.id);
+		expect(conversationsStore.activeConversation?.currNode).toBe(original);
+		expect(conversationsStore.activeMessages.some((m) => m.id === answer.id)).toBe(true);
+		expect(conversationsStore.activeMessages.some((m) => m.id === sibling.id)).toBe(false);
+		expect((await DatabaseService.getConversation(chat.id))?.currNode).toBe(sibling.id);
+
+		await DatabaseService.updateCurrentNode(chat.id, original);
+		for (const target of [question.id, 'missing']) {
+			await conversationsStore.loadConversation(chat.id, target);
+			expect(conversationsStore.activeConversation?.currNode).toBe(original);
+		}
+		expect(await conversationsStore.loadConversation(chat.id, sibling.id, () => false)).toBe(false);
+		expect(conversationsStore.activeConversation?.currNode).toBe(original);
+	});
+
+	it('excludes archived chats from the mobile search route until restored', async () => {
+		await DatabaseService.createConversation('Research notes');
+		const old = await DatabaseService.createConversation('Research archive');
+
+		await conversationsStore.loadConversations();
+		await conversationsStore.setArchived(old.id, true);
+		const screen = render(SearchPage);
+
+		await screen.getByRole('searchbox').fill('research');
+		await expect.element(screen.getByText('Research notes')).toBeVisible();
+		expect(screen.container.textContent).not.toContain('Research archive');
+		await conversationsStore.setArchived(old.id, false);
+		await expect.element(screen.getByText('Research archive')).toBeVisible();
+	});
+});
+
 describe.runIf(IS_PICO_BUILD)('cross-chat delivery', () => {
 	function propose(id: string, message: string, run: boolean | string = false) {
 		server.storedChatTools = [
@@ -313,6 +368,30 @@ describe.runIf(IS_PICO_BUILD)('cross-chat delivery', () => {
 
 		return args;
 	}
+
+	it.each([
+		[{ query: 'benchmarks' }, 'Search your active chats?', 'Titles and messages'],
+		[{ include_messages: false, query: 'benchmarks' }, 'Search your active chats?', 'Chat titles'],
+		[
+			{ include_archived: true, query: 'benchmarks', role: 'user' },
+			'Search your chats, including archived chats?',
+			'Your messages'
+		]
+	] as const)('shows search scope and respects denial for %j', async (args, question, scope) => {
+		await openChat();
+		server.storedChatTools = [
+			{ alwaysAsks: true, approvalRequired: true, name: 'search_chats', title: 'Search Chats' }
+		];
+		streams.push(approvalFor('search_chats', args), TEXT_STREAM);
+		const screen = render(PicoChatScreenHarness);
+		const turn = chatStore.sendMessage('Where did I ask about benchmarks?');
+
+		await expect.element(screen.getByText(question)).toBeVisible();
+		await expect.element(screen.getByText(scope + ' matching “benchmarks”')).toBeVisible();
+		await screen.getByRole('button', { exact: true, name: 'Deny' }).click();
+		await turn;
+		expect((responseBodies[1].input as unknown[]).at(-1)).toMatchObject({ approve: false });
+	});
 
 	it('accepts one exact composer send and links the confirmed delivery', async () => {
 		const target = await DatabaseService.createConversation('Infographics');

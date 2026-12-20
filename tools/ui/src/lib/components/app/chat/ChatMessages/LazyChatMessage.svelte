@@ -85,6 +85,7 @@
 	class:chat-message--synthetic={Boolean(message.isSynthetic) &&
 		message.type !== MessageType.COMPACTION}
 	class="chat-message"
+	id={IS_PICO_BUILD ? `message-${message.id}` : undefined}
 >
 	{#if shouldMount}
 		<ChatMessage

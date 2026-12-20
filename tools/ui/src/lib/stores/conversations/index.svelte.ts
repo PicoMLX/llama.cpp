@@ -585,9 +585,14 @@ class ConversationsStore implements ConversationsPreferencesHost {
 	/**
 	 * Loads a specific conversation and its messages
 	 * @param convId - The conversation ID to load
+	 * @param citedMessageId - Open the branch containing this message in this window.
 	 * @returns True if conversation was loaded successfully
 	 */
-	async loadConversation(convId: string): Promise<boolean> {
+	async loadConversation(
+		convId: string,
+		citedMessageId?: string,
+		isCurrent: () => boolean = () => true
+	): Promise<boolean> {
 		try {
 			const conversation = await DatabaseService.getConversation(convId);
 
@@ -595,19 +600,36 @@ class ConversationsStore implements ConversationsPreferencesHost {
 				return false;
 			}
 
+			const allMessages = await DatabaseService.getConversationMessages(convId);
+
+			if (!isCurrent()) return false;
+
 			// Drop any cwd the user drafted on the empty new-chat screen -
 			// it doesn't belong to this conversation.
 			this.preferences.pendingCwd = null;
 
-			const allMessages = await DatabaseService.getConversationMessages(convId);
+			let leaf = conversation.currNode;
+			let branch = leaf ? filterByLeafNodeId(allMessages, leaf) : allMessages;
 
-			// set conversation and messages in one sync block so effects never see
-			// the new conversation with the previous conversation's messages
+			// Keep the selected descendant for a common ancestor. Opening a citation
+			// must not rename the chat or change the stored branch for other windows.
+			if (
+				citedMessageId &&
+				(!leaf || !branch.some((m) => m.id === citedMessageId)) &&
+				allMessages.some(
+					(m) =>
+						m.id === citedMessageId &&
+						(m.role === MessageRole.USER || m.role === MessageRole.ASSISTANT)
+				)
+			) {
+				leaf = findLeafNode(allMessages, citedMessageId);
+				branch = filterByLeafNodeId(allMessages, leaf);
+			}
+
+			// Publish both together so the landing scroll sees the correct branch.
 			this.lastLoadedMessages = { convId, messages: allMessages };
-			this.activeConversation = conversation;
-			this.activeMessages = conversation.currNode
-				? (filterByLeafNodeId(allMessages, conversation.currNode, false) as DatabaseMessage[])
-				: allMessages;
+			this.activeConversation = { ...conversation, currNode: leaf };
+			this.activeMessages = branch as DatabaseMessage[];
 
 			return true;
 		} catch (error) {
@@ -815,6 +837,15 @@ class ConversationsStore implements ConversationsPreferencesHost {
 		}
 
 		return undefined;
+	}
+
+	async setArchived(id: string, archived: boolean): Promise<void> {
+		try {
+			await DatabaseService.updateConversation(id, { archived });
+			this.applyConversationUpdate(id, { archived });
+		} catch {
+			toast.error(archived ? 'Could not archive chat' : 'Could not restore chat');
+		}
 	}
 
 	/**

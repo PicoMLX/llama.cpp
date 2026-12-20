@@ -22,7 +22,9 @@
 
 		if (query.length === 0) return [];
 
-		return conversationsStore.conversations.filter((c) => c.name.toLowerCase().includes(query));
+		return conversationsStore.conversations.filter(
+			(c) => !c.archived && c.name.toLowerCase().includes(query)
+		);
 	});
 
 	// Search page is intended for mobile; on desktop the sidebar already exposes

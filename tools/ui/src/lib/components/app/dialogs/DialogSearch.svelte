@@ -57,7 +57,7 @@
 
 	const chatEntries = $derived.by((): SearchEntry[] =>
 		conversationsStore.conversations
-			.filter((conversation) => matches(conversation.name))
+			.filter((conversation) => !conversation.archived && matches(conversation.name))
 			.sort((a, b) => b.lastModified - a.lastModified)
 			.slice(0, limit)
 			.map((conversation) => ({

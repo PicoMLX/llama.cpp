@@ -460,7 +460,9 @@ class AgenticStore {
 					matchesDirectRelay(
 						directRelay,
 						request.arguments,
-						conversationsStore.conversations.filter((chat) => chat.id !== conversationId)
+						conversationsStore.conversations.filter(
+							(chat) => !chat.archived && chat.id !== conversationId
+						)
 					) &&
 					!this.gates.hasPendingSteeringMessage(conversationId);
 			}

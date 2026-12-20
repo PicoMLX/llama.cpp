@@ -2,9 +2,11 @@
 	import ChatMessageHighlights from './ChatMessageHighlights.svelte';
 	import LazyChatMessage from './LazyChatMessage.svelte';
 	import PicoInlineError from './PicoInlineError.svelte';
+	import { page } from '$app/state';
 	import { ChatMessageUserPending } from '$lib/components/app';
 	import { IS_PICO_BUILD, LANDING_EAGER_ROWS } from '$lib/constants';
 	import { MessageRole } from '$lib/enums';
+	import { RouterService } from '$lib/services/router.service';
 	import { agenticStore, chatStore, conversationsStore, settingsStore } from '$lib/stores';
 	import type { ChatMessageActions } from '$lib/types';
 	import {
@@ -18,7 +20,7 @@
 		messages?: DatabaseMessage[];
 		/** Gets a highlighted passage as a Markdown quote, for the composer (Pico) */
 		onAskAbout?: (quote: string) => void;
-		onMessagesReady?: (messageCount: number) => void;
+		onMessagesReady?: (messageCount: number, target?: string) => void;
 	}
 
 	let { messages = [], onAskAbout, onMessagesReady }: Props = $props();
@@ -144,7 +146,20 @@
 	$effect(() => {
 		void allConversationMessages;
 
-		onMessagesReady?.(displayMessages.length);
+		onMessagesReady?.(displayMessages.length, targetRow);
+	});
+
+	// A final assistant reply can share a single displayed row with its tool calls.
+	const targetRow = $derived.by(() => {
+		if (!IS_PICO_BUILD) return;
+
+		const id = RouterService.citedMessage(page.url.hash);
+
+		if (!id) return;
+
+		return displayMessages.find(
+			(row) => row.message.id === id || row.toolMessages.some((m) => m.id === id)
+		)?.message.id;
 	});
 
 	let siblingInfoByMessageId = $derived(buildSiblingInfoMap(allConversationMessages));
@@ -314,7 +329,7 @@
 			<LazyChatMessage
 				{chatActions}
 				class="mx-auto mt-12 w-full max-w-3xl"
-				eager={index >= displayMessages.length - LANDING_EAGER_ROWS}
+				eager={message.id === targetRow || index >= displayMessages.length - LANDING_EAGER_ROWS}
 				{isLastAssistantMessage}
 				{isLastUserMessage}
 				{message}

@@ -1,5 +1,10 @@
 import { MessageRole, MessageType } from '$lib/enums';
-import { matchesDirectRelay, relayCandidates, relayCommand } from '$lib/utils/cross-chat';
+import {
+	inlineChatTitles,
+	matchesDirectRelay,
+	relayCandidates,
+	relayCommand
+} from '$lib/utils/cross-chat';
 import { describe, expect, it } from 'vitest';
 
 const answer: DatabaseMessage = {
@@ -12,6 +17,29 @@ const answer: DatabaseMessage = {
 	timestamp: 1,
 	type: MessageType.TEXT
 };
+
+describe('inline chat citations', () => {
+	const id = '8c7869ad-116d-4ef2-a4cc-4af0904c2c29';
+	const route = '#/chat/' + id + '#message-f700d87d-a9b1-4c55-bf7b-c2b173a493a7';
+	const chats = [{ id, name: 'Infographics' }];
+
+	it('links the actual title for generic labels without changing the destination', () => {
+		expect(inlineChatTitles('In **"Infographics"** [link](' + route + ').', chats)).toBe(
+			'In [Infographics](' + route + ').'
+		);
+		expect(inlineChatTitles('The “Infographics” chat [here](' + route + ').', chats)).toBe(
+			'The [Infographics](' + route + ') chat.'
+		);
+	});
+
+	it('leaves unrelated labels, missing destinations and code alone', () => {
+		const content = '"Infographics" [link](' + route + ')';
+
+		expect(inlineChatTitles(content, [])).toBe(content);
+		expect(inlineChatTitles(content, [{ id, name: 'Other' }])).toBe(content);
+		expect(inlineChatTitles('`' + content + '`', chats)).toBe('`' + content + '`');
+	});
+});
 
 describe('explicit cross-chat permission', () => {
 	it.each([
