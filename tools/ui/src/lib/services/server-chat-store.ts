@@ -27,6 +27,7 @@ import {
 	SSE_LINE_SEPARATOR
 } from '$lib/constants';
 import { ConversationEventType, MessageRole, MessageType } from '$lib/enums';
+import { serverStore } from '$lib/stores/server.svelte';
 import type {
 	ApiConversation,
 	ApiConversationDeleted,
@@ -46,8 +47,14 @@ import type {
 	ExportedConversation
 } from '$lib/types/database';
 import type { Group } from '$lib/types/groups';
+import type { Citation } from '$lib/types/pico-document-search';
 import type { PicoToolInfo } from '$lib/types/pico-tools';
 import { apiDelete, ApiError, apiFetch, type ApiFetchOptions, apiPost } from '$lib/utils/api-fetch';
+import {
+	parseDocumentSearch,
+	referencesForItem,
+	SEARCH_EXTENSION
+} from '$lib/utils/pico-document-search';
 import { extractSseDataPayload, splitSseRecords } from '$lib/utils/sse';
 import { uuid } from '$lib/utils/uuid';
 
@@ -110,9 +117,13 @@ function withoutUndefined<T extends object>(fields: T): Partial<T> {
 	) as Partial<T>;
 }
 
-function textPart(role: string, text: string): ApiConversationTextPart {
+function textPart(
+	role: string,
+	text: string,
+	annotations: Citation[] = []
+): ApiConversationTextPart {
 	return role === MessageRole.ASSISTANT
-		? { annotations: [], text, type: 'output_text' }
+		? { annotations, text, type: 'output_text' }
 		: { text, type: 'input_text' };
 }
 
@@ -186,10 +197,16 @@ function toScheduledTaskPost(post: ApiScheduledTaskPost): DatabaseMessageSchedul
 	};
 }
 
-function toMessage(convId: string, item: ApiConversationItem): DatabaseMessage {
+function toMessage(
+	convId: string,
+	item: ApiConversationItem,
+	negotiated: boolean
+): DatabaseMessage {
 	const message: DatabaseMessage = {
 		children: item.children_ids ?? [],
-		content: item.content?.[0]?.text ?? '',
+		content: item.content?.map((part) => part.text).join('') ?? '',
+		...(item.role === MessageRole.ASSISTANT &&
+			parseDocumentSearch([item], negotiated && item.pico_search)),
 		convId,
 		id: item.id,
 		parent: item.parent_id,
@@ -222,9 +239,11 @@ function toMessage(convId: string, item: ApiConversationItem): DatabaseMessage {
 	return message;
 }
 
-function toItemInput(message: DatabaseMessage): ApiConversationItemInput {
+function toItemInput(message: DatabaseMessage, negotiated: boolean): ApiConversationItemInput {
+	const refs = message.role === MessageRole.ASSISTANT ? referencesForItem(message) : undefined;
 	const input: ApiConversationItemInput = {
-		content: [textPart(message.role, message.content)],
+		content: [textPart(message.role, message.content, refs?.annotations)],
+		...(negotiated && refs?.picoSearch && { pico_search: refs.picoSearch }),
 		id: message.id,
 		message_type: message.type,
 		parent_id: message.parent,
@@ -252,11 +271,16 @@ function toItemInput(message: DatabaseMessage): ApiConversationItemInput {
  * the field. A new parent moves the item. Children are the server's to derive,
  * and the id, chat, role and type never change.
  */
-function toItemPatch(role: string, updates: Partial<DatabaseMessage>): Body {
+function toItemPatch(role: string, updates: Partial<DatabaseMessage>, negotiated: boolean): Body {
 	const patch: Body = {};
+	const refs = role === MessageRole.ASSISTANT ? referencesForItem(updates) : undefined;
+
+	if (negotiated && role === MessageRole.ASSISTANT && 'picoSearch' in updates)
+		patch.pico_search = refs?.picoSearch ?? null;
 
 	for (const [key, value] of Object.entries(updates)) {
-		if (key === 'content') patch.content = [textPart(role, (value as string | undefined) ?? '')];
+		if (key === 'content')
+			patch.content = [textPart(role, (value as string | undefined) ?? '', refs?.annotations)];
 		else if (key === 'parent') patch.parent_id = value ?? null;
 		else if (key === 'timestamp') patch.timestamp_ms = value;
 		else if (key === 'toolCalls') patch.tool_calls = parseToolCalls(value as string | undefined);
@@ -581,9 +605,14 @@ export class ServerChatStore implements ChatStore {
 
 		let list: ApiList<ApiConversationItem>;
 
+		const negotiated = serverStore.supportsDocumentSearch;
+
 		try {
 			list = await request(() =>
-				apiFetch<ApiList<ApiConversationItem>>(`${itemsPath(convId)}?branches=all`, this.auth)
+				apiFetch<ApiList<ApiConversationItem>>(
+					`${itemsPath(convId)}?branches=all`,
+					this.itemAuth(negotiated)
+				)
 			);
 		} catch (error) {
 			if (!isMissing(error)) throw error;
@@ -596,7 +625,7 @@ export class ServerChatStore implements ChatStore {
 		}
 
 		return list.data
-			.map((item) => toMessage(convId, item))
+			.map((item) => toMessage(convId, item, negotiated))
 			.sort((a, b) => a.timestamp - b.timestamp);
 	}
 
@@ -723,7 +752,8 @@ export class ServerChatStore implements ChatStore {
 			throw new Error(`Message ${id} not found`);
 		}
 
-		const patch = toItemPatch(item.role, updates);
+		const negotiated = serverStore.supportsDocumentSearch;
+		const patch = toItemPatch(item.role, updates, negotiated);
 
 		if (Object.keys(patch).length === 0) return;
 
@@ -731,7 +761,7 @@ export class ServerChatStore implements ChatStore {
 
 		await this.enqueue(item.convId, async () => {
 			const updated = await request(() =>
-				apiPost<ApiConversationItem>(itemPath(item.convId, id), patch, this.auth)
+				apiPost<ApiConversationItem>(itemPath(item.convId, id), patch, this.itemAuth(negotiated))
 			);
 
 			this.trackVersion(id, updated.version);
@@ -825,12 +855,15 @@ export class ServerChatStore implements ChatStore {
 		messages: DatabaseMessage[],
 		currentItemId?: string
 	): Promise<ApiConversationItem[]> {
-		const body: Body = { items: messages.map(toItemInput) };
+		const negotiated = serverStore.supportsDocumentSearch;
+		const body: Body = { items: messages.map((message) => toItemInput(message, negotiated)) };
 
 		if (currentItemId) body.current_item_id = currentItemId;
 
 		const list = await this.enqueue(convId, () =>
-			request(() => apiPost<ApiList<ApiConversationItem>>(itemsPath(convId), body, this.auth))
+			request(() =>
+				apiPost<ApiList<ApiConversationItem>>(itemsPath(convId), body, this.itemAuth(negotiated))
+			)
 		);
 
 		for (const item of list.data) {
@@ -850,7 +883,7 @@ export class ServerChatStore implements ChatStore {
 					apiDelete<ApiConversation & { deleted_ids: string[] }>(
 						itemPath(convId, itemId),
 						cascade ? { cascade: 'true' } : undefined,
-						this.auth
+						this.itemAuth(serverStore.supportsDocumentSearch)
 					)
 				);
 
@@ -901,6 +934,15 @@ export class ServerChatStore implements ChatStore {
 	/** Whether no write to the chat finished after `since`, a {@link writes} count. */
 	private isUnwrittenSince(id: string, since: number): boolean {
 		return (this.written.get(id) ?? 0) <= since;
+	}
+
+	private itemAuth(negotiated: boolean): ApiFetchOptions {
+		return negotiated
+			? {
+					...this.auth,
+					headers: { ...this.auth.headers, [HEADERS.X_PICO_EXTENSIONS_HEADER]: SEARCH_EXTENSION }
+				}
+			: this.auth;
 	}
 
 	private async knownConversation(id: string): Promise<DatabaseConversation | undefined> {

@@ -20,6 +20,7 @@ import { DatabaseService } from '$lib/services/database.service';
 import type { ChatProcessingStore } from '$lib/stores/chat/processing.svelte';
 // direct imports between stores, not via the barrel, to avoid circular deps
 import { conversationsStore } from '$lib/stores/conversations/index.svelte';
+import { serverStore } from '$lib/stores/server.svelte';
 import type {
 	ChatMessagePromptProgress,
 	ChatMessageTimings,
@@ -41,6 +42,7 @@ import {
 	rebaseHighlights,
 	sliceAtLastCompaction
 } from '$lib/utils';
+import { documentSearchForAnswer, editedAnswer } from '$lib/utils/pico-document-search';
 
 /** The highlights that survive an in-place edit, saved in the same write as the new content. */
 async function highlightsAfterEdit(
@@ -164,7 +166,7 @@ export class ChatMessageFlows {
 				// resolve the row by id on every write, switching to another conv mid continue makes
 				// this a no op instead of writing positionally into the now displayed conversation
 				conversationsStore.updateMessageAtIndex(conversationsStore.findMessageIndex(msg.id), {
-					content: fullContent
+					...editedAnswer(dbMessage, fullContent)
 				});
 			};
 			const abortController = this.host.getOrCreateAbortController(msg.convId);
@@ -195,14 +197,14 @@ export class ChatMessageFlows {
 						const fullReasoning = originalReasoning + finalAppendedReasoning || undefined;
 
 						await DatabaseService.updateMessage(msg.id, {
-							content: fullContent,
+							...editedAnswer(dbMessage, fullContent),
 							reasoningContent: fullReasoning,
 							timestamp: Date.now(),
 							timings
 						});
 
 						conversationsStore.updateMessageAtIndex(conversationsStore.findMessageIndex(msg.id), {
-							content: fullContent,
+							...editedAnswer(dbMessage, fullContent),
 							reasoningContent: fullReasoning,
 							timestamp: Date.now(),
 							timings
@@ -230,7 +232,7 @@ export class ChatMessageFlows {
 						if (isAbortError(error)) {
 							if (hasReceivedContent && appendedContent) {
 								await DatabaseService.updateMessage(msg.id, {
-									content: originalContent + appendedContent,
+									...editedAnswer(dbMessage, originalContent + appendedContent),
 									reasoningContent: originalReasoning + appendedReasoning || undefined,
 									timestamp: Date.now(),
 									...(reasoningMs !== originalReasoningMs
@@ -241,7 +243,7 @@ export class ChatMessageFlows {
 								conversationsStore.updateMessageAtIndex(
 									conversationsStore.findMessageIndex(msg.id),
 									{
-										content: originalContent + appendedContent,
+										...editedAnswer(dbMessage, originalContent + appendedContent),
 										reasoningContent: originalReasoning + appendedReasoning || undefined,
 										timestamp: Date.now(),
 										...(reasoningMs !== originalReasoningMs
@@ -259,7 +261,7 @@ export class ChatMessageFlows {
 						console.error('Continue generation error:', error);
 						// keep whatever was appended so far, the message stays in memory and in DB
 						await DatabaseService.updateMessage(msg.id, {
-							content: originalContent + appendedContent,
+							...editedAnswer(dbMessage, originalContent + appendedContent),
 							reasoningContent: originalReasoning + appendedReasoning || undefined,
 							timestamp: Date.now(),
 							...(reasoningMs !== originalReasoningMs
@@ -267,7 +269,7 @@ export class ChatMessageFlows {
 								: {})
 						});
 						conversationsStore.updateMessageAtIndex(conversationsStore.findMessageIndex(msg.id), {
-							content: originalContent + appendedContent,
+							...editedAnswer(dbMessage, originalContent + appendedContent),
 							reasoningContent: originalReasoning + appendedReasoning || undefined,
 							timestamp: Date.now(),
 							...(reasoningMs !== originalReasoningMs
@@ -423,7 +425,7 @@ export class ChatMessageFlows {
 				await conversationsStore.updateCurrentNode(newMessage.id);
 			} else {
 				const updates: Partial<DatabaseMessage> = {
-					content: newContent,
+					...editedAnswer(msg, newContent),
 					...(await highlightsAfterEdit(msg, newContent))
 				};
 
@@ -672,21 +674,40 @@ export class ChatMessageFlows {
 		}
 	}
 
-	async regenerateMessageWithBranching(messageId: string, modelOverride?: string): Promise<void> {
+	async regenerateMessageWithBranching(
+		messageId: string,
+		modelOverride?: string,
+		searchDeeper = false
+	): Promise<void> {
 		const activeConv = conversationsStore.activeConversation;
 
 		if (!activeConv || this.host.isChatLoadingInternal(activeConv.id)) return;
 
-		const msg = conversationsStore.activeMessages.find(
+		const messages = conversationsStore.activeMessages;
+		const index = messages.findIndex(
 			(message) => message.id === messageId && message.convId === activeConv.id
 		);
+		const msg = messages[index];
 
 		if (!msg || msg.role !== MessageRole.ASSISTANT) return;
+
+		if (
+			searchDeeper &&
+			(!serverStore.supportsDocumentSearch ||
+				!documentSearchForAnswer(msg, messages.slice(index + 1))?.canDeepen)
+		)
+			return;
 
 		const convId = activeConv.id;
 		const selectedNode = activeConv.currNode;
 		const abortController = this.host.getOrCreateAbortController(convId);
-		const requestSnapshot = this.host.getRequestSnapshot();
+		const snapshot = this.host.getRequestSnapshot();
+		const requestSnapshot: ChatRequestSnapshot = searchDeeper
+			? {
+					...snapshot,
+					options: { ...snapshot.options, searchDeeper: true, searchDepth: 'thorough' }
+				}
+			: snapshot;
 		const modelToUse =
 			modelOverride || msg.model || (requestSnapshot.options.model as string | undefined);
 
@@ -702,7 +723,11 @@ export class ChatMessageFlows {
 
 			const parentMessage = findMessageById(allMessages, msg.parent);
 
-			if (!parentMessage) return;
+			if (
+				!parentMessage ||
+				(searchDeeper && (parentMessage.role !== MessageRole.USER || parentMessage.isSynthetic))
+			)
+				return;
 
 			const newAssistantMessage = await DatabaseService.createMessageBranch(
 				{

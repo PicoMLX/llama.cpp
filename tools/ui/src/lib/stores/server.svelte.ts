@@ -48,6 +48,20 @@ class ServerStore {
 		return this.role === ServerRole.ROUTER;
 	}
 
+	get supportsDocumentSearch(): boolean {
+		const search = this.props?.pico_extensions?.search;
+
+		return (
+			this.isPicoServer &&
+			search?.version === 1 &&
+			search.default_depth === 'auto' &&
+			Array.isArray(search.sources) &&
+			search.sources.includes('documents') &&
+			Array.isArray(search.depths) &&
+			['auto', 'quick', 'thorough'].every((depth) => search.depths.includes(depth))
+		);
+	}
+
 	get supportsModelDownloads(): boolean {
 		return !this.isPicoServer;
 	}

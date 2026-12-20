@@ -45,6 +45,7 @@ export const CONVERSATION_SETTINGS_KEYS = [
 	'cwd',
 	'disabledToolCategories',
 	'disabledTools',
+	'searchDepth',
 	'reasoningEffort',
 	'thinkingEnabled'
 ] as const;

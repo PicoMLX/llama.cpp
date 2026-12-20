@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ModelLoadHighlight from '../ModelLoadHighlight.svelte';
+	import PicoResponseSettings from './PicoResponseSettings.svelte';
 	import { ChevronDown, Loader2 } from '@lucide/svelte';
 	import {
 		DropdownMenuSearchable,
@@ -18,6 +19,7 @@
 	import type { ModelOption, ModelSidecarBadge } from '$lib/types/models';
 	import type { ModelItem } from '$lib/utils';
 	import { modelLoadFraction, repoOf } from '$lib/utils';
+	import type { ComponentProps } from 'svelte';
 
 	interface Props {
 		/** The selector state this shell renders; the owner derives it once. */
@@ -28,6 +30,7 @@
 		highlightedId?: string | null;
 		/** Bind the menu's open state, so the owner sees the close too. */
 		open?: boolean;
+		responseSettings?: ComponentProps<typeof PicoResponseSettings>;
 		showOrgName?: boolean;
 		onHighlight?: (id: string | null) => void;
 		onManageModels?: () => void;
@@ -45,6 +48,7 @@
 		onModelKeyAction,
 		onSearchKeyDown,
 		open = $bindable(false),
+		responseSettings,
 		showOrgName = true
 	}: Props = $props();
 
@@ -113,6 +117,10 @@
 		{:else}
 			<span class="min-w-0 font-medium">Select model</span>
 		{/if}
+
+		{#if responseSettings}
+			<PicoResponseSettings {...responseSettings} summary />
+		{/if}
 	</span>
 
 	{#if ms.updating || ms.isLoadingModel || triggerLoading}
@@ -157,6 +165,7 @@
 			{#snippet child({ props })}
 				<DropdownMenu.Trigger
 					{...props}
+					{...responseSettings ? { 'aria-describedby': responseSettings.summaryId } : {}}
 					aria-label={IS_PICO_BUILD ? 'Model for the next response' : undefined}
 					class={[
 						'relative inline-grid min-w-0 cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 rounded-sm bg-background px-1.5 py-1 text-xs shadow-sm transition hover:bg-muted-foreground/20 max-md:h-8 max-md:px-2.25 max-md:py-1.25 max-md:text-[13px] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-muted-foreground/15 dark:text-secondary-foreground',
@@ -206,6 +215,9 @@
 			searchClass="bg-transparent"
 			searchValue={ms.searchTerm}
 		>
+			{#if responseSettings}
+				<PicoResponseSettings {...responseSettings} />
+			{/if}
 			<!-- Option list; the search header sticks to the top and the actions
 		     footer to the bottom of the content scrollport. -->
 			{@render pickerContent('px-1.5')}

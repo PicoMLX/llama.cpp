@@ -178,6 +178,9 @@ export interface AgenticFlowCallbacks {
  * Options for agentic flow execution
  */
 export interface AgenticFlowOptions {
+	searchDepth?: SettingsChatServiceOptions['searchDepth'];
+	searchDeeper?: boolean;
+	onDocumentSearch?: SettingsChatServiceOptions['onDocumentSearch'];
 	storedChat?: SettingsChatServiceOptions['storedChat'];
 	stream?: boolean;
 	model?: string;

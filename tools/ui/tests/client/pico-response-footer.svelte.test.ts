@@ -1,3 +1,5 @@
+import '../../src/app.css';
+import { fileCitation, picoExtensions, searchResult, urlCitation } from '../fixtures/pico-search';
 import PicoMessageFooterHarness from './components/PicoMessageFooterHarness.svelte';
 import PicoResponseDetails from '$lib/components/app/chat/ChatMessages/PicoResponseDetails.svelte';
 import { IS_PICO_BUILD } from '$lib/constants/app.constants';
@@ -278,6 +280,101 @@ describe.runIf(IS_PICO_BUILD)('Pico response footer', () => {
 		await screen.getByRole('button', { name: 'Response details' }).click();
 		await expect.element(page.getByText('example/model-q4', { exact: true })).toBeVisible();
 		expect(chatActions.regenerateWithBranching).not.toHaveBeenCalled();
+	});
+
+	it('shows only cited documents and retries a completed quick answer once with thorough search', async () => {
+		const chatActions = actions();
+		const user = message(MessageRole.USER);
+		const assistant = message();
+
+		assistant.parent = user.id;
+		assistant.annotations = [
+			fileCitation,
+			{ ...fileCitation, index: 8 },
+			{ ...fileCitation, file_id: 'team', filename: 'Team agreement' }
+		];
+		assistant.picoSearch = searchResult();
+		const details = assistant.picoSearch.results.documents!.citation_details;
+
+		details.push({ ...details[0], annotation_index: 1 });
+		activate(assistant);
+		conversationsStore.activeMessages = [user, assistant];
+		serverStore.props = {
+			pico_extensions: picoExtensions,
+			server_name: 'Pico'
+		} as ApiLlamaCppServerProps;
+		vi.spyOn(conversationsStore.preferences, 'canSearchDocuments').mockReturnValue(true);
+		const screen = render(PicoMessageFooterHarness, { chatActions, message: assistant });
+		const references = screen.getByRole('list', { name: 'Documents cited' });
+
+		await expect.element(references).toHaveTextContent('Staff handbook.pdf · p. 3 · Hours');
+		await expect.element(references).toHaveTextContent('(2 citations)');
+		await expect.element(references).toHaveTextContent('Team agreement');
+		expect(references.element().querySelectorAll('li')).toHaveLength(2);
+		await screen.getByRole('button', { name: 'Search deeper' }).click();
+		expect(chatActions.regenerateWithBranching).toHaveBeenCalledExactlyOnceWith(
+			assistant,
+			undefined,
+			true
+		);
+
+		await screen.rerender({
+			message: { ...assistant, picoSearch: searchResult('thorough') }
+		});
+		await expect.element(screen.getByText('Thorough search')).toBeVisible();
+		expect(screen.container.textContent).not.toContain('Search deeper');
+		await screen.rerender({
+			message: {
+				...assistant,
+				annotations: undefined,
+				content: 'Source [S1]',
+				picoSearch: undefined
+			}
+		});
+		expect(screen.container.textContent).not.toContain('Staff handbook');
+		expect(screen.container.textContent).not.toContain('Search deeper');
+	});
+
+	it('renders canonical citations without extensions and drops unsafe links from saved chats', async () => {
+		const assistant = message();
+
+		assistant.annotations = [
+			fileCitation,
+			urlCitation,
+			{ ...urlCitation, url: 'javascript:alert(1)' },
+			{ ...urlCitation, url: 'https://someone@example.net/' }
+		];
+		const screen = render(PicoMessageFooterHarness, { chatActions: actions(), message: assistant });
+		const references = screen.getByRole('list', { name: 'Sources cited' });
+
+		await expect.element(references).toHaveTextContent('Staff handbook.pdf');
+		const links = references.element().querySelectorAll('a');
+
+		expect(links).toHaveLength(1);
+		expect(links[0].href).toBe(urlCitation.url);
+		expect(links[0].rel).toContain('noreferrer');
+		expect(links[0].textContent).toContain('example.org');
+		expect(screen.container.textContent).not.toContain('Search deeper');
+	});
+
+	it('keeps long references readable on mobile with search disabled', async () => {
+		await page.viewport(360, 780);
+		const assistant = message();
+		const sources = Array.from({ length: 4 }, (_, index) => ({
+			...fileCitation,
+			file_id: 'S' + index,
+			filename: 'Staff'.repeat(24) + index + '.pdf'
+		}));
+
+		assistant.annotations = sources;
+		const screen = render(PicoMessageFooterHarness, { chatActions: actions(), message: assistant });
+
+		await screen.getByRole('button', { name: 'Show 1 more' }).click();
+		await expect.element(screen.getByText(sources[3].filename)).toBeVisible();
+		expect(screen.container.textContent).not.toContain('Search deeper');
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+		await screen.getByRole('button', { name: 'Show fewer sources' }).click();
+		expect(screen.container.textContent).not.toContain(sources[3].filename);
 	});
 
 	it('retries without a confirmation and retains version navigation', async () => {

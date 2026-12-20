@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PicoDocumentReferences from '../../PicoDocumentReferences.svelte';
 	import { Forward } from '@lucide/svelte';
 	import {
 		ChatMessageActionIcons,
@@ -26,6 +27,7 @@
 	} from '$lib/stores';
 	import { modelLoadProgressText } from '$lib/utils';
 	import { hasAgenticContent } from '$lib/utils';
+	import { documentSearchForAnswer } from '$lib/utils/pico-document-search';
 
 	interface Props {
 		class?: string;
@@ -33,7 +35,7 @@
 		message: DatabaseMessage;
 		toolMessages?: DatabaseMessage[];
 		onContinue?: () => void;
-		onRegenerate: (modelOverride?: string) => void;
+		onRegenerate: (modelOverride?: string, searchDeeper?: boolean) => void;
 		textareaElement?: HTMLTextAreaElement;
 	}
 
@@ -109,6 +111,25 @@
 	);
 	let hasDecodedOutput = $derived(
 		Boolean(message.content || message.reasoningContent) || isAgentic
+	);
+
+	const documentSearch = $derived(
+		IS_PICO_BUILD &&
+			message.timestamp &&
+			!isResponseGenerating &&
+			!showRawOutput &&
+			!editCtx.isEditing
+			? documentSearchForAnswer(message, toolMessages)
+			: undefined
+	);
+	const canSearchDeeper = $derived(
+		documentSearch?.canDeepen &&
+			serverStore.supportsDocumentSearch &&
+			conversationsStore.preferences.canSearchDocuments() &&
+			conversationsStore.activeMessages.some(
+				(parent) =>
+					parent.id === message.parent && parent.role === MessageRole.USER && !parent.isSynthetic
+			)
 	);
 
 	// during a router auto-load the message has no model yet: target the model frozen in the
@@ -288,6 +309,18 @@
 				/>
 			{/if}
 		</ChatMessageContextMenu>
+	{/if}
+
+	{#if documentSearch && (documentSearch.sources.length || canSearchDeeper || documentSearch.mode === 'thorough')}
+		{#key message.id}
+			<PicoDocumentReferences
+				busy={isCurrentlyLoading ||
+					agenticStore.isRunning(message.convId) ||
+					chatStore.activity.isRemote(message.convId)}
+				onSearchDeeper={canSearchDeeper ? () => onRegenerate(undefined, true) : undefined}
+				search={documentSearch}
+			/>
+		{/key}
 	{/if}
 
 	{#if showProcessingInfoBottom}

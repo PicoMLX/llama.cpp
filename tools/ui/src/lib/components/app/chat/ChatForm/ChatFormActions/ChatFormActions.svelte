@@ -159,10 +159,6 @@
 	{#if showAddButton}
 		<div class="mr-auto flex items-center gap-2">
 			<ChatFormActionsAdd />
-
-			{#if IS_PICO_BUILD && showModelSelector}
-				<ChatFormActionReasoning />
-			{/if}
 		</div>
 	{/if}
 

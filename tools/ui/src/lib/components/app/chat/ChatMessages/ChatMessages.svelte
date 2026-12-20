@@ -108,8 +108,12 @@
 			refreshAllMessages();
 		},
 
-		regenerateWithBranching: async (message: DatabaseMessage, modelOverride?: string) => {
-			await chatStore.regenerateMessageWithBranching(message.id, modelOverride);
+		regenerateWithBranching: async (
+			message: DatabaseMessage,
+			modelOverride?: string,
+			searchDeeper?: boolean
+		) => {
+			await chatStore.regenerateMessageWithBranching(message.id, modelOverride, searchDeeper);
 			refreshAllMessages();
 		}
 	};

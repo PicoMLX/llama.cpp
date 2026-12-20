@@ -37,6 +37,7 @@ const ITEM_FIELDS = [
 	'model',
 	'is_synthetic',
 	'reasoning_content',
+	'pico_search',
 	'tool_calls',
 	'tool_call_id',
 	'tool_cwd',

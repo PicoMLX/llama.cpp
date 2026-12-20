@@ -362,8 +362,9 @@
 		}, 0);
 	}
 
-	function handleRegenerate(modelOverride?: string) {
-		chatActions.regenerateWithBranching(message, modelOverride);
+	function handleRegenerate(modelOverride?: string, searchDeeper?: boolean) {
+		if (searchDeeper) chatActions.regenerateWithBranching(message, modelOverride, true);
+		else chatActions.regenerateWithBranching(message, modelOverride);
 	}
 
 	function handleRegenerateCompaction() {

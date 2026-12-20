@@ -226,6 +226,9 @@ export interface ApiModelDetails {
 
 export interface ApiLlamaCppServerProps {
 	server_name?: string;
+	pico_extensions?: {
+		search?: { version: number; sources: string[]; depths: string[]; default_depth: string };
+	};
 	default_generation_settings: {
 		id: number;
 		id_task: number;
@@ -577,10 +580,11 @@ export interface ApiConversation {
 
 export type ApiConversationTextPart =
 	| { type: 'input_text'; text: string }
-	| { type: 'output_text'; text: string; annotations: [] };
+	| { type: 'output_text'; text: string; annotations: import('./pico-document-search').Citation[] };
 
 /** A web UI message stored on Pico Server: OpenAI's message item plus Pico fields */
 export interface ApiConversationItem {
+	pico_search?: import('./pico-document-search').PicoSearch;
 	id: string;
 	type: 'message';
 	role: ChatRole;

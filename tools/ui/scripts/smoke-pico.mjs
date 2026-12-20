@@ -92,6 +92,7 @@ let dashboardAccess = 'full';
 let downloadRows = [];
 // the account in the chat context has not seen the recording notice yet
 let noticeAcknowledged = true;
+let documentSearchEnabled = false;
 
 function props(model = statuses.keys().next().value ?? '') {
 	return {
@@ -110,6 +111,16 @@ function props(model = statuses.keys().next().value ?? '') {
 		modalities: { audio: false, vision: false },
 		model_alias: model,
 		model_path: model,
+		...(documentSearchEnabled && {
+			pico_extensions: {
+				search: {
+					default_depth: 'auto',
+					depths: ['auto', 'quick', 'thorough'],
+					sources: ['documents'],
+					version: 1
+				}
+			}
+		}),
 		role: mode,
 		server_name: 'Pico packaging smoke',
 		total_slots: 1
@@ -274,6 +285,61 @@ const server = http.createServer(async (request, response) => {
 			'X-Pico-Request-Id': 'smoke-request'
 		});
 
+		if (documentSearchEnabled) {
+			const deep = record.body.pico_search_depth === 'thorough';
+
+			assert.equal(request.headers['x-pico-extensions'], 'search-v1');
+			const file_id = deep ? 'team' : 'staff';
+			const search = {
+				requested_depth: record.body.pico_search_depth,
+				results: {
+					documents: {
+						actual_depth: deep ? 'thorough' : 'quick',
+						can_deepen: !deep,
+						citation_details: [
+							{ annotation_index: 0, content_index: 0, file_id, output_index: 1, page: 3 }
+						]
+					}
+				}
+			};
+			const delta = {
+				delta: deep ? 'Tuesday is in-office.' : 'Two days.',
+				type: 'response.output_text.delta'
+			};
+			const completed = {
+				response: {
+					output: [
+						{ summary: [], type: 'reasoning' },
+						{
+							content: [
+								{
+									annotations: [
+										{
+											file_id,
+											filename: deep ? 'Team agreement' : 'Staff handbook',
+											index: 2,
+											type: 'file_citation'
+										}
+									],
+									text: delta.delta,
+									type: 'output_text'
+								}
+							],
+							role: 'assistant',
+							type: 'message'
+						}
+					],
+					pico_search: search,
+					status: 'completed'
+				},
+				type: 'response.completed'
+			};
+
+			return response.end(
+				`data: ${JSON.stringify(delta)}\n\ndata: ${JSON.stringify(completed)}\n\ndata: [DONE]\n\n`
+			);
+		}
+
 		return response.end(fixture);
 	}
 
@@ -306,6 +372,15 @@ const server = http.createServer(async (request, response) => {
 							}
 						]
 					};
+
+		if (documentSearchEnabled && result.tools) {
+			result.tools.push({
+				_meta: { 'pico/approval': 'none' },
+				inputSchema: { type: 'object' },
+				name: 'search_documents',
+				title: 'Search documents'
+			});
+		}
 
 		response.writeHead(200, { 'Content-Type': 'application/json', 'Mcp-Session-Id': 'smoke' });
 
@@ -758,6 +833,63 @@ async function assertPicoDashboard(browser) {
 	}
 }
 
+async function assertDocumentSearch(browser) {
+	const context = await browser.newContext();
+	const page = await context.newPage();
+	const first = requests.length;
+	const turns = () =>
+		requests
+			.slice(first)
+			.filter(({ path }) => path === '/v1/responses')
+			.map(({ body }) => body);
+	const deeper = page.getByRole('button', { name: 'Search deeper' });
+
+	documentSearchEnabled = true;
+	try {
+		page.on('pageerror', (error) => pageErrors.push(String(error)));
+		await page.goto(`${origin}/#?apikey=${token}`, { waitUntil: 'networkidle' });
+		const picker = page.getByRole('button', { name: 'Response settings' });
+
+		await expect(picker).toContainText('Auto');
+		await picker.click();
+		await page.getByRole('button', { exact: true, name: 'Quick' }).click();
+		await page.keyboard.press('Escape');
+		await page
+			.locator('textarea:visible,[contenteditable="true"]:visible')
+			.first()
+			.fill('How many days can we work from home?');
+		await page.getByRole('button', { exact: true, name: 'Send' }).click();
+		await expect(deeper).toBeVisible();
+		await expect(page.getByRole('list', { name: 'Documents cited' })).toContainText(
+			'Staff handbook · p. 3'
+		);
+		assert.equal(turns()[0].pico_search_depth, 'quick');
+		await deeper.click();
+		await expect(page.getByText('Thorough search', { exact: true })).toBeVisible();
+		await expect(deeper).toHaveCount(0);
+		const retry = turns().find((body) => body.pico_search_depth === 'thorough');
+
+		assert.equal(retry.tool_choice, 'required');
+		assert.deepEqual(
+			retry.tools.map((tool) => tool.allowed_tools),
+			[['search_documents']]
+		);
+		await page.reload({ waitUntil: 'networkidle' });
+		await expect(picker).toContainText('Quick');
+		await expect(page.getByRole('list', { name: 'Documents cited' })).toContainText(
+			'Team agreement · p. 3'
+		);
+		await page.getByRole('button', { name: 'Previous version' }).click();
+		await expect(deeper).toBeVisible();
+		await expect(page.getByRole('list', { name: 'Documents cited' })).toContainText(
+			'Staff handbook · p. 3'
+		);
+	} finally {
+		documentSearchEnabled = false;
+		await context.close();
+	}
+}
+
 let browser;
 
 try {
@@ -946,6 +1078,7 @@ try {
 		await context.close();
 	}
 
+	await assertDocumentSearch(browser);
 	mode = 'router';
 	const context = await browser.newContext({ viewport: { height: 1000, width: 1440 } });
 	const page = await context.newPage();
@@ -1006,7 +1139,7 @@ try {
 	assert.deepEqual(pageErrors, []);
 	assert.deepEqual(missingAssets, []);
 	console.log(
-		`Pico packaged UI smoke passed (${lanHTTP ? 'LAN HTTP' : 'loopback'}): assets, Pico badge, Pico UX, mobile navigation and attachments, saved-profile migration, settings autosave, access validation, invite authentication, recording notice, Responses with request ids, first-model downloads, dashboard access and navigation, model lifecycle.`
+		`Pico packaged UI smoke passed (${lanHTTP ? 'LAN HTTP' : 'loopback'}): assets, Pico badge, Pico UX, mobile navigation and attachments, saved-profile migration, settings autosave, access validation, invite authentication, recording notice, Responses with request ids, document search and citations, first-model downloads, dashboard access and navigation, model lifecycle.`
 	);
 } finally {
 	const serverClosed = new Promise((done) => server.close(done));

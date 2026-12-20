@@ -25,7 +25,12 @@ import { isAbortError } from '$lib/utils/abort';
 import { getJsonHeaders } from '$lib/utils/api-headers';
 import { capImageDataURLSize } from '$lib/utils/cap-img-size';
 import { picoAccountScope } from '$lib/utils/pico-account';
-import { bindPicoAppCalls, isRecord } from '$lib/utils/pico-apps';
+import { bindPicoAppCalls, isRecord, picoRequestTool } from '$lib/utils/pico-apps';
+import {
+	DOCUMENT_SEARCH_TOOL,
+	parseDocumentSearch,
+	SEARCH_EXTENSION
+} from '$lib/utils/pico-document-search';
 import { isMcpItem, mcpItemRuns, picoMcpUrl, splitStoredToolCalls } from '$lib/utils/pico-tools';
 import { createReasoningTiming } from '$lib/utils/reasoning-timing';
 
@@ -345,6 +350,10 @@ export class OpenResponsesService {
 			excludeReasoningFromContext
 		);
 		const headers = getJsonHeaders();
+		const supportsSearch = serverStore.supportsDocumentSearch;
+
+		if (supportsSearch) headers[HEADERS.X_PICO_EXTENSIONS_HEADER] = SEARCH_EXTENSION;
+
 		const caller = picoAccountScope(settingsStore.config.apiKey?.toString() ?? '');
 
 		if (IS_PICO_BUILD && options.foregroundChat) {
@@ -477,7 +486,8 @@ export class OpenResponsesService {
 
 		if (requestTools.length > 0) requestBody.tools = requestTools;
 
-		if (custom) {
+		// A one-shot search must not inherit custom tool, input or tool_choice overrides.
+		if (custom && !options.searchDeeper) {
 			try {
 				const customParams = typeof custom === 'string' ? JSON.parse(custom) : custom;
 
@@ -486,6 +496,17 @@ export class OpenResponsesService {
 				console.warn('Failed to parse custom parameters:', error);
 			}
 		}
+
+		const allowed = supportsSearch ? picoRequestTool(requestBody.tools)?.allowed_tools : undefined;
+		const offersSearch = Array.isArray(allowed) && allowed.includes(DOCUMENT_SEARCH_TOOL);
+		const requestedDepth = offersSearch
+			? options.searchDeeper
+				? 'thorough'
+				: (options.searchDepth ?? 'auto')
+			: undefined;
+
+		if (requestedDepth) requestBody.pico_search_depth = requestedDepth;
+		else delete requestBody.pico_search_depth;
 
 		if (serverStore.isPicoServer && !serverStore.supportsModelSelection) {
 			requestBody.model = modelsStore.activeModelId ?? undefined;
@@ -501,6 +522,23 @@ export class OpenResponsesService {
 			);
 
 		try {
+			if (options.searchDeeper) {
+				if (
+					!offersSearch ||
+					!picoTool ||
+					picoTool.allowed_tools.length !== 1 ||
+					requestTools.length !== 1
+				) {
+					throw new Error('Document search is no longer available in this chat.');
+				}
+
+				const lastInput = input.at(-1);
+
+				// The first request needs fresh evidence. An approval continuation already has a call.
+				if (lastInput && 'role' in lastInput && lastInput.role === 'user')
+					requestBody.tool_choice = 'required';
+			}
+
 			const response = await fetch(API_CHAT.RESPONSES, {
 				body: JSON.stringify(requestBody),
 				headers,
@@ -532,7 +570,9 @@ export class OpenResponsesService {
 					onTimings,
 					signal,
 					onReasoningEnd,
-					receiveMcpItems
+					receiveMcpItems,
+					options.onDocumentSearch,
+					requestedDepth
 				);
 
 				return;
@@ -544,7 +584,9 @@ export class OpenResponsesService {
 					onModel,
 					onCompletionId,
 					onTimings,
-					receiveMcpItems
+					receiveMcpItems,
+					options.onDocumentSearch,
+					requestedDepth
 				);
 
 				return result;
@@ -916,7 +958,9 @@ export class OpenResponsesService {
 		onModel?: (model: string) => void,
 		onCompletionId?: (id: string) => void,
 		onTimings?: (timings?: ChatMessageTimings, promptProgress?: ChatMessagePromptProgress) => void,
-		onMcpItems?: (items: ResponsesMcpItem[]) => void
+		onMcpItems?: (items: ResponsesMcpItem[]) => void,
+		onDocumentSearch?: SettingsChatServiceOptions['onDocumentSearch'],
+		requestedDepth?: SettingsChatServiceOptions['searchDepth']
 	): Promise<string> {
 		try {
 			const responseText = await response.text();
@@ -1040,6 +1084,14 @@ export class OpenResponsesService {
 
 			if (timings) onTimings?.(timings, undefined);
 
+			const search = parseDocumentSearch(
+				data.output,
+				requestedDepth && data.pico_search,
+				requestedDepth
+			);
+
+			if (search && (!data.status || data.status === 'completed')) onDocumentSearch?.(search);
+
 			onComplete?.(
 				content,
 				reasoningContent || undefined,
@@ -1076,7 +1128,9 @@ export class OpenResponsesService {
 		onTimings?: (timings?: ChatMessageTimings, promptProgress?: ChatMessagePromptProgress) => void,
 		abortSignal?: AbortSignal,
 		onReasoningEnd?: () => void,
-		onMcpItems?: (items: ResponsesMcpItem[]) => void
+		onMcpItems?: (items: ResponsesMcpItem[]) => void,
+		onDocumentSearch?: SettingsChatServiceOptions['onDocumentSearch'],
+		requestedDepth?: SettingsChatServiceOptions['searchDepth']
 	): Promise<void> {
 		const reader = response.body?.getReader();
 
@@ -1103,6 +1157,7 @@ export class OpenResponsesService {
 		};
 
 		let terminalResponse: Record<string, unknown> = {};
+		let search: ReturnType<typeof parseDocumentSearch>;
 		let modelEmitted = false;
 		let idEmitted = false;
 		let reasoningSummarySeen = false;
@@ -1525,6 +1580,26 @@ export class OpenResponsesService {
 
 								terminalResponse = responseData;
 
+								if (!responseData.status || responseData.status === 'completed') {
+									search ??= parseDocumentSearch(
+										responseData.output,
+										requestedDepth && responseData.pico_search,
+										requestedDepth
+									);
+
+									// Some servers include text only in the terminal event.
+									if (!aggregatedContent && Array.isArray(responseData.output)) {
+										for (const item of responseData.output) {
+											if (item?.type !== 'message' || !Array.isArray(item.content)) continue;
+
+											for (const part of item.content) {
+												if (part?.type === 'output_text' && typeof part.text === 'string')
+													emitContentChunk(part.text);
+											}
+										}
+									}
+								}
+
 								if (!parsed.timings && responseData.usage) {
 									lastTimings = reasoningTiming
 										? reasoningTiming.apply(
@@ -1568,6 +1643,8 @@ export class OpenResponsesService {
 			closeOpenFunctionCallsAtTerminalIfNeeded();
 			const pendingToolCalls = OpenResponsesService.serializeToolCalls(functionCalls, true);
 			const serializedToolCalls = pendingToolCalls === '[]' ? undefined : pendingToolCalls;
+
+			if (search) onDocumentSearch?.(search);
 
 			onComplete?.(
 				aggregatedContent,
