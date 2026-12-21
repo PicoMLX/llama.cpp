@@ -179,7 +179,7 @@ export interface AgenticFlowCallbacks {
  */
 export interface AgenticFlowOptions {
 	searchDepth?: SettingsChatServiceOptions['searchDepth'];
-	searchDeeper?: boolean;
+	searchDeeper?: SettingsChatServiceOptions['searchDeeper'];
 	onDocumentSearch?: SettingsChatServiceOptions['onDocumentSearch'];
 	storedChat?: SettingsChatServiceOptions['storedChat'];
 	stream?: boolean;
@@ -234,6 +234,8 @@ export interface AgenticSection {
 	content: string;
 	/** For TEXT sections, the stored message the text belongs to */
 	messageId?: string;
+	/** UTF-16 offset of a text run after a tool, relative to its own message. */
+	textOffset?: number;
 	toolName?: string;
 	toolArgs?: string;
 	toolResult?: string;

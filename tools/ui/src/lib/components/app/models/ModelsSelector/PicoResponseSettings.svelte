@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Files, Lightbulb, LightbulbOff } from '@lucide/svelte';
+	import { Files, Globe, Lightbulb, LightbulbOff, Search } from '@lucide/svelte';
 	import { REASONING_EFFORT_LABELS } from '$lib/constants';
 	import { ReasoningEffort } from '$lib/enums';
 	import type { UseReasoningMenuReturn } from '$lib/hooks/use-reasoning-menu.svelte';
@@ -9,27 +9,49 @@
 
 	interface Props {
 		reasoning: UseReasoningMenuReturn;
-		searchEnabled: boolean;
+		documents: boolean;
+		web: boolean;
 		summaryId: string;
 		summary?: boolean;
 	}
 
-	let { reasoning, searchEnabled, summary = false, summaryId }: Props = $props();
+	let { documents, reasoning, summary = false, summaryId, web }: Props = $props();
+	const searchEnabled = $derived(documents || web);
+	const searchLabel = $derived(
+		documents && web ? 'Search' : web ? 'Web search' : 'Document search'
+	);
+	const SearchIcon = $derived(documents && web ? Search : web ? Globe : Files);
 
 	const auto = {
+		bothHint: 'Adapt document searches and use the standard web search.',
 		hint: 'Search further when the first matches leave gaps.',
 		label: 'Auto',
-		value: 'auto'
+		value: 'auto',
+		webHint: 'Use the standard web search for this question.'
 	} as const;
 	const modes = [
 		auto,
-		{ hint: 'Check only the closest matches.', label: 'Quick', value: 'quick' },
 		{
+			bothHint: 'Check the closest document matches and fewer web pages.',
+			hint: 'Check only the closest matches.',
+			label: 'Quick',
+			value: 'quick',
+			webHint: 'Use one search and read fewer pages.'
+		},
+		{
+			bothHint: 'Check more passages and web pages. This may take longer.',
 			hint: 'Check more passages and follow references. This may take longer.',
 			label: 'Thorough',
-			value: 'thorough'
+			value: 'thorough',
+			webHint: 'Check more web pages and compare sources when available.'
 		}
-	] satisfies { hint: string; label: string; value: SearchDepth }[];
+	] satisfies {
+		hint: string;
+		webHint: string;
+		bothHint: string;
+		label: string;
+		value: SearchDepth;
+	}[];
 	const preference = $derived(conversationsStore.preferences.getSearchDepth());
 	const mode = $derived(modes.find((item) => item.value === preference) ?? auto);
 	const defaultEffort = $derived(reasoning.currentEffort === ReasoningEffort.DEFAULT);
@@ -40,7 +62,7 @@
 		try {
 			await conversationsStore.preferences.setSearchDepth(value);
 		} catch {
-			toast.error('Could not save the document search setting.');
+			toast.error('Could not save the search setting.');
 		}
 	}
 
@@ -106,12 +128,12 @@
 		{#if searchEnabled}
 			<div class="flex flex-wrap items-center justify-between gap-2">
 				<span class="flex items-center gap-2">
-					<Files class="size-4 text-muted-foreground" />
-					Document search
+					<SearchIcon class="size-4 text-muted-foreground" />
+					{searchLabel}
 				</span>
 
 				<div
-					aria-label="Document search"
+					aria-label={searchLabel}
 					class="grid grid-cols-3 rounded-lg bg-muted p-1 max-md:w-full"
 					role="group"
 				>
@@ -127,7 +149,9 @@
 				</div>
 			</div>
 
-			<p aria-live="polite" class="text-xs text-muted-foreground">{mode.hint}</p>
+			<p aria-live="polite" class="text-xs text-muted-foreground">
+				{documents && web ? mode.bothHint : web ? mode.webHint : mode.hint}
+			</p>
 		{/if}
 	</div>
 {/if}

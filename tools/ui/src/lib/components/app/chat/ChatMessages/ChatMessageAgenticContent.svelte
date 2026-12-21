@@ -22,6 +22,7 @@
 	} from '$lib/types';
 	import { deriveAgenticSections, isSectionExpandedByDefault } from '$lib/utils';
 	import { inlineChatTitles } from '$lib/utils/cross-chat';
+	import { inlineWebCitations } from '$lib/utils/pico-web-citations';
 	import { toast } from 'svelte-sonner';
 
 	interface Props {
@@ -216,6 +217,25 @@
 		expandedStates[index] = !currentState;
 	}
 
+	function displayText(section: AgenticSection): string {
+		if (!IS_PICO_BUILD) return section.content;
+
+		let text = section.content;
+
+		if (text.includes('[W')) {
+			const turn =
+				section.messageId === message.id
+					? message
+					: toolMessages.find((item) => item.id === section.messageId);
+
+			if (turn) text = inlineWebCitations(turn, text, section.textOffset);
+		}
+
+		return text.includes('](#/chat/')
+			? inlineChatTitles(text, conversationsStore.conversations)
+			: text;
+	}
+
 	function buildTurnAgenticTimings(stats: ChatMessageAgenticTurnStats): ChatMessageAgenticTimings {
 		return {
 			llm: stats.llm,
@@ -237,9 +257,7 @@
 		>
 			<MarkdownContent
 				attachments={message?.extra}
-				content={IS_PICO_BUILD && section.content.includes('](#/chat/')
-					? inlineChatTitles(section.content, conversationsStore.conversations)
-					: section.content}
+				content={displayText(section)}
 				onCardAction={handleCardAction}
 			/>
 		</div>

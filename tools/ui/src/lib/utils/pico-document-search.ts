@@ -1,3 +1,4 @@
+import { PICO_MCP } from '$lib/constants/mcp.constants';
 import { MessageRole } from '$lib/enums';
 import type { DatabaseMessage } from '$lib/types/database';
 import type {
@@ -5,12 +6,15 @@ import type {
 	Citation,
 	CitationDetail,
 	PicoSearch,
-	SearchDepth
+	SearchDepth,
+	SearchOutcome,
+	SearchSource
 } from '$lib/types/pico-document-search';
 import { hasAgenticContent } from '$lib/utils/agentic';
 import { isRecord } from '$lib/utils/pico-apps';
+import { splitStoredToolCalls } from '$lib/utils/pico-tools';
 
-export const DOCUMENT_SEARCH_TOOL = 'search_documents';
+export const SEARCH_TOOLS = { documents: 'search_documents', web: 'search_web' } as const;
 export const SEARCH_EXTENSION = 'search-v1';
 
 function isIndex(value: unknown): value is number {
@@ -72,6 +76,23 @@ function citation(value: unknown, offset: number, length: number): Citation | un
 	}
 }
 
+function searchOutcome(value: Record<string, unknown>): SearchOutcome | undefined {
+	const { actual_depth, can_deepen, limited_by } = value;
+
+	if (
+		(actual_depth !== 'quick' && actual_depth !== 'thorough') ||
+		typeof can_deepen !== 'boolean' ||
+		(limited_by != null && !safeLabel(limited_by))
+	)
+		return;
+
+	return {
+		actual_depth,
+		can_deepen: can_deepen && actual_depth === 'quick' && !limited_by,
+		...(typeof limited_by === 'string' && { limited_by })
+	};
+}
+
 /** Match details by original coordinates AND file ID before flattening the response for history. */
 export function parseDocumentSearch(
 	output: unknown,
@@ -79,10 +100,9 @@ export function parseDocumentSearch(
 	requestedDepth?: SearchDepth
 ): AnswerReferences | undefined {
 	const metadata = isRecord(extension) ? extension : {};
-	const docs =
-		isRecord(metadata.results) && isRecord(metadata.results.documents)
-			? metadata.results.documents
-			: {};
+	const sources = isRecord(metadata.results) ? metadata.results : {};
+	const docs = isRecord(sources.documents) ? sources.documents : {};
+	const web = isRecord(sources.web) ? sources.web : {};
 	const details = new Map<string, Record<string, unknown>>();
 
 	if (Array.isArray(docs.citation_details)) {
@@ -157,30 +177,44 @@ export function parseDocumentSearch(
 		});
 	}
 
-	const { actual_depth, can_deepen, limited_by } = docs;
 	const requested_depth =
 		requestedDepth === 'thorough' ? 'thorough' : (metadata.requested_depth ?? requestedDepth);
 	const result: AnswerReferences = annotations.length ? { annotations } : {};
 
 	if (
-		(actual_depth === 'quick' || actual_depth === 'thorough') &&
-		typeof can_deepen === 'boolean' &&
-		(requested_depth === undefined ||
-			requested_depth === 'quick' ||
-			requested_depth === 'auto' ||
-			requested_depth === 'thorough')
+		requested_depth === undefined ||
+		requested_depth === 'quick' ||
+		requested_depth === 'auto' ||
+		requested_depth === 'thorough'
 	) {
-		result.picoSearch = {
-			...(requested_depth && { requested_depth }),
-			results: {
-				documents: {
-					actual_depth,
-					can_deepen,
-					citation_details,
-					...(typeof limited_by === 'string' && { limited_by })
-				}
-			}
-		};
+		const results: PicoSearch['results'] = {};
+		const documents = searchOutcome(docs);
+		const online = searchOutcome(web);
+
+		if (documents && requested_depth === 'thorough') documents.can_deepen = false;
+
+		if (documents) results.documents = { ...documents, citation_details };
+
+		if (
+			online &&
+			isIndex(web.search_requests) &&
+			web.search_requests > 0 &&
+			isIndex(web.page_requests)
+		) {
+			results.web = {
+				...online,
+				can_deepen:
+					online.can_deepen &&
+					(requested_depth === 'quick' || requested_depth === 'auto') &&
+					!documents &&
+					!annotations.some((annotation) => annotation.type === 'file_citation'),
+				page_requests: web.page_requests,
+				search_requests: web.search_requests
+			};
+		}
+
+		if (results.documents || results.web)
+			result.picoSearch = { ...(requested_depth && { requested_depth }), results };
 	}
 
 	return result.annotations || result.picoSearch ? result : undefined;
@@ -223,7 +257,8 @@ export function editedAnswer(
 
 export interface DocumentReferences {
 	mode?: 'quick' | 'thorough';
-	canDeepen: boolean;
+	retrySource?: SearchSource;
+	webLimit?: 'thorough' | 'standard';
 	sources: {
 		title: string;
 		page?: number;
@@ -232,6 +267,37 @@ export interface DocumentReferences {
 		count: number;
 		key: string;
 	}[];
+}
+
+export function isPicoWebCall(item: { name: string; server_label: string }): boolean {
+	return item.server_label === PICO_MCP.SERVER_LABEL && item.name === SEARCH_TOOLS.web;
+}
+
+/** An explicit web retry must never use a branch containing private evidence. */
+export function hasPrivateEvidence(message: DatabaseMessage): boolean {
+	if (
+		message.role === MessageRole.TOOL ||
+		message.picoSearch?.results?.documents ||
+		(Array.isArray(message.annotations) &&
+			message.annotations.some((item) => item?.type === 'file_citation')) ||
+		message.extra?.length ||
+		message.crossChat
+	)
+		return true;
+
+	if (!message.toolCalls) return false;
+
+	// Earlier approvals with no result become failed calls in the request history.
+	// Discovery alone can list search_documents on an entirely web-only turn.
+	const { mcpItems, toolCalls } = splitStoredToolCalls(message.toolCalls);
+
+	return (
+		toolCalls.length > 0 ||
+		mcpItems.some(
+			(item) =>
+				(item.type === 'mcp_call' || item.type === 'mcp_approval_request') && !isPicoWebCall(item)
+		)
+	);
 }
 
 /** Tool continuations render as one reply. Never offer another retry after a thorough request. */
@@ -294,14 +360,25 @@ export function documentSearchForAnswer(
 
 	if (!sources.size && !searches.length) return;
 
-	const mode = searches.some((s) => s.results.documents?.actual_depth === 'thorough')
+	// Mixed answers can only be retried locally. Never widen the tools available to a retry.
+	const source = searches.some((search) => search.results.documents) ? 'documents' : 'web';
+	const outcomes = searches.flatMap((search) => search.results[source] ?? []);
+	const mode = outcomes.some((s) => s.actual_depth === 'thorough')
 		? 'thorough'
-		: searches[0]?.results.documents?.actual_depth;
-	const canDeepen =
+		: outcomes[0]?.actual_depth;
+	const retrySource =
 		mode === 'quick' &&
-		searches.every(
-			(s) => s.results.documents?.can_deepen === true && s.requested_depth !== 'thorough'
-		);
+		(source === 'documents' || !turns.some(hasPrivateEvidence)) &&
+		outcomes.every((s) => s.can_deepen) &&
+		searches.every((s) => s.requested_depth !== 'thorough')
+			? source
+			: undefined;
+	const limited = searches.find((search) => search.results.web?.limited_by);
+	const webLimit = limited
+		? limited.requested_depth === 'thorough'
+			? 'thorough'
+			: 'standard'
+		: undefined;
 
-	return { canDeepen, mode, sources: [...sources.values()] };
+	return { mode, retrySource, sources: [...sources.values()], webLimit };
 }

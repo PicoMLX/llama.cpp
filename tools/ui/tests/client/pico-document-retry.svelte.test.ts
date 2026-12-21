@@ -1,6 +1,12 @@
-import { fileCitation, picoExtensions, searchResult } from '../fixtures/pico-search';
+import {
+	fileCitation,
+	picoExtensions,
+	searchResult,
+	urlCitation,
+	webResult
+} from '../fixtures/pico-search';
 import { IS_PICO_BUILD } from '$lib/constants/app.constants';
-import { MessageRole, MessageType, ReasoningEffort } from '$lib/enums';
+import { AttachmentType, MessageRole, MessageType, ReasoningEffort } from '$lib/enums';
 import { ChatService } from '$lib/services/chat.service';
 import { DatabaseService } from '$lib/services/database.service';
 import { localChatStore } from '$lib/services/local-chat-store';
@@ -35,7 +41,7 @@ describe.runIf(IS_PICO_BUILD)('Search deeper', () => {
 
 	beforeEach(() => {
 		serverStore.props = {
-			pico_extensions: picoExtensions,
+			pico_extensions: { search: { ...picoExtensions.search, sources: ['web', 'documents'] } },
 			server_name: 'Pico'
 		} as ApiLlamaCppServerProps;
 	});
@@ -84,12 +90,99 @@ describe.runIf(IS_PICO_BUILD)('Search deeper', () => {
 			expect(model).toBe(reply.model);
 			expect(request).toEqual({
 				...snapshot,
-				options: { searchDeeper: true, searchDepth: 'thorough', temperature: 0.2 }
+				options: { searchDeeper: 'documents', searchDepth: 'thorough', temperature: 0.2 }
 			});
 			expect(snapshot.options).toEqual({ searchDepth: 'auto', temperature: 0.2 });
 			expect(await DatabaseService.getConversationMessages(convId)).toContainEqual(
 				expect.objectContaining({ content: reply.content, id: reply.id })
 			);
+		});
+
+		it.each(['web', 'documents'] as const)(
+			'can retry only %s for a web-only or mixed answer',
+			async (source) => {
+				const stream = vi.spyOn(chatStore, 'streamChatCompletion').mockResolvedValue();
+				const item = conversationsStore.activeMessages[1];
+
+				item.picoSearch = webResult();
+				item.annotations = [urlCitation];
+				item.toolCalls = JSON.stringify([
+					{ tools: [{ name: 'search_documents' }], type: 'mcp_list_tools' },
+					{
+						id: 'approval',
+						name: 'search_web',
+						server_label: 'pico',
+						type: 'mcp_approval_request'
+					},
+					{ name: 'search_web', server_label: 'pico', type: 'mcp_call' }
+				]);
+
+				if (source === 'documents') {
+					item.picoSearch.results.documents = searchResult().results.documents;
+					item.annotations.unshift(fileCitation);
+				}
+
+				await chatStore.regenerateMessageWithBranching(reply.id, undefined, true);
+				expect(stream).toHaveBeenCalledOnce();
+				expect(stream.mock.calls[0][6]?.options).toMatchObject({
+					searchDeeper: source,
+					searchDepth: 'thorough'
+				});
+			}
+		);
+
+		it.each([
+			'earlier search',
+			'prior tool',
+			'interrupted approval',
+			'files',
+			'other server',
+			'mixed',
+			'thorough',
+			'limited',
+			'attachment'
+		])('never forces a web retry with %s', async (reason) => {
+			const create = vi.spyOn(DatabaseService, 'createMessageBranch');
+			const item = conversationsStore.activeMessages[1];
+
+			item.picoSearch = webResult();
+			item.annotations = [urlCitation];
+
+			if (reason === 'earlier search')
+				conversationsStore.activeMessages.unshift({ ...reply, id: 'earlier' });
+
+			if (reason === 'prior tool' || reason === 'interrupted approval')
+				conversationsStore.activeMessages.unshift({
+					...reply,
+					annotations: undefined,
+					id: 'earlier',
+					picoSearch: undefined,
+					toolCalls:
+						reason === 'prior tool'
+							? '[{"name":"search_documents","type":"mcp_call","server_label":"pico"}]'
+							: '[{"id":"approval","name":"files_write","type":"mcp_approval_request","server_label":"pico"}]'
+				});
+
+			if (reason === 'files')
+				item.toolCalls = '[{"name":"files_read","type":"mcp_call","server_label":"pico"}]';
+
+			if (reason === 'other server')
+				item.toolCalls = '[{"name":"search_web","type":"mcp_call","server_label":"third_party"}]';
+
+			if (reason === 'mixed')
+				item.picoSearch.results.documents = searchResult('thorough').results.documents;
+
+			if (reason === 'thorough') item.picoSearch.requested_depth = 'thorough';
+
+			if (reason === 'limited') item.picoSearch.results.web!.limited_by = 'request_budget';
+
+			if (reason === 'attachment')
+				conversationsStore.activeMessages[0].extra = [
+					{ content: 'private', name: 'private.txt', type: AttachmentType.TEXT }
+				];
+
+			await chatStore.regenerateMessageWithBranching(reply.id, undefined, true);
+			expect(create).not.toHaveBeenCalled();
 		});
 
 		it('branches from the start of a grouped answer with search results in a later turn', async () => {
@@ -182,6 +275,41 @@ describe.runIf(IS_PICO_BUILD)('Search deeper', () => {
 		);
 	});
 
+	it.each([true, false])(
+		'keeps the existing web approval policy, preapproved=%s',
+		async (preapproved) => {
+			const allowed_tools = ['search_web', 'search_documents', 'files_write'];
+			const require_approval = {
+				never: { tool_names: preapproved ? allowed_tools : ['search_documents'] }
+			};
+
+			vi.spyOn(toolsStore, 'fetchPicoTools').mockResolvedValue(true);
+			vi.spyOn(toolsStore, 'getPicoMcpTool').mockReturnValue({
+				allowed_tools,
+				require_approval,
+				server_label: 'pico',
+				server_url: '/mcp',
+				type: 'mcp'
+			});
+			const send = vi.spyOn(ChatService, 'sendMessage').mockResolvedValue();
+
+			await agenticStore.runAgenticFlow({
+				callbacks: {},
+				conversationId: convId,
+				messages: [question],
+				options: { searchDeeper: 'web', searchDepth: 'thorough' }
+			});
+			expect(send).toHaveBeenCalledOnce();
+			const options = send.mock.calls[0][1];
+
+			expect(options?.picoMcpTool?.allowed_tools).toEqual(['search_web']);
+			expect(options?.picoMcpTool?.require_approval).toEqual(
+				preapproved ? { never: { tool_names: ['search_web'] } } : undefined
+			);
+			expect(options?.tools).toBeUndefined();
+		}
+	);
+
 	it.each(['allowed', 'disabled', 'unexpected tool', 'cancelled'])(
 		'limits the retry to a permitted search (%s)',
 		async (state) => {
@@ -224,7 +352,7 @@ describe.runIf(IS_PICO_BUILD)('Search deeper', () => {
 				callbacks: { onError },
 				conversationId: convId,
 				messages: [question],
-				options: { onDocumentSearch, searchDeeper: true, searchDepth: 'thorough' },
+				options: { onDocumentSearch, searchDeeper: 'documents', searchDepth: 'thorough' },
 				signal: controller.signal
 			});
 

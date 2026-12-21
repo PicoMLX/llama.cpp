@@ -599,7 +599,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		return {
 			options: {
 				...this.getApiOptions(false),
-				...(IS_PICO_BUILD && serverStore.supportsDocumentSearch
+				...(IS_PICO_BUILD && serverStore.supportsSearchDepth
 					? { searchDepth: conversationsStore.preferences.getSearchDepth() }
 					: {})
 			},

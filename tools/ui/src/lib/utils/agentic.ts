@@ -67,14 +67,19 @@ function deriveSingleTurnSections(
 	}
 
 	// 2. Text content, cut where Pico's tool items appeared
+	let textOffset = 0;
+
 	for (const run of mcpItemRuns(message.content ?? '', mcpItems)) {
 		if (run.text.trim()) {
 			sections.push({
 				content: run.text,
 				messageId: message.id,
+				...(textOffset > 0 && { textOffset }),
 				type: AgenticSectionType.TEXT
 			});
 		}
+
+		textOffset += run.text.length;
 
 		if (run.items.some(isShownMcpItem)) {
 			sections.push({ content: '', mcpItems: run.items, type: AgenticSectionType.PICO_TOOLS });

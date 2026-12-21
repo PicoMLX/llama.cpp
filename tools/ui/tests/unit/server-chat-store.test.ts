@@ -2,7 +2,7 @@
 // conversations API: snake_case on the wire, client-made ids, writes to a chat
 // in call order, settings patched per key, and the tree kept by parents only.
 import { MockConversationsServer } from '../fixtures/mock-conversations-server';
-import { fileCitation, searchResult, urlCitation } from '../fixtures/pico-search';
+import { fileCitation, searchResult, urlCitation, webResult } from '../fixtures/pico-search';
 import { API_CONVERSATIONS, API_SCHEDULED_TASKS } from '$lib/constants';
 import { MessageRole, MessageType, ScheduledTaskKind } from '$lib/enums';
 import { DatabaseService } from '$lib/services/database.service';
@@ -184,10 +184,16 @@ describe('ServerChatStore records', () => {
 	it.each([true, false])(
 		'round trips canonical citations and negotiates search metadata only when supported (%s)',
 		async (negotiated) => {
-			vi.spyOn(serverStore, 'supportsDocumentSearch', 'get').mockReturnValue(negotiated);
+			vi.spyOn(serverStore, 'supportsSearchSource').mockReturnValue(negotiated);
 			const { conversation, user } = await chatWithMessage();
 			const annotations = [fileCitation, urlCitation];
 			const picoSearch = searchResult();
+
+			picoSearch.results.web = {
+				...webResult().results.web!,
+				can_deepen: false,
+				limited_by: 'request_budget'
+			};
 			const content = 'Two days.';
 			const assistant = await DatabaseService.createMessageBranch(
 				message(conversation.id, { annotations, content, picoSearch, role: MessageRole.ASSISTANT }),

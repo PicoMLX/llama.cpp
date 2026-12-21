@@ -1,4 +1,5 @@
 export type SearchDepth = 'auto' | 'quick' | 'thorough';
+export type SearchSource = 'documents' | 'web';
 
 export type Citation =
 	| { type: 'file_citation'; file_id: string; filename: string; index: number }
@@ -13,14 +14,19 @@ export interface CitationDetail {
 	section?: string;
 }
 
+export interface SearchOutcome {
+	actual_depth: Exclude<SearchDepth, 'auto'>;
+	can_deepen: boolean;
+	limited_by?: string;
+}
+
 export interface PicoSearch {
 	requested_depth?: SearchDepth;
 	results: {
-		documents?: {
-			actual_depth: Exclude<SearchDepth, 'auto'>;
-			can_deepen: boolean;
-			limited_by?: string;
-			citation_details: CitationDetail[];
+		documents?: SearchOutcome & { citation_details: CitationDetail[] };
+		web?: SearchOutcome & {
+			search_requests: number;
+			page_requests: number;
 		};
 	};
 }

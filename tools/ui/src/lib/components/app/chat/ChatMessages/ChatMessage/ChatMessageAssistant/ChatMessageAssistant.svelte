@@ -27,7 +27,7 @@
 	} from '$lib/stores';
 	import { modelLoadProgressText } from '$lib/utils';
 	import { hasAgenticContent } from '$lib/utils';
-	import { documentSearchForAnswer } from '$lib/utils/pico-document-search';
+	import { documentSearchForAnswer, hasPrivateEvidence } from '$lib/utils/pico-document-search';
 
 	interface Props {
 		class?: string;
@@ -122,15 +122,23 @@
 			? documentSearchForAnswer(message, toolMessages)
 			: undefined
 	);
-	const canSearchDeeper = $derived(
-		documentSearch?.canDeepen &&
-			serverStore.supportsDocumentSearch &&
-			conversationsStore.preferences.canSearchDocuments() &&
-			conversationsStore.activeMessages.some(
-				(parent) =>
-					parent.id === message.parent && parent.role === MessageRole.USER && !parent.isSynthetic
-			)
-	);
+	const canSearchDeeper = $derived.by(() => {
+		const source = documentSearch?.retrySource;
+
+		if (
+			!source ||
+			!serverStore.supportsSearchSource(source) ||
+			!conversationsStore.preferences.canSearch(source)
+		)
+			return false;
+
+		const path = conversationsStore.activeMessages;
+		const parent = path.findIndex(
+			(item) => item.id === message.parent && item.role === MessageRole.USER && !item.isSynthetic
+		);
+
+		return parent >= 0 && (source !== 'web' || !path.slice(0, parent + 1).some(hasPrivateEvidence));
+	});
 
 	// during a router auto-load the message has no model yet: target the model frozen in the
 	// persisted stream state (survives a reload), then fall back to the dropdown selection
@@ -311,7 +319,7 @@
 		</ChatMessageContextMenu>
 	{/if}
 
-	{#if documentSearch && (documentSearch.sources.length || canSearchDeeper || documentSearch.mode === 'thorough')}
+	{#if documentSearch && (documentSearch.sources.length || canSearchDeeper || documentSearch.mode === 'thorough' || documentSearch.webLimit)}
 		{#key message.id}
 			<PicoDocumentReferences
 				busy={isCurrentlyLoading ||

@@ -8,6 +8,7 @@
 
 import { ServerRole } from '$lib/enums';
 import { PropsService } from '$lib/services/props.service';
+import type { SearchSource } from '$lib/types/pico-document-search';
 import { ApiError } from '$lib/utils';
 
 const LOADING_RETRY_INTERVAL_MS = 1000;
@@ -48,20 +49,6 @@ class ServerStore {
 		return this.role === ServerRole.ROUTER;
 	}
 
-	get supportsDocumentSearch(): boolean {
-		const search = this.props?.pico_extensions?.search;
-
-		return (
-			this.isPicoServer &&
-			search?.version === 1 &&
-			search.default_depth === 'auto' &&
-			Array.isArray(search.sources) &&
-			search.sources.includes('documents') &&
-			Array.isArray(search.depths) &&
-			['auto', 'quick', 'thorough'].every((depth) => search.depths.includes(depth))
-		);
-	}
-
 	get supportsModelDownloads(): boolean {
 		return !this.isPicoServer;
 	}
@@ -72,6 +59,10 @@ class ServerStore {
 
 	get supportsModelStatusEvents(): boolean {
 		return !this.isPicoServer;
+	}
+
+	get supportsSearchDepth(): boolean {
+		return this.supportsSearchSource('documents') || this.supportsSearchSource('web');
 	}
 
 	get uiSettings(): Record<string, string | number | boolean> | undefined {
@@ -147,6 +138,20 @@ class ServerStore {
 		} catch {
 			return this.defaultSystemPrompt;
 		}
+	}
+
+	supportsSearchSource(source: SearchSource): boolean {
+		const search = this.props?.pico_extensions?.search;
+
+		return (
+			this.isPicoServer &&
+			search?.version === 1 &&
+			search.default_depth === 'auto' &&
+			Array.isArray(search.sources) &&
+			search.sources.includes(source) &&
+			Array.isArray(search.depths) &&
+			['auto', 'quick', 'thorough'].every((depth) => search.depths.includes(depth))
+		);
 	}
 
 	private clearRetryTimer(): void {
