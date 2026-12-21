@@ -32,6 +32,11 @@
 	const currentConfig = settingsStore.config;
 
 	const chatActions: ChatMessageActions = {
+		confirmSearch: async (message, decision) => {
+			await chatStore.confirmSearch(message, decision);
+			refreshAllMessages();
+		},
+
 		continueAssistantMessage: async (message: DatabaseMessage) => {
 			await chatStore.continueAssistantMessage(message.id);
 			refreshAllMessages();

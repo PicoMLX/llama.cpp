@@ -289,7 +289,11 @@ const server = http.createServer(async (request, response) => {
 			const deep = record.body.pico_search_depth === 'thorough';
 			const web = searchSource === 'web';
 
-			assert.equal(request.headers['x-pico-extensions'], 'search-v1');
+			// The first turn offers both preapproved searches. A deeper retry offers only one.
+			assert.equal(
+				request.headers['x-pico-extensions'],
+				deep ? 'search-v1' : 'search-v1, search-confirmation-v1'
+			);
 			const file_id = deep ? 'team' : 'staff';
 			const search = {
 				requested_depth: record.body.pico_search_depth,
@@ -936,6 +940,88 @@ async function assertSearchDepth(browser, source) {
 	}
 }
 
+async function assertSearchConfirmation(browser, action) {
+	const context = await browser.newContext();
+	const page = await context.newPage();
+	const id = 'ad530045-ba1f-460d-8e4b-52c1b90bad6b';
+	const suggested = 'Eurostar bicycle policy';
+	const query = 'Eurostar bicycle size limit';
+	const search = action === 'search';
+	const turns = [];
+
+	searchSource = 'documents';
+	try {
+		page.on('pageerror', (error) => pageErrors.push(String(error)));
+		await page.route('**/v1/responses', async (route) => {
+			const request = route.request();
+			const body = request.postDataJSON();
+
+			if (!body.pico_search_depth) return route.continue();
+
+			assert.equal(request.headers()['x-pico-extensions'], 'search-v1, search-confirmation-v1');
+			turns.push(body);
+			const first = turns.length === 1;
+			const text = first
+				? 'Please specify what to search the web for, or use documents only.'
+				: 'Here is the answer.';
+			const response = {
+				output: [{ content: [{ text, type: 'output_text' }], role: 'assistant', type: 'message' }],
+				...(first && {
+					pico_search_confirmation: {
+						expires_at: Math.floor(Date.now() / 1000) + 600,
+						id,
+						...(search && { suggested_query: suggested })
+					}
+				}),
+				status: 'completed'
+			};
+			const completed = { response, type: 'response.completed' };
+
+			return route.fulfill({
+				body: 'data: ' + JSON.stringify(completed) + '\n\ndata: [DONE]\n\n',
+				contentType: 'text/event-stream'
+			});
+		});
+		await page.goto(`${origin}/#?apikey=${token}`, { waitUntil: 'networkidle' });
+		await page
+			.locator('textarea:visible,[contenteditable="true"]:visible')
+			.first()
+			.fill('Compare our travel policy with Eurostar bicycle restrictions.');
+		await page.getByRole('button', { exact: true, name: 'Send' }).click();
+
+		const input = page.getByRole('textbox', { name: 'Search the web for this?' });
+		const submit = page.getByRole('button', { name: 'Search and continue' });
+
+		await expect(input).toHaveValue(search ? suggested : '');
+
+		if (!search) await expect(submit).toBeDisabled();
+
+		await input.fill(search ? query : 'Private detail');
+		assert.equal(turns.length, 1);
+
+		await (search ? submit : page.getByRole('button', { name: 'Documents only' })).click();
+		await expect(page.getByText('Here is the answer.', { exact: true })).toBeVisible();
+		assert.equal(turns.length, 2);
+		assert.deepEqual(
+			turns[1].pico_search_confirmation,
+			search ? { action, id, query } : { action, id }
+		);
+		assert.deepEqual(turns[1].input, turns[0].input);
+		assert.equal(turns[1].pico_search_depth, turns[0].pico_search_depth);
+		await expect(input).toHaveCount(0);
+		await page.getByRole('button', { name: 'Previous version' }).click();
+		await expect(
+			page.getByText('Please specify what to search the web for, or use documents only.', {
+				exact: true
+			})
+		).toBeVisible();
+		await expect(input).toHaveCount(0);
+	} finally {
+		searchSource = undefined;
+		await context.close();
+	}
+}
+
 let browser;
 
 try {
@@ -1126,6 +1212,8 @@ try {
 
 	await assertSearchDepth(browser, 'documents');
 	await assertSearchDepth(browser, 'web');
+	await assertSearchConfirmation(browser, 'search');
+	await assertSearchConfirmation(browser, 'documents_only');
 	mode = 'router';
 	const context = await browser.newContext({ viewport: { height: 1000, width: 1440 } });
 	const page = await context.newPage();
@@ -1186,7 +1274,7 @@ try {
 	assert.deepEqual(pageErrors, []);
 	assert.deepEqual(missingAssets, []);
 	console.log(
-		`Pico packaged UI smoke passed (${lanHTTP ? 'LAN HTTP' : 'loopback'}): assets, Pico badge, Pico UX, mobile navigation and attachments, saved-profile migration, settings autosave, access validation, invite authentication, recording notice, Responses with request ids, document and web search depth and citations, first-model downloads, dashboard access and navigation, model lifecycle.`
+		`Pico packaged UI smoke passed (${lanHTTP ? 'LAN HTTP' : 'loopback'}): assets, Pico badge, Pico UX, mobile navigation and attachments, saved-profile migration, settings autosave, access validation, invite authentication, recording notice, Responses with request ids, document and web search depth, citations, private query confirmation, first-model downloads, dashboard access and navigation, model lifecycle.`
 	);
 } finally {
 	const serverClosed = new Promise((done) => server.close(done));

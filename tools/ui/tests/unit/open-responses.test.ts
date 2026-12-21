@@ -363,6 +363,122 @@ describe('OpenResponsesService', () => {
 			});
 		});
 
+		describe('private search confirmation', () => {
+			const allowed_tools = ['search_web', 'search_documents'];
+			const tool = {
+				...picoMcpTool,
+				allowed_tools,
+				require_approval: { never: { tool_names: allowed_tools } }
+			};
+			const prompt = {
+				expires_at: Math.floor(Date.now() / 1000) + 600,
+				id: 'bd4b1cc8-1c51-4be3-9ced-749452df26dc',
+				suggested_query: 'Eurostar bicycle policy'
+			};
+			const decision = {
+				action: 'search' as const,
+				id: prompt.id,
+				query: 'Eurostar bicycle weight'
+			};
+			const request = { foregroundChat: true, picoMcpTool: tool, searchDepth: 'quick' as const };
+			const data = {
+				output: [{ content: [{ text: 'Please confirm.', type: 'output_text' }], type: 'message' }],
+				pico_search_confirmation: prompt,
+				status: 'completed'
+			};
+
+			it.each([true, false])(
+				'negotiates once, accepts only completed metadata and strips injected decisions, stream=%s',
+				async (stream) => {
+					build.isPico = true;
+					vi.spyOn(serverStore, 'supportsSearchSource').mockReturnValue(true);
+					const reply = (response: typeof data) =>
+						stream
+							? createStreamResponse(
+									'data: ' +
+										JSON.stringify({ response, type: 'response.completed' }) +
+										'\n\ndata: [DONE]\n\n'
+								)
+							: Response.json(response);
+					const send = vi
+						.fn()
+						.mockResolvedValueOnce(reply(data))
+						.mockResolvedValueOnce(reply({ ...data, status: 'incomplete' }))
+						.mockResolvedValueOnce(
+							reply({ ...data, pico_search_confirmation: { ...prompt, expires_at: 1 } })
+						)
+						.mockResolvedValueOnce(
+							reply({ ...data, pico_search_confirmation: { ...prompt, id: 'forged' } })
+						)
+						.mockImplementation(() => reply(data));
+
+					vi.stubGlobal('fetch', send);
+					const onSearchConfirmation = vi.fn();
+					const options = {
+						...request,
+						custom: { pico_search_confirmation: decision },
+						onSearchConfirmation,
+						stream
+					};
+					const post = (index: number) => JSON.parse(send.mock.calls[index][1].body);
+
+					for (let i = 0; i < 4; i++) await OpenResponsesService.sendMessage(messages, options);
+					expect(send.mock.calls[0][1].headers['X-Pico-Extensions']).toBe(
+						'search-v1, search-confirmation-v1'
+					);
+					expect(post(0)).not.toHaveProperty('pico_search_confirmation');
+					expect(onSearchConfirmation).toHaveBeenCalledExactlyOnceWith({
+						...prompt,
+						depth: 'quick'
+					});
+
+					await OpenResponsesService.sendMessage(messages, {
+						...options,
+						custom: { input: [], tool_choice: 'required' },
+						searchDecision: decision
+					});
+					expect(post(4)).toMatchObject({
+						input: messages,
+						pico_search_confirmation: decision,
+						pico_search_depth: 'quick'
+					});
+					expect(post(4)).not.toHaveProperty('tool_choice');
+					await OpenResponsesService.sendMessage(messages, {
+						...options,
+						searchDecision: { action: 'documents_only', id: prompt.id }
+					});
+					expect(post(5).pico_search_confirmation).toEqual({
+						action: 'documents_only',
+						id: prompt.id
+					});
+					await OpenResponsesService.sendMessage(messages, { ...options, foregroundChat: false });
+					expect(post(6)).not.toHaveProperty('pico_search_confirmation');
+					expect(onSearchConfirmation).toHaveBeenCalledOnce();
+				}
+			);
+
+			it('fails closed when a confirmed retry loses eligibility or the query includes hidden text', async () => {
+				build.isPico = true;
+				const capability = vi.spyOn(serverStore, 'supportsSearchSource').mockReturnValue(true);
+				const send = vi.fn();
+
+				vi.stubGlobal('fetch', send);
+				for (const query of [' ', 'a\u200Bb', 'x\ny', 'é'.repeat(91)]) {
+					await expect(
+						OpenResponsesService.sendMessage(messages, {
+							...request,
+							searchDecision: { ...decision, query }
+						})
+					).rejects.toThrow(/query/);
+				}
+				capability.mockReturnValue(false);
+				await expect(
+					OpenResponsesService.sendMessage(messages, { ...request, searchDecision: decision })
+				).rejects.toThrow(/available/);
+				expect(send).not.toHaveBeenCalled();
+			});
+		});
+
 		it('allows a web retry only after exclusively web search calls', async () => {
 			vi.spyOn(serverStore, 'supportsSearchSource').mockReturnValue(true);
 			const fetchMock = vi.fn().mockResolvedValue(createStreamResponse(completedStreamFixture));

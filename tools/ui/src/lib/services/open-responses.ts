@@ -33,6 +33,12 @@ import {
 	SEARCH_EXTENSION,
 	SEARCH_TOOLS
 } from '$lib/utils/pico-document-search';
+import {
+	CONFIRMATION_EXTENSION,
+	hasMixedSearchPermission,
+	parseSearchConfirmation,
+	validPublicQuery
+} from '$lib/utils/pico-search-confirmation';
 import { isMcpItem, mcpItemRuns, picoMcpUrl, splitStoredToolCalls } from '$lib/utils/pico-tools';
 import { createReasoningTiming } from '$lib/utils/reasoning-timing';
 
@@ -489,7 +495,7 @@ export class OpenResponsesService {
 		if (requestTools.length > 0) requestBody.tools = requestTools;
 
 		// A one-shot search must not inherit custom tool, input or tool_choice overrides.
-		if (custom && !options.searchDeeper) {
+		if (custom && !options.searchDeeper && !options.searchDecision) {
 			try {
 				const customParams = typeof custom === 'string' ? JSON.parse(custom) : custom;
 
@@ -499,7 +505,10 @@ export class OpenResponsesService {
 			}
 		}
 
-		const allowed = supportsSearch ? picoRequestTool(requestBody.tools)?.allowed_tools : undefined;
+		// Custom parameters can never stand in for the user's explicit decision.
+		delete requestBody.pico_search_confirmation;
+		const localTool = supportsSearch ? picoRequestTool(requestBody.tools) : undefined;
+		const allowed = localTool?.allowed_tools;
 		const offersSearch =
 			Array.isArray(allowed) &&
 			(['documents', 'web'] as const).some(
@@ -515,6 +524,35 @@ export class OpenResponsesService {
 		if (requestedDepth) requestBody.pico_search_depth = requestedDepth;
 		else delete requestBody.pico_search_depth;
 
+		const decision = options.searchDecision;
+		const last = input.at(-1);
+		const confirmationEnabled =
+			IS_PICO_BUILD &&
+			options.foregroundChat &&
+			requestedDepth &&
+			!options.searchDeeper &&
+			!continueFinalMessage &&
+			requestBody.input === input &&
+			last &&
+			'role' in last &&
+			last.role === 'user' &&
+			serverStore.supportsSearchSource('web') &&
+			serverStore.supportsSearchSource('documents') &&
+			Object.is(localTool, picoTool) &&
+			hasMixedSearchPermission(picoTool);
+
+		if (confirmationEnabled && (options.onSearchConfirmation || decision))
+			headers[HEADERS.X_PICO_EXTENSIONS_HEADER] = SEARCH_EXTENSION + ', ' + CONFIRMATION_EXTENSION;
+
+		const receiveConfirmation = (response: unknown) => {
+			if (!confirmationEnabled || !requestedDepth || decision || !options.onSearchConfirmation)
+				return;
+
+			const confirmation = parseSearchConfirmation(response, requestedDepth);
+
+			if (confirmation) options.onSearchConfirmation(confirmation);
+		};
+
 		if (serverStore.isPicoServer && !serverStore.supportsModelSelection) {
 			requestBody.model = modelsStore.activeModelId ?? undefined;
 		}
@@ -529,6 +567,24 @@ export class OpenResponsesService {
 			);
 
 		try {
+			if (decision) {
+				if (
+					!confirmationEnabled ||
+					requestTools.length !== 1 ||
+					picoTool?.allowed_tools.length !== 2
+				)
+					throw new Error(
+						'This search is no longer available. Regenerate the answer to try again.'
+					);
+
+				const { action, id } = decision;
+
+				if (action === 'documents_only') requestBody.pico_search_confirmation = { action, id };
+				else if (action === 'search' && validPublicQuery(decision.query))
+					requestBody.pico_search_confirmation = { action, id, query: decision.query.trim() };
+				else throw new Error('Enter a short, single-line public search query.');
+			}
+
 			if (options.searchDeeper) {
 				const retryTool = SEARCH_TOOLS[options.searchDeeper];
 
@@ -595,7 +651,8 @@ export class OpenResponsesService {
 					onReasoningEnd,
 					receiveMcpItems,
 					options.onDocumentSearch,
-					requestedDepth
+					requestedDepth,
+					receiveConfirmation
 				);
 
 				return;
@@ -609,7 +666,8 @@ export class OpenResponsesService {
 					onTimings,
 					receiveMcpItems,
 					options.onDocumentSearch,
-					requestedDepth
+					requestedDepth,
+					receiveConfirmation
 				);
 
 				return result;
@@ -983,7 +1041,8 @@ export class OpenResponsesService {
 		onTimings?: (timings?: ChatMessageTimings, promptProgress?: ChatMessagePromptProgress) => void,
 		onMcpItems?: (items: ResponsesMcpItem[]) => void,
 		onDocumentSearch?: SettingsChatServiceOptions['onDocumentSearch'],
-		requestedDepth?: SettingsChatServiceOptions['searchDepth']
+		requestedDepth?: SettingsChatServiceOptions['searchDepth'],
+		receiveConfirmation?: (response: unknown) => void
 	): Promise<string> {
 		try {
 			const responseText = await response.text();
@@ -1115,6 +1174,8 @@ export class OpenResponsesService {
 
 			if (search && (!data.status || data.status === 'completed')) onDocumentSearch?.(search);
 
+			if (!serializedToolCalls && !search) receiveConfirmation?.(data);
+
 			onComplete?.(
 				content,
 				reasoningContent || undefined,
@@ -1153,7 +1214,8 @@ export class OpenResponsesService {
 		onReasoningEnd?: () => void,
 		onMcpItems?: (items: ResponsesMcpItem[]) => void,
 		onDocumentSearch?: SettingsChatServiceOptions['onDocumentSearch'],
-		requestedDepth?: SettingsChatServiceOptions['searchDepth']
+		requestedDepth?: SettingsChatServiceOptions['searchDepth'],
+		receiveConfirmation?: (response: unknown) => void
 	): Promise<void> {
 		const reader = response.body?.getReader();
 
@@ -1668,6 +1730,7 @@ export class OpenResponsesService {
 			const serializedToolCalls = pendingToolCalls === '[]' ? undefined : pendingToolCalls;
 
 			if (search) onDocumentSearch?.(search);
+			else if (!serializedToolCalls) receiveConfirmation?.(terminalResponse);
 
 			onComplete?.(
 				aggregatedContent,

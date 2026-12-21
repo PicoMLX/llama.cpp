@@ -69,6 +69,102 @@ describe.runIf(IS_PICO_BUILD)('Search deeper', () => {
 			await DatabaseService.bulkDeleteConversations([convId]);
 		});
 
+		it.each(['search', 'documents_only'] as const)(
+			'continues the original question just once with %s, without saving the confirmation',
+			async (action) => {
+				const prompt = {
+					expires_at: Math.floor(Date.now() / 1000) + 600,
+					id: crypto.randomUUID(),
+					suggested_query: 'Public hours'
+				};
+				const decision =
+					action === 'search'
+						? { action, id: prompt.id, query: 'Edited public query' }
+						: { action, id: prompt.id };
+				const names = ['search_web', 'search_documents', 'files_write'];
+
+				vi.spyOn(toolsStore, 'fetchPicoTools').mockResolvedValue(true);
+				vi.spyOn(toolsStore, 'fetchStoredChatTools').mockResolvedValue();
+				vi.spyOn(toolsStore, 'getPicoMcpTool').mockReturnValue({
+					allowed_tools: names,
+					require_approval: { never: { tool_names: names } },
+					server_label: 'pico',
+					server_url: '/mcp',
+					type: 'mcp'
+				});
+				const requests: Record<string, unknown>[] = [];
+
+				vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+					if (!String(url).endsWith('/responses')) return Response.json({});
+
+					requests.push(JSON.parse(String(init?.body)));
+					const first = requests.length === 1;
+					const response = {
+						output: [
+							{
+								content: [{ text: first ? 'Please confirm.' : 'The answer.', type: 'output_text' }],
+								type: 'message'
+							}
+						],
+						...(first && { pico_search_confirmation: prompt }),
+						status: 'completed'
+					};
+
+					return new Response(
+						'data: ' +
+							JSON.stringify({ response, type: 'response.completed' }) +
+							'\n\ndata: [DONE]\n\n'
+					);
+				});
+
+				const snapshot = chatStore.getRequestSnapshot();
+
+				snapshot.options.searchDepth = 'quick';
+				await chatStore.streamChatCompletion(
+					[question],
+					reply,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					snapshot
+				);
+				const message = conversationsStore.activeMessages[1];
+
+				expect(message.content).toBe('Please confirm.');
+				expect(chatStore.getSearchConfirmation(message)?.confirmation).toEqual({
+					...prompt,
+					depth: 'quick'
+				});
+				expect(requests).toHaveLength(1);
+
+				await chatStore.confirmSearch({ ...message, content: 'Edited' }, decision);
+				await chatStore.confirmSearch(message, { ...decision, id: crypto.randomUUID() });
+				expect(requests).toHaveLength(1);
+
+				await Promise.all([
+					chatStore.confirmSearch(message, decision),
+					chatStore.confirmSearch(message, decision)
+				]);
+				expect(requests).toHaveLength(2);
+				expect(requests[1]).toMatchObject({
+					input: requests[0].input,
+					pico_search_confirmation: decision,
+					pico_search_depth: 'quick',
+					tools: [{ allowed_tools: ['search_documents', 'search_web'] }]
+				});
+				expect(chatStore.getSearchConfirmation(message)).toBeUndefined();
+				expect(conversationsStore.activeMessages.map((m) => m.content)).toEqual([
+					question.content,
+					'The answer.'
+				]);
+				const stored = JSON.stringify(await DatabaseService.getConversationMessages(convId));
+
+				for (const value of [prompt.id, prompt.suggested_query, 'Edited public query'])
+					expect(stored).not.toContain(value);
+			}
+		);
+
 		it('branches at the question and overrides only this request', async () => {
 			const snapshot = {
 				options: { searchDepth: 'auto', temperature: 0.2 },
@@ -273,6 +369,32 @@ describe.runIf(IS_PICO_BUILD)('Search deeper', () => {
 					);
 			}
 		);
+	});
+
+	it('never falls back to ordinary generation if search permissions changed', async () => {
+		vi.spyOn(toolsStore, 'fetchPicoTools').mockResolvedValue(true);
+		vi.spyOn(toolsStore, 'fetchStoredChatTools').mockResolvedValue();
+		vi.spyOn(toolsStore, 'getPicoMcpTool').mockReturnValue({
+			allowed_tools: ['search_web', 'search_documents'],
+			require_approval: { never: { tool_names: ['search_documents'] } },
+			server_label: 'pico',
+			server_url: '/mcp',
+			type: 'mcp'
+		});
+		const send = vi.spyOn(ChatService, 'sendMessage');
+		const onError = vi.fn();
+		const result = await agenticStore.runAgenticFlow({
+			callbacks: { onError },
+			conversationId: convId,
+			messages: [question],
+			options: {
+				searchDecision: { action: 'search', id: crypto.randomUUID(), query: 'Public hours' }
+			}
+		});
+
+		expect(result.handled).toBe(true);
+		expect(onError).toHaveBeenCalledOnce();
+		expect(send).not.toHaveBeenCalled();
 	});
 
 	it.each([true, false])(
