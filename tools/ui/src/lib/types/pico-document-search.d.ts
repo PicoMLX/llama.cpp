@@ -20,6 +20,18 @@ export interface SearchOutcome {
 	limited_by?: string;
 }
 
+/** Ephemeral Responses metadata. Never part of AnswerReferences or saved conversation items. */
+export interface SearchConfirmation {
+	id: string;
+	expires_at: number;
+	suggested_query?: string;
+	depth: SearchDepth;
+}
+
+export type SearchDecision =
+	| { id: string; action: 'search'; query: string }
+	| { id: string; action: 'documents_only' };
+
 export interface PicoSearch {
 	requested_depth?: SearchDepth;
 	results: {

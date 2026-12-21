@@ -347,6 +347,64 @@ describe.runIf(IS_PICO_BUILD)('Pico response footer', () => {
 		}
 	);
 
+	it('shows an editable public query only for live metadata and waits for an explicit choice', async () => {
+		const assistant = { ...message(), content: 'Search the web for this?' };
+		const confirmation = {
+			depth: 'auto' as const,
+			expires_at: Math.floor(Date.now() / 1000) + 600,
+			id: crypto.randomUUID(),
+			suggested_query: 'Eurostar bicycle policy'
+		};
+
+		activate(assistant);
+		serverStore.props = {
+			pico_extensions: { search: { ...picoExtensions.search, sources: ['documents', 'web'] } },
+			server_name: 'Pico'
+		} as ApiLlamaCppServerProps;
+		vi.spyOn(conversationsStore.preferences, 'canSearch').mockReturnValue(true);
+		const choose = vi.fn();
+		const screen = render(PicoMessageFooterHarness, {
+			chatActions: { ...actions(), confirmSearch: choose },
+			isLastAssistantMessage: true,
+			message: assistant
+		});
+		const submit = screen.getByRole('button', { name: 'Search and continue' });
+
+		await expect.element(submit).not.toBeInTheDocument();
+
+		vi.spyOn(chatStore, 'getSearchConfirmation').mockReturnValue({
+			answer: assistant.content,
+			confirmation,
+			messageId: assistant.id,
+			question: 'My question'
+		});
+		await screen.rerender({ message: { ...assistant } });
+
+		const field = screen.getByRole('textbox', { name: 'Search the web for this?' });
+
+		await expect.element(field).toHaveValue(confirmation.suggested_query);
+		await field.fill('a\u200Bb');
+		await expect.element(submit).toBeDisabled();
+		await field.fill('   ');
+		await expect.element(submit).toBeDisabled();
+		await field.fill('  Eurostar luggage rules  ');
+		expect(choose).not.toHaveBeenCalled();
+		await submit.click();
+		expect(choose).toHaveBeenCalledExactlyOnceWith(assistant, {
+			action: 'search',
+			id: confirmation.id,
+			query: 'Eurostar luggage rules'
+		});
+		await field.fill('Private label');
+		await screen.getByRole('button', { name: 'Documents only' }).click();
+		expect(choose).toHaveBeenLastCalledWith(assistant, {
+			action: 'documents_only',
+			id: confirmation.id
+		});
+		await screen.rerender({ isLastAssistantMessage: false });
+		await expect.element(submit).not.toBeInTheDocument();
+	});
+
 	it('shows only cited documents and retries a completed quick answer once with thorough search', async () => {
 		const chatActions = actions();
 		const user = message(MessageRole.USER);

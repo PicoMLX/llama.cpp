@@ -29,6 +29,7 @@ import type {
 	ErrorDialogState
 } from '$lib/types';
 import type { AgenticToolPolicy } from '$lib/types/agentic';
+import type { SearchDecision, SearchDepth } from '$lib/types/pico-document-search';
 import {
 	classifyContinueIntent,
 	errorCode,
@@ -681,7 +682,8 @@ export class ChatMessageFlows {
 	async regenerateMessageWithBranching(
 		messageId: string,
 		modelOverride?: string,
-		searchDeeper = false
+		searchDeeper = false,
+		confirmed?: { decision: SearchDecision; depth: SearchDepth; question: string }
 	): Promise<void> {
 		const activeConv = conversationsStore.activeConversation;
 
@@ -711,12 +713,21 @@ export class ChatMessageFlows {
 		const selectedNode = activeConv.currNode;
 		const abortController = this.host.getOrCreateAbortController(convId);
 		const snapshot = this.host.getRequestSnapshot();
-		const requestSnapshot: ChatRequestSnapshot = retrySource
+		const requestSnapshot: ChatRequestSnapshot = confirmed
 			? {
 					...snapshot,
-					options: { ...snapshot.options, searchDeeper: retrySource, searchDepth: 'thorough' }
+					options: {
+						...snapshot.options,
+						searchDecision: confirmed.decision,
+						searchDepth: confirmed.depth
+					}
 				}
-			: snapshot;
+			: retrySource
+				? {
+						...snapshot,
+						options: { ...snapshot.options, searchDeeper: retrySource, searchDepth: 'thorough' }
+					}
+				: snapshot;
 		const modelToUse =
 			modelOverride || msg.model || (requestSnapshot.options.model as string | undefined);
 
@@ -734,7 +745,12 @@ export class ChatMessageFlows {
 
 			if (
 				!parentMessage ||
-				(searchDeeper && (parentMessage.role !== MessageRole.USER || parentMessage.isSynthetic))
+				((searchDeeper || confirmed) &&
+					(parentMessage.role !== MessageRole.USER || parentMessage.isSynthetic)) ||
+				(confirmed &&
+					(parentMessage.content !== confirmed.question ||
+						conversationsStore.activeConversation?.id !== convId ||
+						conversationsStore.activeMessages.at(-1)?.id !== messageId))
 			)
 				return;
 

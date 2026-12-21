@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PicoDocumentReferences from '../../PicoDocumentReferences.svelte';
+	import PicoSearchConfirmation from '../../PicoSearchConfirmation.svelte';
 	import { Forward } from '@lucide/svelte';
 	import {
 		ChatMessageActionIcons,
@@ -25,6 +26,7 @@
 		serverStore,
 		settingsStore
 	} from '$lib/stores';
+	import type { ChatMessageActions } from '$lib/types';
 	import { modelLoadProgressText } from '$lib/utils';
 	import { hasAgenticContent } from '$lib/utils';
 	import { documentSearchForAnswer, hasPrivateEvidence } from '$lib/utils/pico-document-search';
@@ -34,6 +36,7 @@
 		isLastAssistantMessage?: boolean;
 		message: DatabaseMessage;
 		toolMessages?: DatabaseMessage[];
+		onConfirmSearch?: ChatMessageActions['confirmSearch'];
 		onContinue?: () => void;
 		onRegenerate: (modelOverride?: string, searchDeeper?: boolean) => void;
 		textareaElement?: HTMLTextAreaElement;
@@ -43,6 +46,7 @@
 		class: className = '',
 		isLastAssistantMessage = false,
 		message,
+		onConfirmSearch,
 		onContinue,
 		onRegenerate,
 		textareaElement = $bindable(),
@@ -111,6 +115,23 @@
 	);
 	let hasDecodedOutput = $derived(
 		Boolean(message.content || message.reasoningContent) || isAgentic
+	);
+
+	const searchConfirmation = $derived(
+		IS_PICO_BUILD &&
+			isLastAssistantMessage &&
+			!isResponseGenerating &&
+			!isActivelyProcessing &&
+			!showRawOutput &&
+			!editCtx.isEditing &&
+			!message.crossChat &&
+			!message.scheduledTask &&
+			serverStore.supportsSearchSource('web') &&
+			serverStore.supportsSearchSource('documents') &&
+			conversationsStore.preferences.canSearch('web') &&
+			conversationsStore.preferences.canSearch('documents')
+			? chatStore.getSearchConfirmation(message)?.confirmation
+			: undefined
 	);
 
 	const documentSearch = $derived(
@@ -317,6 +338,15 @@
 				/>
 			{/if}
 		</ChatMessageContextMenu>
+	{/if}
+
+	{#if searchConfirmation && onConfirmSearch}
+		{#key searchConfirmation.id}
+			<PicoSearchConfirmation
+				confirmation={searchConfirmation}
+				onDecision={(choice) => onConfirmSearch?.(message, choice)}
+			/>
+		{/key}
 	{/if}
 
 	{#if documentSearch && (documentSearch.sources.length || canSearchDeeper || documentSearch.mode === 'thorough' || documentSearch.webLimit)}

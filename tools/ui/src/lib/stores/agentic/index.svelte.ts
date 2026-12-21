@@ -93,6 +93,7 @@ import {
 } from '$lib/utils';
 import { type DirectRelay, matchesDirectRelay } from '$lib/utils/cross-chat';
 import { SEARCH_TOOLS } from '$lib/utils/pico-document-search';
+import { hasMixedSearchPermission } from '$lib/utils/pico-search-confirmation';
 import { SvelteMap } from 'svelte/reactivity';
 import { toast } from 'svelte-sonner';
 
@@ -352,16 +353,33 @@ class AgenticStore {
 
 		const agenticConfig = this.getConfig(settingsStore.config);
 		const searchDeeper = options.searchDeeper;
-		// A deeper answer must not repeat actions from the original request.
-		const toolEntries = searchDeeper
-			? new Map<string, ToolEntry>()
-			: await this.toolsFor(toolPolicy);
+		// Neither a deeper answer nor an approved query may repeat other actions.
+		const searchOnly = searchDeeper || options.searchDecision;
+		const toolEntries = searchOnly ? new Map<string, ToolEntry>() : await this.toolsFor(toolPolicy);
 
 		let picoMcpTool = await this.picoToolFor(toolPolicy, options.storedChat?.conversationId);
 
-		if (searchDeeper) {
-			if (signal?.aborted) return { handled: true };
+		if (searchOnly && signal?.aborted) return { handled: true };
 
+		if (options.searchDecision) {
+			if (!hasMixedSearchPermission(picoMcpTool)) {
+				const error = new Error(
+					'This search is no longer available. Regenerate the answer to try again.'
+				);
+
+				await callbacks.onError?.(error);
+
+				return { error, handled: true };
+			}
+
+			const searches = Object.values(SEARCH_TOOLS);
+
+			picoMcpTool = {
+				...picoMcpTool,
+				allowed_tools: searches,
+				require_approval: { never: { tool_names: searches } }
+			};
+		} else if (searchDeeper) {
 			const tool = SEARCH_TOOLS[searchDeeper];
 
 			if (
@@ -391,14 +409,14 @@ class AgenticStore {
 		}
 
 		const hasMcpServers =
-			!searchDeeper && conversationsStore.preferences.policyEnabledServerIds().length > 0;
+			!searchOnly && conversationsStore.preferences.policyEnabledServerIds().length > 0;
 
 		console.log(`[AgenticStore] Starting agentic flow with ${toolEntries.size} tools`);
 
 		const normalizedMessages: ApiChatMessageData[] =
 			await ChatService.normalizeMessagesForApi(messages);
 
-		if (searchDeeper && signal?.aborted) return { handled: true };
+		if (searchOnly && signal?.aborted) return { handled: true };
 
 		this.updateSession(conversationId, {
 			currentTurn: 0,
@@ -851,6 +869,10 @@ class AgenticStore {
 			// Pico paused for the user's approval of these calls
 			const approvalRequests = unansweredApprovalRequests(turnMcpItems);
 			const retrySource = options.searchDeeper;
+
+			if (options.searchDecision && (turnToolCalls.length || approvalRequests.length)) {
+				throw new Error('A confirmed search cannot request additional tools.');
+			}
 
 			if (
 				retrySource &&

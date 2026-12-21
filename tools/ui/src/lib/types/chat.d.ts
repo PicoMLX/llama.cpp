@@ -1,5 +1,6 @@
 import type { ApiChatCompletionToolCall } from './api';
 import type { DatabaseMessage, DatabaseMessageExtra } from './database';
+import type { SearchDecision } from './pico-document-search';
 import type { ResponsesMcpItem } from './pico-tools';
 import type {
 	AttachmentAction,
@@ -307,6 +308,7 @@ export interface ChatMessageActions {
 		newExtras?: DatabaseMessageExtra[],
 		ifVersion?: number
 	) => void;
+	confirmSearch?: (message: DatabaseMessage, decision: SearchDecision) => void;
 	regenerateWithBranching: (
 		message: DatabaseMessage,
 		modelOverride?: string,

@@ -48,7 +48,11 @@ import type {
 	ErrorDialogState
 } from '$lib/types';
 import type { AgenticToolPolicy } from '$lib/types/agentic';
-import type { AnswerReferences } from '$lib/types/pico-document-search';
+import type {
+	AnswerReferences,
+	SearchConfirmation,
+	SearchDecision
+} from '$lib/types/pico-document-search';
 import {
 	canCompactMessages,
 	compactionCut,
@@ -67,6 +71,7 @@ import {
 import type { DirectRelay } from '$lib/utils/cross-chat';
 import { editedAnswer } from '$lib/utils/pico-document-search';
 import { SvelteMap } from 'svelte/reactivity';
+import { toast } from 'svelte-sonner';
 
 class ChatStore implements ChatStreamHost, ChatFlowsHost {
 	chatReasoningStates = new SvelteMap<string, boolean>();
@@ -105,6 +110,17 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 	>();
 	private preEncodeAbortController: AbortController | null = null;
 	private responseErrors = new SvelteMap<string, ErrorDialogState>();
+	// Opaque one-use IDs and draft queries must never enter stored messages or the next user turn.
+	private searchConfirmations = new SvelteMap<
+		string,
+		{
+			confirmation: SearchConfirmation;
+			messageId: string;
+			answer: string;
+			question: string;
+			model?: string;
+		}
+	>();
 
 	// server-side stream sessions: discovery, attach/replay, resume retry, remote sync
 	private streams = new ChatStreamManager(this);
@@ -356,6 +372,26 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		const pending = this.consumePendingMessage(convId);
 
 		if (pending) await this.sendQueuedMessage(convId, pending);
+	}
+
+	async confirmSearch(message: DatabaseMessage, decision: SearchDecision): Promise<void> {
+		const pending = this.getSearchConfirmation(message);
+
+		if (
+			!pending ||
+			pending.confirmation.id !== decision.id ||
+			pending.confirmation.expires_at * 1000 <= Date.now() ||
+			this.isChatLoadingInternal(message.convId) ||
+			agenticStore.isRunning(message.convId) ||
+			this.activity.isRemote(message.convId)
+		)
+			return;
+
+		return this.flows.regenerateMessageWithBranching(message.id, pending.model, false, {
+			decision,
+			depth: pending.confirmation.depth,
+			question: pending.question
+		});
 	}
 
 	consumePendingMessage(
@@ -614,6 +650,27 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 
 	getResumeModel(convId: string): string | null {
 		return this.streams.getResumeModel(convId);
+	}
+
+	getSearchConfirmation(message: DatabaseMessage) {
+		const pending = this.searchConfirmations.get(message.convId);
+		const path = conversationsStore.activeMessages;
+		const parent = path.at(-2);
+
+		if (
+			!pending ||
+			pending.messageId !== message.id ||
+			pending.answer !== message.content ||
+			conversationsStore.activeConversation?.id !== message.convId ||
+			path.at(-1)?.id !== message.id ||
+			parent?.role !== MessageRole.USER ||
+			parent.id !== message.parent ||
+			parent.isSynthetic ||
+			parent.content !== pending.question
+		)
+			return;
+
+		return pending;
 	}
 
 	hasPendingMessage(convId: string): boolean {
@@ -953,6 +1010,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 	}
 	setChatLoading(convId: string, loading: boolean): void {
 		if (loading) {
+			this.searchConfirmations.delete(convId);
 			this.activity.markLocal(convId);
 		} else {
 			this.activity.localEnded(convId);
@@ -1099,12 +1157,16 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		// the write that made the reply's message saved it as the chat's current item.
 		// Taken once, so every request of the turn names the same item, also the one sent after an approval
 		let documentSearch: AnswerReferences | undefined;
+		let confirmation: SearchConfirmation | undefined;
 
 		const requestOptions: Record<string, unknown> = {
 			...requestSnapshot.options,
 			foregroundChat: true,
 			onDocumentSearch: (result: AnswerReferences) => {
 				documentSearch = result;
+			},
+			onSearchConfirmation: (result: SearchConfirmation) => {
+				confirmation = result;
 			},
 			storedChat: DatabaseService.storedChat(assistantMessage.convId, assistantMessage.id)
 		};
@@ -1215,6 +1277,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			createAssistantMessage: async () => {
 				// Reset streaming state for new message
 				documentSearch = undefined;
+				confirmation = undefined;
 				streamedContent = '';
 				streamedReasoningContent = '';
 
@@ -1313,6 +1376,27 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 
 				updateActiveFlowMessage(currentMessageId, uiUpdate);
 				await updateFlowCursor(currentMessageId);
+
+				const question = allMessages.at(-1);
+
+				if (
+					confirmation &&
+					!abortController.signal.aborted &&
+					!toolCalls?.length &&
+					currentMessageId === assistantMessage.id &&
+					question?.role === MessageRole.USER &&
+					!question.isSynthetic &&
+					question.id === assistantMessage.parent
+				) {
+					this.rememberSearchConfirmation(
+						convId,
+						currentMessageId,
+						confirmation,
+						question.content,
+						content,
+						effectiveModel ?? undefined
+					);
+				}
 			},
 			onAttachments: (messageId: string, extras: DatabaseMessageExtra[]) => {
 				if (!extras.length) return;
@@ -1732,6 +1816,35 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			signal,
 			request.tools
 		);
+	}
+
+	private rememberSearchConfirmation(
+		convId: string,
+		messageId: string,
+		confirmation: SearchConfirmation,
+		question: string,
+		answer: string,
+		model?: string
+	) {
+		const remaining = Math.min(600_000, confirmation.expires_at * 1000 - Date.now());
+
+		if (remaining <= 0) return;
+
+		this.searchConfirmations.set(convId, { answer, confirmation, messageId, model, question });
+
+		const id = confirmation.id;
+
+		setTimeout(() => {
+			if (this.searchConfirmations.get(convId)?.confirmation.id !== id) return;
+
+			this.searchConfirmations.delete(convId);
+
+			if (
+				conversationsStore.activeConversation?.id === convId &&
+				conversationsStore.activeMessages.at(-1)?.id === messageId
+			)
+				toast.info('Search confirmation expired. Regenerate the answer to try again.');
+		}, remaining);
 	}
 
 	private async savePartialResponseIfNeeded(convId?: string): Promise<void> {

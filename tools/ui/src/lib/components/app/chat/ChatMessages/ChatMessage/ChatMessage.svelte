@@ -536,6 +536,7 @@
 			class={className}
 			{isLastAssistantMessage}
 			{message}
+			onConfirmSearch={chatActions.confirmSearch}
 			onContinue={handleContinue}
 			onRegenerate={handleRegenerate}
 			{toolMessages}
