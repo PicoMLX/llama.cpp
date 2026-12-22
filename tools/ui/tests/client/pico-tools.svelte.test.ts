@@ -4,22 +4,32 @@ import approvalStream from '../unit/fixtures/open-responses/openai-mcp-approval.
 import approvedCallStream from '../unit/fixtures/open-responses/openai-mcp-approved-call.sse?raw';
 import callStream from '../unit/fixtures/open-responses/openai-mcp-call.sse?raw';
 import PicoChatScreenHarness from './components/PicoChatScreenHarness.svelte';
+import { goto } from '$app/navigation';
 import { ChatMessageActionCardPermissionRequest } from '$lib/components/app';
 import {
 	deadlineQuestion,
 	examplePrompts,
 	noteQuestion,
-	transferQuestion
+	transferQuestion,
+	visibilityKey
 } from '$lib/components/app/chat/ChatScreen/explore-pico';
+import {
+	finishWelcome,
+	hideWelcome,
+	progressKey,
+	readWelcome
+} from '$lib/components/app/chat/ChatScreen/welcome';
 import { HEADERS, IS_PICO_BUILD } from '$lib/constants';
 import { ServerRole, ToolSource } from '$lib/enums';
 import { ChatService } from '$lib/services/chat.service';
 import { DatabaseService } from '$lib/services/database.service';
 import { localChatStore } from '$lib/services/local-chat-store';
+import { RouterService } from '$lib/services/router.service';
 import { ServerChatStore } from '$lib/services/server-chat-store';
 import { ToolsService } from '$lib/services/tools.service';
 import { draftMessagesStore } from '$lib/stores/chat/drafts.svelte';
 import { chatStore } from '$lib/stores/chat/index.svelte';
+import { chatStorageStore } from '$lib/stores/chat-storage.svelte';
 import { conversationsStore } from '$lib/stores/conversations/index.svelte';
 import { modelsStore } from '$lib/stores/models/index.svelte';
 import { permissionsStore } from '$lib/stores/permissions.svelte';
@@ -504,6 +514,60 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		await expect
 			.element(screen.getByRole('button', { name: deadlineQuestion }))
 			.not.toBeInTheDocument();
+	});
+	it('offers a private resume only for the current server account and withdraws a deleted target', async () => {
+		settingsStore.config.apiKey = 'resume-test';
+		const key = visibilityKey('resume-test');
+
+		finishWelcome(key);
+		vi.spyOn(chatStorageStore, 'currentServerAccount', 'get').mockReturnValue(true);
+		const row = {
+			currNode: 'latest',
+			id: 'private-id',
+			lastModified: Date.now() - 50,
+			name: 'A private project'
+		};
+		const older = { ...row, id: 'older', lastModified: Date.now() - 1000 };
+
+		conversationsStore.conversations = [older, row];
+		const screen = render(PicoChatScreenHarness);
+		const pick = screen.getByRole('button', { name: 'Pick up where you left off?' });
+
+		await expect.element(pick).toBeVisible();
+		await expect.element(screen.getByText('A private project')).not.toBeInTheDocument();
+		expect(localStorage.getItem(progressKey(key))).not.toContain('private-id');
+		conversationsStore.conversations = [older];
+		await expect.element(pick).not.toBeInTheDocument();
+		settingsStore.config.apiKey = 'signed-out';
+		await expect.element(pick).not.toBeInTheDocument();
+	});
+	it('reopens the same accessible chat through its usual route on click', async () => {
+		settingsStore.config.apiKey = 'resume-other';
+		const key = visibilityKey('resume-other');
+
+		finishWelcome(key);
+		vi.spyOn(chatStorageStore, 'currentServerAccount', 'get').mockReturnValue(true);
+		conversationsStore.conversations = [
+			{ currNode: 'last', id: 'allowed', lastModified: Date.now() - 100, name: 'old' }
+		];
+		const screen = render(PicoChatScreenHarness);
+
+		await screen.getByRole('button', { name: 'Pick up where you left off?' }).click();
+		expect(goto).toHaveBeenCalledWith(RouterService.chat('allowed'));
+		expect(readWelcome(key).tips.resume?.retired).toBe(true);
+	});
+	it('withdraws an automatic card hidden in another tab without consuming a manual replay', async () => {
+		const screen = render(PicoChatScreenHarness);
+		const key = visibilityKey(String(settingsStore.config.apiKey ?? ''));
+
+		await expect.element(screen.getByRole('button', { name: 'Try in Chat' })).toBeVisible();
+		hideWelcome(key, true);
+		const before = readWelcome(key);
+
+		window.dispatchEvent(new StorageEvent('storage', { key: progressKey(key) }));
+		await screen.getByRole('button', { name: 'Explore examples' }).click();
+		await expect.element(screen.getByRole('button', { name: 'Try in Chat' })).toBeVisible();
+		expect(readWelcome(key)).toEqual(before);
 	});
 	it('keeps examples discoverable when hidden', async () => {
 		const screen = render(PicoChatScreenHarness);

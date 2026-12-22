@@ -79,6 +79,8 @@
 	let conflict = $state(false);
 	const storageKey = $derived(visibilityKey(String(settingsStore.config.apiKey ?? '')));
 	let auto = $state.raw<Welcome>();
+	// Never let a sync or deletion retarget an already visible action.
+	let offered = $state<string>();
 	let manual = $state(false);
 	let optedOut = $derived(readWelcome(storageKey).hidden);
 	const ready = $derived(
@@ -101,7 +103,12 @@
 		!manual && (!preferred || busy || !ready || !available.some((item) => item.id === preferred))
 	);
 	const resume = $derived(
-		auto?.kind === 'resume' && !manual && !busy && target && !conversationsStore.newChatRevision
+		auto?.kind === 'resume' &&
+			!manual &&
+			!busy &&
+			target &&
+			target.id === offered &&
+			!conversationsStore.newChatRevision
 	);
 	$effect(() => {
 		if (auto || !ready || busy || offline || view !== 'home' || manual) return;
@@ -123,6 +130,8 @@
 		const tip =
 			choice.kind === 'example' ? choice.id : choice.kind === 'resume' ? 'resume' : undefined;
 
+		if (choice.kind === 'resume') offered = target?.id;
+
 		auto = tip && !showOnce(storageKey, tip, now) ? { kind: 'quiet' } : choice;
 	});
 	function sync(event: StorageEvent) {
@@ -133,7 +142,8 @@
 		optedOut = progress.hidden;
 		const tip = auto?.kind === 'resume' ? 'resume' : preferred;
 
-		if (!event.key || optedOut || (tip && progress.tips[tip]?.retired)) auto = { kind: 'quiet' };
+		if (!event.key || optedOut || progress.sessions >= 2 || (tip && progress.tips[tip]?.retired))
+			auto = { kind: 'quiet' };
 	}
 	function toggle() {
 		conflict = false;

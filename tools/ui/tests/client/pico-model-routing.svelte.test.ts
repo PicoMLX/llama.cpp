@@ -442,11 +442,11 @@ describe.runIf(IS_PICO_BUILD)('Pico configured default and presentation policy',
 describe.runIf(IS_PICO_BUILD)('Pico model selection in ROUTER mode', () => {
 	it('keeps the model picker next to the editable quote question', async () => {
 		serverStore.props = { ...props(), example_library: 'quotes-v1' };
-		conversationsStore.isInitialized = true;
-		conversationsStore.newChatRevision = 0;
-		await modelsStore.selectModelById(GEMMA);
+		conversationsStore.newChatRevision++;
+
 		const screen = render(PicoChatScreenHarness);
 
+		await screen.getByRole('button', { name: 'Explore examples' }).click();
 		await screen.getByRole('button', { name: 'Try sample quotes' }).click();
 		const draft = screen.getByRole('textbox', { name: 'Ask about the sample quotes' });
 
