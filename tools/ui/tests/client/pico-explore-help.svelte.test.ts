@@ -63,7 +63,7 @@ describe('Explore Pico Help', () => {
 				.getByRole('button', { name: mapsAvailable ? 'Try Maps' : 'Try a chart' })
 				.click();
 			expect(onprompt).toHaveBeenCalledExactlyOnceWith(
-				mapsAvailable ? examplePrompts.maps : examplePrompts.steps
+				mapsAvailable ? examplePrompts.maps : examplePrompts.sales
 			);
 		}
 	);

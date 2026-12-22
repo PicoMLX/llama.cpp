@@ -4,6 +4,8 @@
 	import ChatScreenGreeting from './ChatScreenGreeting.svelte';
 	import ChatScreenHeader from './ChatScreenHeader.svelte';
 	import ExplorePico from './ExplorePico.svelte';
+	import QuoteExample from './QuoteExample.svelte';
+	import { examplePrompts, visibilityKey } from './explore-pico';
 	import RelayDestination from './RelayDestination.svelte';
 	import { disableScrollHandling, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
@@ -67,6 +69,23 @@
 	const showExplore = $derived(
 		IS_PICO_BUILD && isEmpty && !hasPropsError && serverStore.status !== 503
 	);
+	const exampleScope = $derived(visibilityKey(String(settingsStore.config.apiKey ?? '')));
+	let quoteSession = $state.raw<{
+		messages: typeof conversationsStore.activeMessages;
+		scope: string;
+	}>();
+	const comparing = $derived(
+		showExplore &&
+			!serverStore.loading &&
+			serverStore.isPicoServer &&
+			serverStore.props?.example_library === 'quotes-v1' &&
+			quoteSession?.messages === conversationsStore.activeMessages &&
+			quoteSession?.scope === exampleScope
+	);
+	$effect(() => {
+		if (!comparing && quoteSession) quoteSession = undefined;
+	});
+
 	// The standard greeting floats above the centered form after it has faded out.
 	let isFormCentered = $state(untrack(() => isEmpty));
 	let isFormMoving = false;
@@ -99,7 +118,9 @@
 		})
 	});
 	const dragAndDrop = useChatScreenDragAndDrop({
-		onDrop: fileUpload.handleFileUpload
+		onDrop: (files) => {
+			if (!comparing) fileUpload.handleFileUpload(files);
+		}
 	});
 	const { handleKeydown } = useKeyboardShortcuts({
 		deleteActiveConversation: () => {
@@ -381,7 +402,19 @@
 		{#if showExplore}
 			<!-- New chat creates a fresh list even when both chats have no saved id. -->
 			{#key conversationsStore.activeConversation?.id ?? conversationsStore.activeMessages}
-				<ExplorePico onprompt={(prompt) => chatScreenForm?.useExample(prompt)} />
+				{#if comparing}
+					<QuoteExample
+						model={activeModel.activeModelId}
+						onclose={() => (quoteSession = undefined)}
+					/>
+				{:else}
+					<ExplorePico
+						onexample={(id) => chatScreenForm?.stageExample(examplePrompts[id]) ?? false}
+						onprompt={(prompt) => chatScreenForm?.useExample(prompt)}
+						onquotes={() =>
+							(quoteSession = { messages: conversationsStore.activeMessages, scope: exampleScope })}
+					/>
+				{/if}
 			{/key}
 		{/if}
 
@@ -390,6 +423,7 @@
 
 		<div
 			bind:this={formWrapper}
+			hidden={comparing}
 			style:padding-top={showExplore ? '1rem' : 'var(--chat-form-padding-top)'}
 			class={[
 				'pointer-events-none',
@@ -428,7 +462,7 @@
 				bind:this={chatScreenForm}
 				bind:uploadedFiles={fileUpload.uploadedFiles}
 				class="pointer-events-auto conversation-chat-form"
-				disabled={hasPropsError || chatStore.isEditing()}
+				disabled={comparing || hasPropsError || chatStore.isEditing()}
 				isLoading={isCurrentConversationLoading}
 				onFileRemove={fileUpload.handleFileRemove}
 				onFileUpload={fileUpload.handleFileUpload}

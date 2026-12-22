@@ -1,28 +1,33 @@
 <script lang="ts">
 	import DiagnosticIssues from './DiagnosticIssues.svelte';
-	import { examplePrompts } from './explore-pico';
-	import ExplorePicoHelp from './ExplorePicoHelp.svelte';
 	import {
-		ArrowUpRight,
-		BookOpen,
-		ChartNoAxesColumn,
-		ChevronLeft,
-		ChevronRight,
-		ListChecks,
-		Map as MapIcon
-	} from '@lucide/svelte';
+		examplePrompts,
+		eligibleExamples,
+		examplesHidden,
+		visibilityKey,
+		type ExampleID
+	} from './explore-pico';
+	import ExplorePicoHelp from './ExplorePicoHelp.svelte';
+	import { ArrowUpRight, BookOpen } from '@lucide/svelte';
 	import picoLogo from '$lib/assets/pico-logo.svg';
 	import { ModelCapability, ToolSource } from '$lib/enums';
-	import { conversationsStore, modelsStore, toolsStore } from '$lib/stores';
+	import {
+		conversationsStore,
+		modelsStore,
+		toolsStore,
+		serverStore,
+		settingsStore
+	} from '$lib/stores';
 
-	let { onprompt }: { onprompt: (prompt: string) => void } = $props();
-
-	const examples = [
-		{ icon: MapIcon, id: 'maps', label: 'Maps', title: 'Plan a scenic walk' },
-		{ icon: ChartNoAxesColumn, id: 'steps', label: 'Charts', title: 'Chart my steps' },
-		{ icon: ListChecks, id: 'notes', label: 'Writing', title: 'Organize my notes' }
-	] as const;
-
+	let {
+		onprompt,
+		onquotes,
+		onexample
+	}: {
+		onprompt: (prompt: string) => void;
+		onquotes: () => void;
+		onexample: (id: ExampleID) => boolean;
+	} = $props();
 	// The authenticated list is scoped to the current account. Check the chat's
 	// own switches too, even before it has a saved conversation.
 	const mapsAvailable = $derived.by(() => {
@@ -35,82 +40,90 @@
 			model &&
 			(!model.capabilities.length || model.capabilities.includes(ModelCapability.TOOL_USE)) &&
 			tool?.app?.resourceUri === 'ui://pico/maps' &&
+			tool.app.callable &&
+			tool.app.serverLabel === 'pico' &&
+			!tool.app.connectorKey &&
 			tool.modelVisible !== false &&
 			prefs.isCategoryEnabled(ToolSource.PICO) &&
 			prefs.isToolEnabled(toolsStore.getPicoToolKey(tool.name))
 		);
 	});
-	const available = $derived(examples.filter((item) => item.id !== 'maps' || mapsAvailable));
+
+	const available = $derived(
+		eligibleExamples(
+			serverStore.isPicoServer && serverStore.props?.example_library === 'quotes-v1',
+			mapsAvailable
+		)
+	);
 	let view = $state<'home' | 'guide' | 'topic'>('home');
-	let selected = $state<keyof typeof examplePrompts>();
+	let selected = $state<ExampleID>();
 	const current = $derived(available.find((item) => item.id === selected) ?? available[0]);
-
-	function advance(direction: number) {
-		const index = available.indexOf(current);
-
-		selected = available[(index + direction + available.length) % available.length].id;
+	let conflict = $state(false);
+	const storageKey = $derived(visibilityKey(String(settingsStore.config.apiKey ?? '')));
+	let hidden = $derived(examplesHidden(storageKey));
+	function toggle() {
+		hidden = !hidden;
+		try {
+			if (hidden) localStorage.setItem(storageKey, '1');
+			else localStorage.removeItem(storageKey);
+		} catch {
+			/* The control still works for this view when storage is blocked. */
+		}
 	}
-
-	let start: Touch | undefined;
-
-	function endSwipe(event: TouchEvent) {
-		if (!start) return;
-
-		const dx = event.changedTouches[0].clientX - start.clientX;
-		const dy = event.changedTouches[0].clientY - start.clientY;
-
-		start = undefined;
-
-		if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) advance(dx < 0 ? 1 : -1);
+	function start() {
+		conflict = false;
+		if (current.id === 'quotes') onquotes();
+		else conflict = !onexample(current.id);
 	}
 </script>
 
-<section aria-label="Explore Pico" class="explore-pico">
+<section class="explore-pico" aria-label="Explore Pico">
 	{#if view === 'home'}
 		<div class="heading">
-			<h1><img alt="" height="36" src={picoLogo} width="36" />Explore Pico</h1>
-
-			<button aria-label="Pico Help" class="help" onclick={() => (view = 'guide')} type="button">
-				<BookOpen size={17} /> <span>Pico Help</span>
-			</button>
+			{#if !hidden}<h1><img alt="" width="36" height="36" src={picoLogo} />Explore Pico</h1>{/if}
+			<button type="button" class="toggle" onclick={toggle}
+				>{hidden ? 'Explore examples' : 'Hide examples'}</button
+			>
+			<button type="button" class="help" aria-label="Pico Help" onclick={() => (view = 'guide')}
+				><BookOpen size={17} /><span>Pico Help</span></button
+			>
 		</div>
-
 		<DiagnosticIssues />
-
-		<div
-			aria-label="Featured examples"
-			class="featured"
-			data-scene={current.id}
-			ontouchend={endSwipe}
-			ontouchstart={(event) => (start = event.touches.length === 1 ? event.touches[0] : undefined)}
-			role="group"
-		>
-			<div class="copy">
-				<div aria-atomic="true" aria-live="polite">
-					<span class="category"><current.icon size={16} />{current.label}</span>
-
-					<h2>{current.title}</h2>
-
-					<p>{examplePrompts[current.id]}</p>
+		{#if !hidden}
+			<div class="featured" data-scene={current.id}>
+				<div class="copy">
+					<div aria-live="polite" aria-atomic="true">
+						<span class="category"><current.icon size={16} />{current.label}</span>
+						<h2>{current.title}</h2>
+						<p>
+							{current.id === 'quotes'
+								? 'Compare three espresso machine quotes, including installation and a year of service.'
+								: examplePrompts[current.id]}
+						</p>
+					</div>
+					<button type="button" class="try" onclick={start}
+						>{current.id === 'quotes' ? 'Try sample quotes' : 'Try in Chat'}
+						<ArrowUpRight size={15} /></button
+					>
 				</div>
-
-				<button class="try" onclick={() => onprompt(examplePrompts[current.id])} type="button">
-					Try in Chat <ArrowUpRight size={15} strokeWidth={2.35} />
-				</button>
 			</div>
-
-			<div class="controls">
-				<button aria-label="Previous example" onclick={() => advance(-1)} type="button">
-					<ChevronLeft size={17} strokeWidth={2.5} />
-				</button>
-
-				<button aria-label="Next example" onclick={() => advance(1)} type="button">
-					<ChevronRight size={17} strokeWidth={2.5} />
-				</button>
+			<div class="alternatives">
+				{#each available.filter((item) => item !== current) as option (option.id)}
+					<button
+						type="button"
+						onclick={() => {
+							selected = option.id;
+							conflict = false;
+						}}><option.icon size={16} />{option.title}</button
+					>
+				{/each}
 			</div>
-		</div>
+			{#if conflict}<p role="status" class="alert">
+					Your draft is safe. Start a new chat or clear the message and attachments to try this
+					example.
+				</p>{/if}
+		{/if}
 	{/if}
-
 	<ExplorePicoHelp bind:view {mapsAvailable} {onprompt} />
 </section>
 
@@ -155,7 +168,7 @@
 	h1,
 	button,
 	.category,
-	.controls {
+	.alternatives {
 		display: flex;
 		align-items: center;
 	}
@@ -213,7 +226,7 @@
 		min-height: 211px;
 		border-radius: 16px;
 		overflow: hidden;
-		touch-action: pan-y;
+
 		background: var(--wash);
 	}
 
@@ -228,7 +241,7 @@
 		--art: url('$lib/assets/explore-pico/maps-dark.webp?no-inline');
 	}
 
-	[data-scene='steps'] {
+	[data-scene='sales'] {
 		--wash: light-dark(#e9f9f3, #122e30);
 		--label: light-dark(#006c5a, #89ead7);
 		--tint: light-dark(#ade9df, #1e5f5d);
@@ -236,7 +249,7 @@
 		color: light-dark(#113a37, #eefefd);
 	}
 
-	:global(.dark) [data-scene='steps'] {
+	:global(.dark) [data-scene='sales'] {
 		--art: url('$lib/assets/explore-pico/steps-dark.webp?no-inline');
 	}
 
@@ -301,40 +314,6 @@
 		font-weight: 590;
 	}
 
-	.controls {
-		position: absolute;
-		right: 8px;
-		bottom: 6px;
-		color: var(--ep-ink);
-	}
-
-	.controls::before {
-		content: '';
-		position: absolute;
-		inset: 5px 4px;
-		border-radius: 25px;
-		background: light-dark(#ffffffd9, #1b2331d9);
-		box-shadow:
-			inset 0 0 0 0.65px #ffffff74,
-			0 1px 4px #0001;
-		backdrop-filter: blur(14px);
-	}
-
-	.controls button {
-		width: 44px;
-		height: 44px;
-	}
-
-	.controls::after {
-		content: '';
-		position: absolute;
-		left: 50%;
-		width: 1px;
-		height: 15px;
-		pointer-events: none;
-		background: light-dark(#1c1c1e2f, #ffffff47);
-	}
-
 	@container (max-width: 540px) {
 		.copy {
 			padding-left: 17px;
@@ -397,15 +376,61 @@
 		.try {
 			margin-top: 14px;
 		}
-		.controls {
-			bottom: 11px;
-			right: 10px;
-		}
 	}
 
 	@container (max-width: 254px) {
 		.help span {
 			display: none;
+		}
+	}
+	[data-scene='quotes'] {
+		--wash: light-dark(#f0f4df, #2b3026);
+		--label: light-dark(#506515, #d1ee86);
+		--art: url('$lib/assets/explore-pico/coffee.webp?no-inline');
+		--tint: light-dark(#dceba3, #475332);
+	}
+	[data-scene='quotes']::before {
+		background:
+			var(--art) right 7% center / 68% auto no-repeat,
+			radial-gradient(ellipse at 74% 60%, var(--tint), transparent 73%);
+	}
+	[data-scene='quotes'] .try {
+		background: var(--ep-ink);
+		color: var(--ep-surface);
+	}
+	.alternatives {
+		flex-wrap: wrap;
+		gap: 4px 16px;
+		margin-top: 8px;
+	}
+	.alternatives button,
+	.toggle {
+		font-size: 13px;
+		min-height: 42px;
+		color: var(--ep-sub);
+		text-align: left;
+	}
+	.alternatives button:hover,
+	.toggle:hover {
+		text-decoration: underline;
+	}
+	.toggle {
+		margin-left: auto;
+	}
+	.heading {
+		flex-wrap: wrap;
+	}
+	.alert {
+		max-width: none;
+		color: var(--ep-sub);
+		padding: 8px 0;
+	}
+	@container (max-width:446px) {
+		[data-scene='quotes']::before {
+			background-position: center;
+			background-size:
+				auto 100%,
+				cover;
 		}
 	}
 </style>
