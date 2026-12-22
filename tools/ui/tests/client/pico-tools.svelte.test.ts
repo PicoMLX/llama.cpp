@@ -289,6 +289,9 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		const next = screen.getByRole('button', { name: 'Lee checked the fridge. What’s left?' });
 
 		await expect.element(next).toBeVisible();
+		await next.click();
+		await expect.element(input).toHaveValue('Lee checked the fridge. What’s left?');
+		await input.fill('');
 		expect(responseBodies).toHaveLength(1);
 		createdIds.add(conversationsStore.activeConversation!.id);
 		await conversationsStore.openNewChat();

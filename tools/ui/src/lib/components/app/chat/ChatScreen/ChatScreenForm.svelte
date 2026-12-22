@@ -200,7 +200,7 @@
 <div bind:this={formWrapperEl} class="chat-screen-form-wrapper">
 	{#if followUp && !disabled && canTransfer()}
 		<button
-			class="mb-2 rounded-full border bg-background px-4 py-2 text-left text-sm shadow-sm hover:bg-muted"
+			class="pointer-events-auto mb-2 rounded-full border bg-background px-4 py-2 text-left text-sm shadow-sm hover:bg-muted"
 			onclick={() => followUp && stageExample(followUp)}
 			type="button">{followUp}</button
 		>
