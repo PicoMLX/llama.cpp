@@ -1,6 +1,7 @@
 import '../../src/app.css';
 import PicoAnswerStyle from '$lib/components/app/chat/ChatMessages/PicoAnswerStyle.svelte';
 import { IS_PICO_BUILD } from '$lib/constants';
+import { PropsService } from '$lib/services/props.service';
 import { serverStore, settingsStore } from '$lib/stores';
 import type { ApiLlamaCppServerProps } from '$lib/types';
 import {
@@ -36,6 +37,7 @@ describe.runIf(IS_PICO_BUILD)('Reviewing an answer style', () => {
 			default_system_prompt: 'Include assumptions.',
 			server_name: 'Cafe'
 		} as unknown as ApiLlamaCppServerProps;
+		vi.spyOn(PropsService, 'fetch').mockResolvedValue(serverStore.props);
 		writePersonalInstructions(second, 'Stay brief.');
 	});
 	afterEach(() => {
@@ -80,6 +82,32 @@ describe.runIf(IS_PICO_BUILD)('Reviewing an answer style', () => {
 		expect(close).toHaveBeenCalled();
 		expect(readPersonalInstructions(scope)).toBe('');
 		expect(proposedInstructions('', '  Be specific. ', false)).toBe('Be specific.');
+	});
+	it('compares an explicit replacement exactly, including case and spacing', () => {
+		expect(proposedInstructions('Use UserID', 'Use userId', true)).toBe('Use userId');
+		expect(proposedInstructions('Use "a b"', 'Use "a  b"', true)).toBe('Use "a  b"');
+		expect(proposedInstructions('A', 'A', true)).toBeUndefined();
+	});
+	it('checks live defaults twice and declines to copy an outdated value', async () => {
+		vi.mocked(PropsService.fetch)
+			.mockResolvedValueOnce({
+				...serverStore.props!,
+				default_system_prompt: 'Current server default.'
+			})
+			.mockResolvedValueOnce({ ...serverStore.props!, default_system_prompt: 'New admin edit.' });
+		const close = openStyle();
+
+		await expect.element(page.getByText('Current server default.')).toBeVisible();
+		await save().click();
+		await expect.element(page.getByRole('alert')).toHaveTextContent('Your settings changed');
+		expect(close).not.toHaveBeenCalled();
+		expect(readPersonalInstructions(scope)).toBeUndefined();
+	});
+	it('never saves a stale default when the server cannot be reached', async () => {
+		vi.mocked(PropsService.fetch).mockRejectedValue(new Error('offline'));
+		openStyle();
+		await expect.element(page.getByRole('alert')).toHaveTextContent('couldn’t check');
+		await expect.element(save()).toBeDisabled();
 	});
 	it('does not overwrite edits from another tab', async () => {
 		openStyle();

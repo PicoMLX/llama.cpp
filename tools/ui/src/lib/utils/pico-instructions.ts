@@ -43,9 +43,9 @@ export function proposedInstructions(previous: string, addition: string, replace
 
 	if (!text) return;
 
-	if (!replace && normalized(previous).includes(normalized(text))) return;
+	if (replace) return addition === previous ? undefined : addition;
 
-	const next = replace || !previous.trim() ? text : previous.trimEnd() + '\n' + text;
+	if (normalized(previous).includes(normalized(text))) return;
 
-	return normalized(next) === normalized(previous) ? undefined : next;
+	return previous.trim() ? previous.trimEnd() + '\n' + text : text;
 }

@@ -2,15 +2,16 @@
 	import { Button } from '$lib/components/ui/button';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import { SETTINGS_KEYS } from '$lib/constants';
+	import { PropsService } from '$lib/services/props.service';
 	import { SettingsService } from '$lib/services/settings.service';
-	import { serverStore, settingsStore } from '$lib/stores';
+	import { settingsStore } from '$lib/stores';
 	import {
 		instructionScope,
 		newChatInstructions,
 		proposedInstructions,
 		writePersonalInstructions
 	} from '$lib/utils/pico-instructions';
-	import { untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	// The dialog deliberately has no message, file, or conversation input.
@@ -20,8 +21,33 @@
 		newChatInstructions(settingsStore.config.apiKey, settingsStore.config.systemMessage);
 	const scope = untrack(currentScope);
 	const original = untrack(preference);
-	const inherited = untrack(() => serverStore.defaultSystemPrompt);
-	const previous = original ?? inherited ?? '';
+	let inherited = $state<string>();
+	const previous = $derived(original ?? inherited ?? '');
+	let checking = $state(original === undefined);
+	let active = true;
+	function close() {
+		active = false;
+		onclose();
+	}
+	// A cached default is fine for offline chat, but never for a permanent personal copy.
+	const latestDefault = async () => (await PropsService.fetch()).default_system_prompt;
+	onMount(() => {
+		if (original === undefined)
+			void latestDefault()
+				.then((value) => {
+					if (!active || currentScope() !== scope) return;
+
+					inherited = value;
+					checking = false;
+				})
+				.catch(() => {
+					error = 'Pico couldn’t check the server default. Close this window and try again.';
+				});
+
+		return () => {
+			active = false;
+		};
+	});
 	const stored = scope ? undefined : SettingsService.loadConfig().config;
 	const id = $props.id();
 	let instruction = $state(
@@ -31,14 +57,33 @@
 	let error = $state('');
 	const result = $derived(proposedInstructions(previous, instruction, replace));
 
-	function save() {
-		if (!result || currentScope() !== scope) return;
+	async function save() {
+		if (!active || checking || !result || currentScope() !== scope) return;
+
+		const snapshot = result;
+
+		let updated: string | undefined;
+
+		if (original === undefined) {
+			checking = true;
+			try {
+				updated = await latestDefault();
+			} catch {
+				error = 'Pico couldn’t check the server default. Try saving again.';
+
+				return;
+			} finally {
+				checking = false;
+			}
+		}
+
+		if (!active || !result || result !== snapshot || currentScope() !== scope) return;
 
 		const existing = scope ? undefined : SettingsService.loadConfig().config;
 
 		if (
 			preference() !== original ||
-			(original === undefined && serverStore.defaultSystemPrompt !== inherited) ||
+			(original === undefined && updated !== inherited) ||
 			(!scope &&
 				(existing?.apiKey ||
 					existing?.systemMessage !== stored?.systemMessage ||
@@ -67,17 +112,17 @@
 		}
 
 		toast.success('Answer style saved for new chats.');
-		onclose();
+		close();
 	}
 	$effect(() => {
-		if (currentScope() !== scope) onclose();
+		if (currentScope() !== scope) close();
 	});
 </script>
 
 {#if currentScope() === scope}
 	<Dialog.Root
 		onOpenChange={(open) => {
-			if (!open) onclose();
+			if (!open) close();
 		}}
 		open
 	>
@@ -103,6 +148,8 @@
 					event.
 				</p>
 			</div>
+
+			{#if checking && !error}<p class="text-sm" role="status">Checking the server default…</p>{/if}
 
 			{#if previous.trim()}
 				<div class="space-y-1 text-sm">
@@ -147,9 +194,9 @@
 			{#if error}<p class="text-sm text-destructive" role="alert">{error}</p>{/if}
 
 			<Dialog.Footer>
-				<Button onclick={onclose} variant="outline">Cancel</Button>
+				<Button onclick={close} variant="outline">Cancel</Button>
 
-				<Button disabled={!result} onclick={save}
+				<Button disabled={!result || checking} onclick={save}
 					>{replace ? 'Replace instructions' : 'Save for new chats'}</Button
 				>
 			</Dialog.Footer>
