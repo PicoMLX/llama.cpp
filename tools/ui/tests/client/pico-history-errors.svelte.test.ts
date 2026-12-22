@@ -95,7 +95,10 @@ describe.runIf(IS_PICO_BUILD)('Pico chat history', () => {
 		const screen = render(SidebarNavigationHarness);
 
 		await screen.getByRole('button', { name: /^Settings/ }).click();
-		await page.getByRole('navigation').getByRole('button', { exact: true, name: 'Data' }).click();
+		await page
+			.getByRole('navigation')
+			.getByRole('button', { exact: true, name: 'Data & devices' })
+			.click();
 		await page.getByRole('button', { exact: true, name: 'Manage chats' }).click();
 		await expect
 			.element(page.getByRole('checkbox', { exact: true, name: 'Select Original chat' }).first())

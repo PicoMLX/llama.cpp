@@ -342,7 +342,7 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		const screen = render(PicoChatScreenHarness);
 
 		await screen.getByRole('button', { name: 'How do I ask about a PDF?' }).click();
-		const guide = screen.getByRole('button', { name: 'Open General settings' });
+		const guide = screen.getByRole('button', { name: 'Open scan settings' });
 		const input = screen.getByRole('textbox');
 
 		await expect.element(guide).toBeVisible();

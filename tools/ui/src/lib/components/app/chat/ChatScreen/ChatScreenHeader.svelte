@@ -1,7 +1,8 @@
 <script lang="ts">
 	import ContextGaugeDetails from '../ChatForm/ChatFormContextGauge/ContextGaugeDetails.svelte';
 	import ChatScreenScheduledTasks from './ChatScreenScheduledTasks.svelte';
-	import { CalendarClock, Info, MessageSquare, MoreHorizontal } from '@lucide/svelte';
+	import { CalendarClock, Info, MessageSquare, MoreHorizontal, Settings2 } from '@lucide/svelte';
+	import { DialogSettingsChat } from '$lib/components/app';
 	import { Button } from '$lib/components/ui/button';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
@@ -17,6 +18,7 @@
 	useConversationProcessing();
 	const context = useContextGauge();
 	let detailsOpen = $state(false);
+	let settingsOpen = $state(false);
 	let scheduledOpen = $state(false);
 	let suppressMenuFocus = false;
 	let pendingInstructionEdit: { conversationId: string; messageId: string } | null = null;
@@ -93,6 +95,13 @@
 					}
 				}}
 			>
+				<DropdownMenu.Item
+					class="gap-2 md:hidden"
+					onSelect={() => setTimeout(() => (settingsOpen = true), 0)}
+				>
+					<Settings2 class="size-4" /> My chat settings
+				</DropdownMenu.Item>
+
 				<DropdownMenu.Item class="gap-2" disabled={chatStore.isLoading} onSelect={editInstructions}>
 					<MessageSquare class="size-4" />
 					Instructions
@@ -134,6 +143,7 @@
 	{/if}
 </header>
 
+<DialogSettingsChat bind:open={settingsOpen} />
 <ChatScreenScheduledTasks bind:open={scheduledOpen} conversationId={conversation?.id ?? null} />
 
 <Dialog.Root bind:open={detailsOpen}>

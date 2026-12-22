@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { RefreshCw } from '@lucide/svelte';
+	import PicoPersonalInstructions from './PicoPersonalInstructions.svelte';
+	import PicoRecordingDetails from './PicoRecordingDetails.svelte';
+	import { Files, RefreshCw, UsersRound } from '@lucide/svelte';
 	import { base } from '$app/paths';
 	import {
 		SettingsChatDesktopSidebar,
@@ -26,6 +28,8 @@
 		SETTINGS_SECTION_SLUGS
 	} from '$lib/constants';
 	import { ColorMode } from '$lib/enums/ui.enums';
+	import { usePicoProfile } from '$lib/hooks/use-pico-profile.svelte';
+	import { chatStorageStore } from '$lib/stores';
 	import {
 		conversationsStore,
 		modelsStore,
@@ -33,6 +37,7 @@
 		settingsStore,
 		uiStore
 	} from '$lib/stores';
+	import { identityDisplay } from '$lib/stores/pico-identity-display.svelte';
 	import type {
 		SettingsConfigValue,
 		SettingsFieldConfig,
@@ -49,11 +54,32 @@
 
 	let { initialSection, onClose, onSectionChange }: Props = $props();
 
-	let activeSlug = $derived(initialSection ?? 'general');
+	const account = usePicoProfile();
+	const sections = $derived.by((): SettingsSection[] => {
+		if (!IS_PICO_BUILD) return SETTINGS_CHAT_SECTIONS;
+
+		const bySlug = (slug: string) => SETTINGS_CHAT_SECTIONS.find((s) => s.slug === slug)!;
+		const result: SettingsSection[] = [
+			{ ...bySlug('general'), title: 'My chat' },
+			{ icon: Files, slug: 'documents', title: 'Documents' },
+			{ ...bySlug('data'), title: 'Data & devices' }
+		];
+
+		if (account.profile?.admin) result.push({ icon: UsersRound, slug: 'people', title: 'People' });
+
+		return [...result, bySlug('connections'), bySlug('advanced')];
+	});
+	// Keep the legacy registry and saved routes. My chat groups both of the original panels.
+	const oldInstructions = SETTINGS_CHAT_SECTIONS.find((s) => s.slug === 'personalization');
+	let activeSlug = $derived(
+		IS_PICO_BUILD && initialSection === 'personalization'
+			? 'general'
+			: (initialSection ?? 'general')
+	);
 	let toolsOpen = $state(false);
 
 	function handleSectionChange(section: SettingsSectionTitle) {
-		const found = SETTINGS_CHAT_SECTIONS.find((s) => s.title === section);
+		const found = sections.find((s) => s.title === section);
 
 		if (found) {
 			activeSlug = found.slug;
@@ -63,8 +89,7 @@
 	}
 
 	let currentSection = $derived(
-		SETTINGS_CHAT_SECTIONS.find((section) => section.slug === activeSlug) ||
-			SETTINGS_CHAT_SECTIONS[0]
+		sections.find((section) => section.slug === activeSlug) || sections[0]
 	);
 
 	let baselineConfig: SettingsConfigType = $state({ ...settingsStore.config });
@@ -342,22 +367,128 @@
 <div in:fade={{ duration: 150 }} class="mx-auto flex h-full w-full flex-col">
 	<div class="flex flex-1 flex-col md:flex-row md:gap-4">
 		<SettingsChatDesktopSidebar
-			isActive={(section: SettingsSection) => section.slug === activeSlug}
+			isActive={(section: SettingsSection) => section.slug === currentSection.slug}
 			onSectionChange={handleSectionChange}
-			sections={SETTINGS_CHAT_SECTIONS}
+			{sections}
 		/>
 
 		<SettingsChatMobileHeader
 			bind:this={mobileHeader}
-			isActive={(section: SettingsSection) => section.slug === activeSlug}
+			isActive={(section: SettingsSection) => section.slug === currentSection.slug}
 			onSectionChange={handleSectionChange}
-			sections={SETTINGS_CHAT_SECTIONS}
+			{sections}
 		/>
 
 		<div class="mx-auto max-w-2xl px-4 flex-1 md:mt-4">
 			<div class="space-y-6 pt-3">
 				<div class="grid">
-					{#if currentSection.slug === SETTINGS_SECTION_SLUGS.CONNECTIONS}
+					{#if IS_PICO_BUILD && currentSection.slug === 'general'}
+						<div class="space-y-5">
+							<div class="rounded-2xl border bg-muted/60 p-4">
+								<p class="text-xs text-muted-foreground">My chat</p>
+
+								<h2 class="mt-1 text-xl font-semibold wrap-anywhere">
+									{account.profile?.name ?? 'Chat preferences'}
+								</h2>
+
+								<p class="text-sm text-muted-foreground">
+									{account.profile
+										? account.profile.admin
+											? 'Administrator · '
+											: 'Member · '
+										: ''}{serverStore.props?.server_name || 'Pico Server'}
+								</p>
+
+								<button
+									class="mt-3 text-sm underline underline-offset-4"
+									onclick={() => (activeSlug = 'data')}
+									type="button"
+									>{chatStorageStore.isServer
+										? 'Chats saved on Pico Server'
+										: 'Chats saved in this browser'}</button
+								>
+							</div>
+
+							{#if account.scope}
+								{#if account.profile}<label class="flex items-center gap-2 text-sm"
+										><input bind:checked={identityDisplay.discreet} type="checkbox" />Show only
+										initials on the chat screen in this browser</label
+									>{/if}
+
+								{#key account.scope}<PicoPersonalInstructions scope={account.scope} />{/key}
+							{:else if oldInstructions?.fields}
+								{@render preferenceFields(oldInstructions.fields, oldInstructions.title)}
+							{/if}
+
+							<h3 class="font-medium">In this browser</h3>
+
+							{@render preferenceFields(currentSection.fields ?? [], 'General')}
+						</div>
+					{:else if IS_PICO_BUILD && currentSection.slug === 'documents'}
+						<div class="space-y-5 text-sm">
+							<h2 class="text-lg font-semibold">Documents</h2>
+
+							<section class="rounded-xl border p-4">
+								<h3 class="font-medium">Use a file in this chat</h3>
+
+								<p>
+									Choose + and Add files next to your message. An attachment stays with the
+									conversation. It doesn’t add a file to a shared library.
+								</p>
+
+								<p class="mt-2">
+									For scanned PDFs, choose a vision model and turn on “Parse PDF as image” under
+									Advanced, Chat and files.
+								</p>
+
+								<Button class="mt-3" onclick={() => (activeSlug = 'advanced')} variant="outline"
+									>Open Advanced</Button
+								>
+							</section>
+
+							{#if account.profile?.canSave && serverStore.props?.save_to_my_documents?.length}
+								<section>
+									<h3 class="font-medium">My Documents</h3>
+
+									<p>
+										Use Save to My Documents on a supported attachment to keep a private copy. Wait
+										for indexing before searching it.
+									</p>
+
+									<p class="mt-1 text-muted-foreground wrap-anywhere">
+										{serverStore.props.save_to_my_documents.join(', ')}
+									</p>
+								</section>
+							{/if}
+
+							<section>
+								<h3 class="font-medium">Shared documents</h3>
+
+								<p>
+									The server owner chooses which libraries you can search. Check the source and page
+									before relying on an answer.
+								</p>
+							</section>
+						</div>
+					{:else if IS_PICO_BUILD && currentSection.slug === 'people' && account.profile?.admin}
+						<div class="space-y-4 text-sm">
+							<h2 class="text-lg font-semibold">People</h2>
+
+							<p>
+								Give each person their own account so they can keep separate chats and private
+								files. Share only the libraries they need.
+							</p>
+
+							<div class="rounded-xl border p-4">
+								<h3 class="font-medium">Add someone on the server Mac</h3>
+
+								<p class="mt-2">
+									Open Pico Server on the Mac that hosts this server. In Settings, open Accounts to
+									create an account and share its sign-in link with that person.
+								</p>
+							</div>
+						</div>
+					{:else if currentSection.slug === SETTINGS_SECTION_SLUGS.CONNECTIONS}
 						<div class="space-y-4">
 							<div class="space-y-1">
 								<h2 class="text-lg font-semibold">Connections</h2>
@@ -421,6 +552,12 @@
 						</div>
 					{:else if IS_PICO_BUILD && currentSection.slug === SETTINGS_SECTION_SLUGS.DATA}
 						<div class="space-y-6">
+							<PicoRecordingDetails />
+
+							<Button onclick={() => (activeSlug = 'connections')} variant="outline"
+								>Change access key in Connections</Button
+							>
+
 							<Button onclick={handleManageChats} variant="outline">Manage chats</Button>
 
 							<SettingsChatImportExportTab scope="conversations" />
