@@ -440,6 +440,20 @@ describe.runIf(IS_PICO_BUILD)('Pico configured default and presentation policy',
 });
 
 describe.runIf(IS_PICO_BUILD)('Pico model selection in ROUTER mode', () => {
+	it('keeps the model picker next to the editable quote question', async () => {
+		serverStore.props = { ...props(), example_library: 'quotes-v1' };
+		const screen = render(PicoChatScreenHarness);
+
+		await screen.getByRole('button', { name: 'Try sample quotes' }).click();
+		const draft = screen.getByRole('textbox', { name: 'Ask about the sample quotes' });
+
+		await draft.fill('Which supplier offers the fastest delivery?');
+		await screen.getByRole('button', { exact: true, name: 'Model for the next response' }).click();
+		await page.getByRole('option', { name: /Inkling/ }).click();
+		await expect.poll(() => modelsStore.activeModelId).toBe(INKLING);
+		await expect.element(draft).toHaveValue('Which supplier offers the fastest delivery?');
+	});
+
 	it('starts with the configured server model and preserves an explicit pick on refresh', async () => {
 		modelsStore.models = [];
 		vi.mocked(modelsStore.fetch).mockRestore();

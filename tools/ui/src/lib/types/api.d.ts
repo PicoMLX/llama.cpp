@@ -319,6 +319,8 @@ export interface ApiLlamaCppServerProps {
 	conversation_storage?: boolean;
 	/** Extensions this account can explicitly save as personal documents. */
 	save_to_my_documents?: string[];
+	/** Versioned, isolated sample library advertised by Pico. */
+	example_library?: string;
 	/** Pico Server's default system prompt, which a new chat copies when the System Message setting is not set */
 	default_system_prompt?: string;
 }

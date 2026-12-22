@@ -184,6 +184,16 @@ beforeEach(async () => {
 			return conversations.fetch(input, init);
 		}
 
+		if (url.pathname.endsWith('/v1/pico/examples/quotes/search')) {
+			return Response.json(
+				['Arbor', 'Cielo', 'Marlow'].map((supplier) => ({
+					page: 1,
+					supplier,
+					text: 'Example ' + supplier
+				}))
+			);
+		}
+
 		if (url.pathname.endsWith('/v1/responses')) {
 			const headers = new Headers(init?.headers);
 			const convId = headers.get(HEADERS.X_PICO_CONVERSATION_ID_HEADER);
@@ -254,15 +264,14 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		const heading = screen.getByRole('heading', { name: 'Explore Pico' });
 		const input = screen.getByRole('textbox');
 		const insert = screen.getByRole('button', { name: 'Try in Chat' });
-		const next = screen.getByRole('button', { name: 'Next example' });
 
 		await expect.element(heading).toBeVisible();
 		await insert.click();
 		await expect.element(input).toHaveValue(examplePrompts.maps);
-		await next.click();
+		await screen.getByRole('button', { name: 'Did our promotion work?' }).click();
 		await insert.click();
-		await expect.element(input).toHaveValue(examplePrompts.steps);
-		await next.click();
+		await expect.element(input).toHaveValue(examplePrompts.sales);
+		await screen.getByRole('button', { name: 'What’s left for the next shift?' }).click();
 		await insert.click();
 		await expect.element(input).toHaveValue(examplePrompts.notes);
 		expect(responseBodies).toHaveLength(0);
@@ -327,7 +336,7 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		const maps = screen.getByText(examplePrompts.maps);
 		const key = toolsStore.getPicoToolKey(directions.name);
 
-		await expect.element(screen.getByText(examplePrompts.steps)).toBeVisible();
+		await expect.element(screen.getByText(examplePrompts.notes)).toBeVisible();
 		vi.mocked(ToolsService.listPicoTools).mockResolvedValue([directions]);
 		await toolsStore.fetchPicoTools();
 		await expect.element(maps).toBeVisible();
@@ -347,23 +356,51 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		]);
 		await toolsStore.fetchPicoTools();
 		await expect.element(maps).not.toBeInTheDocument();
-		await expect.element(screen.getByText(examplePrompts.steps)).toBeVisible();
+		await expect.element(screen.getByText(examplePrompts.notes)).toBeVisible();
 	});
 
-	it('preserves a personal draft when trying or swapping suggestions', async () => {
+	it('keeps an existing draft separate from sample inputs', async () => {
 		await toolsStore.fetchPicoTools();
 		const screen = render(PicoChatScreenHarness);
 		const input = screen.getByRole('textbox');
-		const insert = screen.getByRole('button', { name: 'Try in Chat' });
-		const draft = 'Keep it short.';
 
-		await input.fill(draft);
-		await insert.click();
-		await expect.element(input).toHaveValue(`${draft}\n\n${examplePrompts.steps}`);
-		await screen.getByRole('button', { name: 'Previous example' }).click();
-		await insert.click();
-		await expect.element(input).toHaveValue(`${draft}\n\n${examplePrompts.notes}`);
+		await input.fill('Keep it short.');
+		await screen.getByRole('button', { name: 'Try in Chat' }).click();
+		await expect.element(input).toHaveValue('Keep it short.');
+		await expect.element(screen.getByText(/Your draft is safe/)).toBeVisible();
 		expect(responseBodies).toHaveLength(0);
+	});
+	it('keeps sample questions and sources isolated from the real draft and ordinary tools', async () => {
+		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
+		const screen = render(PicoChatScreenHarness);
+
+		await screen.getByRole('textbox').fill('Private message');
+		await screen.getByRole('button', { name: 'Try sample quotes' }).click();
+		const draft = screen.getByRole('textbox', { name: 'Ask about the sample quotes' });
+
+		await expect.element(draft).toHaveValue(examplePrompts.quotes);
+		await expect.element(screen.getByRole('button', { name: 'Download Marlow PDF' })).toBeVisible();
+		expect(responseBodies).toHaveLength(0);
+		await screen.getByRole('button', { exact: true, name: 'Send' }).click();
+		await expect.element(screen.getByText('OK, I will not add it.')).toBeVisible();
+		expect(responseBodies).toHaveLength(1);
+		expect(responseBodies[0].tools).toEqual([expect.objectContaining({ allowed_tools: [] })]);
+		expect(JSON.stringify(responseBodies[0].input)).toContain('Example Arbor');
+		expect(JSON.stringify(responseBodies[0].input)).not.toContain('Private message');
+		expect(responseBodies[0].store).toBe(false);
+		expect(conversationsStore.activeConversation).toBeNull();
+		await screen.getByRole('button', { exact: true, name: 'Close' }).click();
+		await expect.element(screen.getByRole('textbox')).toHaveValue('Private message');
+	});
+	it('keeps examples discoverable when hidden', async () => {
+		const screen = render(PicoChatScreenHarness);
+
+		await screen.getByRole('button', { name: 'Hide examples' }).click();
+		await expect
+			.element(screen.getByRole('button', { name: 'Try in Chat' }))
+			.not.toBeInTheDocument();
+		await screen.getByRole('button', { name: 'Explore examples' }).click();
+		await expect.element(screen.getByRole('button', { name: 'Try in Chat' })).toBeVisible();
 	});
 });
 

@@ -133,7 +133,7 @@ export function picoHelpTopics(mapsAvailable: boolean) {
 			icon: Wrench,
 			id: 'tools',
 			keywords: 'permissions apps settings mcp enable maps search access approval',
-			prompt: mapsAvailable ? examplePrompts.maps : examplePrompts.steps,
+			prompt: mapsAvailable ? examplePrompts.maps : examplePrompts.sales,
 			question: 'Which tools can I use?',
 			steps: [
 				'Open the + menu and choose Tools.',

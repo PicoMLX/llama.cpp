@@ -4,6 +4,7 @@
 	import { ChatForm } from '$lib/components/app';
 	import { useDraftMessages } from '$lib/hooks/use-draft-messages.svelte';
 	import { deviceStore } from '$lib/stores';
+	import { mcpResourceStore } from '$lib/stores/mcp/resources.svelte';
 	import { onMount, tick } from 'svelte';
 
 	interface Props {
@@ -105,6 +106,22 @@
 
 	export function editInstructions() {
 		handleSystemPromptClick();
+	}
+
+	/** Only swap an intact example in an otherwise clean composer. */
+	export function stageExample(prompt: string) {
+		if (
+			disabled ||
+			isLoading ||
+			uploadedFiles.length ||
+			mcpResourceStore.hasAttachments ||
+			(message && (message !== lastExample?.after || lastExample.before))
+		)
+			return false;
+
+		void useExample(prompt);
+
+		return true;
 	}
 
 	/** An untouched suggestion can be swapped. Keep the user's own draft and attachments. */
