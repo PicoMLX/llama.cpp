@@ -90,6 +90,26 @@ afterEach(async () => {
 });
 
 describe.runIf(IS_PICO_BUILD)('Pico response footer', () => {
+	it('opens the style editor from the assistant menu without copying the message', async () => {
+		const assistant = message();
+
+		activate(assistant);
+		const screen = render(PicoMessageFooterHarness, { chatActions: actions(), message: assistant });
+
+		await screen.getByRole('button', { name: 'More message actions' }).click();
+		await page.getByRole('menuitem', { name: 'Keep an answer style…' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Keep an answer style' });
+
+		await expect.element(dialog).toBeVisible();
+		const pattern = (dialog.getByRole('textbox').element() as HTMLTextAreaElement).value;
+
+		expect(pattern).toContain('Lead with a recommendation');
+		expect(pattern).not.toContain(assistant.content);
+		await expect.element(dialog).not.toHaveTextContent(assistant.content);
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await expect.element(dialog).not.toBeInTheDocument();
+	});
+
 	function activate(assistant: DatabaseMessage) {
 		conversationsStore.activeConversation = {
 			currNode: assistant.id,
