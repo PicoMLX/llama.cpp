@@ -276,12 +276,13 @@
 
 		suggestion = undefined;
 		const scope = exampleScope;
+		const staged = showExplore ? example : undefined;
 
 		await chatStore.sendMessage(
 			message,
 			result?.extras,
 			directRelay,
-			showExplore
+			IS_PICO_BUILD
 				? (answerId, answer, plainText) => {
 						if (
 							scope !== exampleScope ||
@@ -291,7 +292,7 @@
 							return;
 
 						const intact =
-							plainText && example && examplePrompts[example] === message ? example : undefined;
+							plainText && staged && examplePrompts[staged] === message ? staged : undefined;
 
 						finishWelcome(scope, intact);
 

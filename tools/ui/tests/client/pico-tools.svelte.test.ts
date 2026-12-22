@@ -569,6 +569,22 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		await expect.element(screen.getByRole('button', { name: 'Try in Chat' })).toBeVisible();
 		expect(readWelcome(key)).toEqual(before);
 	});
+	it('counts a successful continuation in a later visit without starting another example', async () => {
+		const key = visibilityKey(String(settingsStore.config.apiKey ?? ''));
+		const screen = render(PicoChatScreenHarness);
+
+		await send(screen, 'List the supplies we need.');
+		await vi.waitFor(isIdle);
+		const id = conversationsStore.activeConversation!.id;
+
+		createdIds.add(id);
+		expect(readWelcome(key).sessions).toBe(1);
+		sessionStorage.removeItem(progressKey(key) + ':worked');
+		await send(screen, 'Which do we need first?');
+		await vi.waitFor(isIdle);
+		expect(conversationsStore.activeConversation?.id).toBe(id);
+		expect(readWelcome(key).sessions).toBe(2);
+	});
 	it('keeps examples discoverable when hidden', async () => {
 		const screen = render(PicoChatScreenHarness);
 
