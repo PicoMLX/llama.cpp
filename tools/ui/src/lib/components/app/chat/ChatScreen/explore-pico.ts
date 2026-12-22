@@ -11,6 +11,37 @@ export const examplePrompts = {
 		'Last Friday we sold 80 drinks at $5 each. This Friday we sold 110 at $4. Chart revenue for both days. Did the discount work?'
 };
 export type ExampleID = keyof typeof examplePrompts;
+export const transferQuestion =
+	'Compare the first-year costs in the attached quotes. Include installation, service and delivery dates. Flag missing details and show where each figure came from.';
+export const deadlineQuestion =
+	'We open in three weeks. Which supplier fits our deadline, and what should we confirm first?';
+export const noteQuestion =
+	'Draft a short note asking the supplier to confirm delivery and installation before opening.';
+const followUps = {
+	maps: 'What if I need ten minutes to set up?',
+	notes: 'Lee checked the fridge. What’s left?',
+	quotes: deadlineQuestion,
+	sales: 'Each drink costs $2 to make. Was the promotion worth it?'
+};
+
+// Only coach a completed, recognizable example. If in doubt, leave the composer alone.
+export function nextQuestion(id: ExampleID, answer: string) {
+	const cues = {
+		maps: /\b(minutes?|min|Moscone)\b/i,
+		notes: /\b(fridge|milk|till)\b/i,
+		quotes: /\b(Arbor|Cielo|Marlow)\b/i,
+		sales: /\b(400|440|revenue)\b/i
+	};
+
+	if (
+		!cues[id].test(answer) ||
+		/\b(unable|sorry|cannot|can['’]t|couldn['’]t|refuse)\b/i.test(answer)
+	)
+		return;
+
+	return followUps[id];
+}
+
 interface ExampleSpec {
 	id: ExampleID;
 	title: string;

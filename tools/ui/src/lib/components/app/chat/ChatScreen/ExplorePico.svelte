@@ -21,11 +21,13 @@
 
 	let {
 		onexample,
+		onown,
 		onprompt,
 		onquotes
 	}: {
 		onprompt: (prompt: string) => void;
 		onquotes: () => void;
+		onown?: () => boolean;
 		onexample: (id: ExampleID) => boolean;
 	} = $props();
 	// The authenticated list is scoped to the current account. Check the chat's
@@ -114,10 +116,18 @@
 						</p>
 					</div>
 
-					<button class="try" onclick={start} type="button"
-						>{current.id === 'quotes' ? 'Try sample quotes' : 'Try in Chat'}
-						<ArrowUpRight size={15} /></button
-					>
+					<div class="flex flex-wrap items-center gap-x-3">
+						<button class="try" onclick={start} type="button"
+							>{current.id === 'quotes' ? 'Try sample quotes' : 'Try in Chat'}
+							<ArrowUpRight size={15} /></button
+						>
+
+						{#if current.id === 'quotes' && onown}<button
+								class="py-2 text-sm font-medium underline underline-offset-4"
+								onclick={() => (conflict = !onown?.())}
+								type="button">Use my files</button
+							>{/if}
+					</div>
 				</div>
 			</div>
 

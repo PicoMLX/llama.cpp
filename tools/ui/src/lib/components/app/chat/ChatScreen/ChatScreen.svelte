@@ -3,7 +3,13 @@
 	import ChatScreenDialogsAndAlerts from './ChatScreenDialogsAndAlerts.svelte';
 	import ChatScreenGreeting from './ChatScreenGreeting.svelte';
 	import ChatScreenHeader from './ChatScreenHeader.svelte';
-	import { examplePrompts, visibilityKey } from './explore-pico';
+	import {
+		type ExampleID,
+		examplePrompts,
+		nextQuestion,
+		transferQuestion,
+		visibilityKey
+	} from './explore-pico';
 	import ExplorePico from './ExplorePico.svelte';
 	import QuoteExample from './QuoteExample.svelte';
 	import RelayDestination from './RelayDestination.svelte';
@@ -160,7 +166,44 @@
 
 	onDestroy(() => selectDestination());
 
-	async function handleSendMessage(message: string, files?: ChatUploadedFile[]): Promise<boolean> {
+	function useMyFiles() {
+		if (!chatScreenForm?.canTransfer()) return false;
+
+		if (!comparing) return chatScreenForm.stageExample(transferQuestion);
+
+		const session = quoteSession;
+
+		quoteSession = undefined;
+		void tick().then(() => {
+			if (
+				session?.scope === exampleScope &&
+				session.messages === conversationsStore.activeMessages &&
+				chatScreenForm?.canTransfer()
+			)
+				chatScreenForm.stageExample(transferQuestion);
+		});
+
+		return true;
+	}
+	let suggestion = $state<{ answerId: string; scope: string; prompt: string }>();
+	const followUp = $derived(
+		suggestion &&
+			suggestion.scope === exampleScope &&
+			!hasResponseError &&
+			!isCurrentConversationLoading &&
+			conversationsStore.activeMessages.at(-1)?.id === suggestion.answerId
+			? suggestion.prompt
+			: undefined
+	);
+	$effect(() => {
+		if (suggestion && !followUp) suggestion = undefined;
+	});
+
+	async function handleSendMessage(
+		message: string,
+		files?: ChatUploadedFile[],
+		example?: ExampleID
+	): Promise<boolean> {
 		const plainFiles = files ? $state.snapshot(files) : undefined;
 		const result = plainFiles
 			? await parseFilesToMessageExtras(plainFiles, activeModel.activeModelId ?? undefined)
@@ -229,7 +272,26 @@
 		// Sending re-arms following: the reply streams in under the message.
 		stick.scrollToBottom();
 
-		await chatStore.sendMessage(message, result?.extras, directRelay);
+		suggestion = undefined;
+		const scope = exampleScope;
+
+		await chatStore.sendMessage(
+			message,
+			result?.extras,
+			directRelay,
+			example && showExplore
+				? (answerId, answer) => {
+						const prompt = nextQuestion(example, answer);
+
+						if (
+							prompt &&
+							scope === exampleScope &&
+							conversationsStore.activeMessages.at(-1)?.id === answerId
+						)
+							suggestion = { answerId, prompt, scope };
+					}
+				: undefined
+		);
 
 		return true;
 	}
@@ -406,10 +468,12 @@
 					<QuoteExample
 						model={activeModel.activeModelId}
 						onclose={() => (quoteSession = undefined)}
+						onown={useMyFiles}
 					/>
 				{:else}
 					<ExplorePico
-						onexample={(id) => chatScreenForm?.stageExample(examplePrompts[id]) ?? false}
+						onexample={(id) => chatScreenForm?.stageExample(examplePrompts[id], id) ?? false}
+						onown={useMyFiles}
 						onprompt={(prompt) => chatScreenForm?.useExample(prompt)}
 						onquotes={() =>
 							(quoteSession = { messages: conversationsStore.activeMessages, scope: exampleScope })}
@@ -463,6 +527,7 @@
 				bind:uploadedFiles={fileUpload.uploadedFiles}
 				class="pointer-events-auto conversation-chat-form"
 				disabled={comparing || hasPropsError || chatStore.isEditing()}
+				{followUp}
 				isLoading={isCurrentConversationLoading}
 				onFileRemove={fileUpload.handleFileRemove}
 				onFileUpload={fileUpload.handleFileUpload}

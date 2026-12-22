@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ExampleID } from './explore-pico';
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { ChatForm } from '$lib/components/app';
@@ -13,7 +14,8 @@
 		isLoading?: boolean;
 		onFileRemove?: (fileId: string) => void;
 		onFileUpload?: (files: File[]) => void;
-		onSend?: (message: string, files?: ChatUploadedFile[]) => Promise<boolean>;
+		followUp?: string;
+		onSend?: (message: string, files?: ChatUploadedFile[], example?: ExampleID) => Promise<boolean>;
 		onStop?: () => void;
 		onSystemPromptAdd?: (draft: { message: string; files: ChatUploadedFile[] }) => void;
 		uploadedFiles?: ChatUploadedFile[];
@@ -22,6 +24,7 @@
 	let {
 		class: className,
 		disabled = false,
+		followUp,
 		isLoading = false,
 		onFileRemove,
 		onFileUpload,
@@ -62,7 +65,7 @@
 	});
 	let hasLoadingAttachments = $derived(uploadedFiles.some((f) => f.isLoading));
 	let message = $state('');
-	let lastExample: { before: string; after: string } | undefined;
+	let lastExample: { before: string; after: string; id?: ExampleID } | undefined;
 	let previousIsLoading = $derived(isLoading);
 
 	const { clearDraft } = useDraftMessages({
@@ -83,6 +86,10 @@
 
 		if (!chatFormRef?.checkModelSelected()) return;
 
+		const example =
+			lastExample?.after === message && canTransfer(false) ? lastExample.id : undefined;
+
+		lastExample = undefined;
 		const messageToSend = message.trim();
 		const filesToSend = [...uploadedFiles];
 
@@ -92,7 +99,7 @@
 
 		chatFormRef?.resetTextareaHeight();
 
-		const success = await onSend?.(messageToSend, filesToSend);
+		const success = await onSend?.(messageToSend, filesToSend, example);
 
 		if (!success) {
 			message = messageToSend;
@@ -108,8 +115,16 @@
 		handleSystemPromptClick();
 	}
 
+	export function canTransfer(requireBlank = true) {
+		return (
+			!isLoading &&
+			(!requireBlank || !message) &&
+			!uploadedFiles.length &&
+			!mcpResourceStore.hasAttachments
+		);
+	}
 	/** Only swap an intact example in an otherwise clean composer. */
-	export function stageExample(prompt: string) {
+	export function stageExample(prompt: string, id?: ExampleID) {
 		if (
 			disabled ||
 			isLoading ||
@@ -119,19 +134,19 @@
 		)
 			return false;
 
-		void useExample(prompt);
+		void useExample(prompt, id);
 
 		return true;
 	}
 
 	/** An untouched suggestion can be swapped. Keep the user's own draft and attachments. */
-	export async function useExample(prompt: string) {
+	export async function useExample(prompt: string, id?: ExampleID) {
 		if (disabled || isLoading) return;
 
 		const draft = lastExample?.after === message ? lastExample.before : message.trimEnd();
 
 		message = draft ? `${draft}\n\n${prompt}` : prompt;
-		lastExample = { after: message, before: draft };
+		lastExample = { after: message, before: draft, id };
 		await tick();
 		chatFormRef?.focusEnd();
 	}
@@ -183,6 +198,14 @@
 </script>
 
 <div bind:this={formWrapperEl} class="chat-screen-form-wrapper">
+	{#if followUp && !disabled && canTransfer()}
+		<button
+			class="pointer-events-auto mb-2 rounded-full border bg-background px-4 py-2 text-left text-sm shadow-sm hover:bg-muted"
+			onclick={() => followUp && stageExample(followUp)}
+			type="button">{followUp}</button
+		>
+	{/if}
+
 	<ChatForm
 		bind:this={chatFormRef}
 		bind:uploadedFiles
