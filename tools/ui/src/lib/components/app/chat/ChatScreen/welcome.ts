@@ -36,8 +36,7 @@ export function chooseWelcome(c: Context, progress: Progress): Welcome {
 	if (c.blocked || c.explicit || c.shown || progress.hidden || progress.sessions >= 2) return quiet;
 
 	const day = Math.floor(c.now / dayMs);
-	// Ordinary examples end up in chat history. Never inspect titles or save
-	// chat IDs to distinguish them. Skip ambiguous history.
+	// Skip ambiguous chat history so we never need to read titles or save chat IDs.
 	const ambiguous =
 		progress.tips.sales?.retired || progress.tips.notes?.retired || progress.tips.maps?.retired;
 
