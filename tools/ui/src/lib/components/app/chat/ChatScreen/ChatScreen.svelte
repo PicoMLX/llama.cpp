@@ -462,8 +462,9 @@
 		{/if}
 
 		{#if showExplore}
-			<!-- New chat creates a fresh list even when both chats have no saved id. -->
-			{#key conversationsStore.activeConversation?.id ?? conversationsStore.activeMessages}
+			<!-- A storage switch reloads messages. Keep Help and its settings dialog
+        mounted for this account until the user explicitly starts a new chat. -->
+			{#key exampleScope + ':' + (conversationsStore.activeConversation?.id ?? conversationsStore.newChatRevision)}
 				{#if comparing}
 					<QuoteExample
 						model={activeModel.activeModelId}
