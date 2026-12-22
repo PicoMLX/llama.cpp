@@ -3,6 +3,8 @@
 	import { examplePrompts } from './explore-pico';
 	import { ArrowUp, FileDown, X } from '@lucide/svelte';
 	import picoLogo from '$lib/assets/pico-logo.svg';
+	import { ModelsSelector } from '$lib/components/app';
+	import { serverStore } from '$lib/stores';
 	import { onDestroy, tick } from 'svelte';
 
 	let { model, onclose }: { model: string | null | undefined; onclose: () => void } = $props();
@@ -127,7 +129,15 @@
 
 	{#if error}<p class="text-sm text-destructive" role="alert">{error}</p>{/if}
 
-	{#if !model}<p role="status">Close the example, choose a model and try again.</p>{/if}
+	{#if serverStore.supportsModelSelection}
+		<div class="flex shrink-0 items-center justify-end gap-2 text-sm">
+			{#if !model}<span role="status">Choose a model to start.</span>{/if}
+
+			<ModelsSelector disabled={!!active} forceForegroundText useGlobalSelection />
+		</div>
+	{:else if !model}
+		<p role="status">A default model is required on the server.</p>
+	{/if}
 
 	<form
 		class="flex shrink-0 items-end gap-2 rounded-3xl border p-3 shadow-sm"
