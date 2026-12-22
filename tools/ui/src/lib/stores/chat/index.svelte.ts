@@ -870,7 +870,8 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 	async sendMessage(
 		content: string,
 		extras?: DatabaseMessageExtra[],
-		directRelay?: DirectRelay
+		directRelay?: DirectRelay,
+		onAnswered?: (answerId: string, answer: string) => void
 	): Promise<void> {
 		if (!content.trim() && (!extras || extras.length === 0)) return;
 
@@ -978,7 +979,11 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			await this.streamChatCompletion(
 				conversationsStore.activeMessages.slice(0, -1),
 				assistantMessage,
-				undefined,
+				onAnswered && !allExtras?.length && !directRelay
+					? async (answer, id) => {
+							if (id) onAnswered(id, answer);
+						}
+					: undefined,
 				undefined,
 				undefined,
 				settingsStore.config.titleGenerationUseLLM && isNewConversation ? content : undefined,
@@ -1111,7 +1116,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 	async streamChatCompletion(
 		allMessages: DatabaseMessage[],
 		assistantMessage: DatabaseMessage,
-		onComplete?: (content: string) => Promise<void>,
+		onComplete?: (content: string, completedId?: string) => Promise<void>,
 		onError?: (error: Error) => void,
 		modelOverride?: string | null,
 		firstUserMessageContent?: string,
@@ -1462,7 +1467,11 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 
 				cleanupStreamingState();
 
-				if (onComplete) onComplete(streamedContent);
+				if (onComplete)
+					onComplete(
+						streamedContent,
+						abortController.signal.aborted ? undefined : currentMessageId
+					);
 
 				if (serverStore.isRouterMode) modelsStore.fetchRouterModels().catch(console.error);
 
@@ -1633,7 +1642,11 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 						void this.triggerPreEncode(convId, currentMessageId, effectiveModel);
 					}
 
-					if (onComplete) await onComplete(content);
+					if (onComplete)
+						await onComplete(
+							content,
+							abortController.signal.aborted ? undefined : currentMessageId
+						);
 
 					if (serverStore.isRouterMode) modelsStore.fetchRouterModels().catch(console.error);
 

@@ -1,13 +1,17 @@
 <script lang="ts">
 	import { compareQuotes, downloadQuote, type Exchange, suppliers } from './example-library';
-	import { examplePrompts } from './explore-pico';
+	import { deadlineQuestion, examplePrompts, nextQuestion, noteQuestion } from './explore-pico';
 	import { ArrowUp, FileDown, X } from '@lucide/svelte';
 	import picoLogo from '$lib/assets/pico-logo.svg';
 	import { ModelsSelector } from '$lib/components/app';
 	import { serverStore } from '$lib/stores';
 	import { onDestroy, tick } from 'svelte';
 
-	let { model, onclose }: { model: string | null | undefined; onclose: () => void } = $props();
+	let {
+		model,
+		onclose,
+		onown
+	}: { onown: () => boolean; model: string | null | undefined; onclose: () => void } = $props();
 	let draft = $state<string>(examplePrompts.quotes);
 	let turns = $state<Exchange[]>([]);
 	let pending = $state('');
@@ -15,6 +19,21 @@
 	let error = $state('');
 	let pdfError = $state('');
 	let active = $state.raw<AbortController>();
+	let conflict = $state(false);
+	const suggestion = $derived.by(() => {
+		if (active || error || draft || turns[0]?.question !== examplePrompts.quotes) return;
+
+		if (!nextQuestion('quotes', turns[0].answer)) return;
+
+		if (turns.length === 1) return deadlineQuestion;
+
+		if (
+			turns.length === 2 &&
+			turns[1].question === deadlineQuestion &&
+			nextQuestion('quotes', turns[1].answer)
+		)
+			return noteQuestion;
+	});
 	const files = new AbortController();
 	let input: HTMLTextAreaElement;
 	let transcript: HTMLDivElement;
@@ -92,6 +111,13 @@
 		</h1>
 
 		<button
+			class="ml-auto text-sm font-medium underline underline-offset-4 disabled:opacity-50"
+			disabled={!!active}
+			onclick={() => (conflict = !onown())}
+			type="button">Use my files</button
+		>
+
+		<button
 			class="flex items-center gap-1 rounded-full bg-muted px-3 py-2 text-sm"
 			onclick={onclose}
 			type="button">Close <X size={15} /></button
@@ -126,6 +152,22 @@
 
 		{#if active}{@render exchange(pending, stream || 'Checking the quotes…')}{/if}
 	</div>
+
+	{#if conflict}<p class="text-sm" role="status">
+			Close this example to return to your draft. Clear the message and attachments first to use the
+			comparison prompt.
+		</p>{/if}
+
+	{#if suggestion}
+		<button
+			class="self-start rounded-2xl border px-3 py-2 text-left text-sm hover:bg-muted"
+			onclick={() => {
+				draft = suggestion ?? '';
+				input.focus();
+			}}
+			type="button">{suggestion}</button
+		>
+	{/if}
 
 	{#if error}<p class="text-sm text-destructive" role="alert">{error}</p>{/if}
 

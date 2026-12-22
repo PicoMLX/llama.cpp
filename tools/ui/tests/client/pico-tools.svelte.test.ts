@@ -5,7 +5,12 @@ import approvedCallStream from '../unit/fixtures/open-responses/openai-mcp-appro
 import callStream from '../unit/fixtures/open-responses/openai-mcp-call.sse?raw';
 import PicoChatScreenHarness from './components/PicoChatScreenHarness.svelte';
 import { ChatMessageActionCardPermissionRequest } from '$lib/components/app';
-import { examplePrompts } from '$lib/components/app/chat/ChatScreen/explore-pico';
+import {
+	deadlineQuestion,
+	examplePrompts,
+	noteQuestion,
+	transferQuestion
+} from '$lib/components/app/chat/ChatScreen/explore-pico';
 import { HEADERS, IS_PICO_BUILD } from '$lib/constants';
 import { ServerRole, ToolSource } from '$lib/enums';
 import { ChatService } from '$lib/services/chat.service';
@@ -274,18 +279,23 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		await screen.getByRole('button', { name: 'What’s left for the next shift?' }).click();
 		await insert.click();
 		await expect.element(input).toHaveValue(examplePrompts.notes);
+		streams.push(TEXT_STREAM.replace('OK, I will not add it.', 'Check the fridge.'));
 		expect(responseBodies).toHaveLength(0);
 		expect(conversationsStore.activeConversation).toBeNull();
 
 		await screen.getByRole('button', { exact: true, name: 'Send' }).click();
 		await vi.waitFor(isIdle);
 		await expect.element(heading).not.toBeInTheDocument();
+		const next = screen.getByRole('button', { name: 'Lee checked the fridge. What’s left?' });
+
+		await expect.element(next).toBeVisible();
 		expect(responseBodies).toHaveLength(1);
 		createdIds.add(conversationsStore.activeConversation!.id);
 		await conversationsStore.openNewChat();
 		await expect.element(heading).toBeVisible();
 		await expect.element(input).toHaveValue('');
 		await expect.element(screen.getByText(examplePrompts.maps)).toBeVisible();
+		await expect.element(next).not.toBeInTheDocument();
 
 		// New chat is also available while browsing Help in an unsaved chat.
 		await screen.getByRole('button', { name: 'Pico Help' }).click();
@@ -389,8 +399,53 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		expect(JSON.stringify(responseBodies[0].input)).not.toContain('Private message');
 		expect(responseBodies[0].store).toBe(false);
 		expect(conversationsStore.activeConversation).toBeNull();
+		await screen.getByRole('button', { name: 'Use my files' }).click();
+		await expect.element(screen.getByText(/Close this example/)).toBeVisible();
 		await screen.getByRole('button', { exact: true, name: 'Close' }).click();
 		await expect.element(screen.getByRole('textbox')).toHaveValue('Private message');
+	});
+	it('offers one editable question per matching answer and transfers only a reusable question', async () => {
+		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
+		streams.push(
+			...[
+				'Arbor costs $8,450. Cielo costs $8,920. Marlow costs $9,200.',
+				'Cielo offers delivery in two weeks.'
+			].map((s) => TEXT_STREAM.replace('OK, I will not add it.', s))
+		);
+		const screen = render(PicoChatScreenHarness);
+
+		await screen.getByRole('button', { name: 'Try sample quotes' }).click();
+		const send = screen.getByRole('button', { exact: true, name: 'Send' });
+
+		await send.click();
+		await screen.getByRole('button', { name: deadlineQuestion }).click();
+		await expect.element(screen.getByRole('textbox')).toHaveValue(deadlineQuestion);
+		expect(responseBodies).toHaveLength(1);
+		await send.click();
+		await screen.getByRole('button', { name: noteQuestion }).click();
+		expect(JSON.stringify(responseBodies[1].input)).toContain('Arbor costs $8,450');
+		expect(JSON.stringify(responseBodies[1].input)).toContain(deadlineQuestion);
+		await expect.element(screen.getByRole('textbox')).toHaveValue(noteQuestion);
+		await screen.getByRole('button', { name: 'Use my files' }).click();
+		await expect.element(screen.getByRole('textbox')).toHaveValue(transferQuestion);
+		expect(responseBodies).toHaveLength(2);
+		expect(conversationsStore.activeConversation).toBeNull();
+		await expect
+			.element(screen.getByRole('region', { name: 'Example Library' }))
+			.not.toBeInTheDocument();
+	});
+	it('does not coach custom questions even if the answer mentions a sample supplier', async () => {
+		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
+		streams.push(TEXT_STREAM.replace('OK, I will not add it.', 'Arbor and Cielo.'));
+		const screen = render(PicoChatScreenHarness);
+
+		await screen.getByRole('button', { name: 'Try sample quotes' }).click();
+		await screen.getByRole('textbox').fill('Who charges for service?');
+		await screen.getByRole('button', { exact: true, name: 'Send' }).click();
+		await expect.element(screen.getByText('Arbor and Cielo.')).toBeVisible();
+		await expect
+			.element(screen.getByRole('button', { name: deadlineQuestion }))
+			.not.toBeInTheDocument();
 	});
 	it('keeps examples discoverable when hidden', async () => {
 		const screen = render(PicoChatScreenHarness);
