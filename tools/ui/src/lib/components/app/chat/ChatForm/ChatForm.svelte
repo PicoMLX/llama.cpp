@@ -307,7 +307,7 @@
 		onFilesAdd?.(files);
 	}
 
-	function handleFileUpload() {
+	export function handleFileUpload() {
 		fileInputRef?.click();
 	}
 

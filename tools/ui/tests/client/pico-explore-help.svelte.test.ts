@@ -19,7 +19,7 @@ describe('Explore Pico Help', () => {
 		const screen = render(ExplorePicoHelp, {
 			mapsAvailable: false,
 			onprompt: vi.fn(),
-			view: 'home'
+			view: 'guide'
 		});
 		const models = screen.getByRole('button', { name: 'Can I switch models?' });
 
@@ -34,7 +34,7 @@ describe('Explore Pico Help', () => {
 		await expect.element(screen.getByText(/under your account/)).toBeVisible();
 	});
 
-	it('keeps the query on Back and drafts only the selected prompt', async () => {
+	it('keeps search and focus in place and drafts only the selected prompt', async () => {
 		const onprompt = vi.fn();
 		const screen = render(ExplorePicoHelp, { mapsAvailable: false, onprompt, view: 'guide' });
 		const search = screen.getByRole('searchbox');
@@ -42,14 +42,55 @@ describe('Explore Pico Help', () => {
 
 		await search.fill('pdf');
 		await topic.click();
-		await screen.getByRole('button', { name: 'Back' }).click();
+		await expect.element(topic).toHaveAttribute('aria-expanded', 'true');
+		await topic.click();
 		await expect.element(search).toHaveValue('pdf');
 		await expect.element(topic).toHaveFocus();
 		await topic.click();
 		expect(onprompt).not.toHaveBeenCalled();
 		await screen.getByRole('button', { name: 'Draft a PDF question' }).click();
-		expect(onprompt).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('attached PDF'));
-		await expect.element(screen.getByText('About This Chat')).toBeVisible();
+		expect(onprompt).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('attached PDF'), true);
+		await expect.element(search).not.toBeInTheDocument();
+	});
+
+	it('shows only the relevant question on the welcome surface and names attached files locally', async () => {
+		const onattach = vi.fn();
+		const screen = render(ExplorePicoHelp, {
+			attachments: ['Proposal.pdf'],
+			mapsAvailable: false,
+			onattach,
+			onprompt: vi.fn(),
+			topicId: 'pdf',
+			view: 'home'
+		});
+
+		await expect
+			.element(screen.getByRole('button', { name: 'Where are my chats saved?' }))
+			.not.toBeInTheDocument();
+		await screen.getByRole('button', { name: 'How do I ask about a PDF?' }).click();
+		await expect.element(screen.getByText(/Attached here · Proposal.pdf/)).toBeVisible();
+		await expect.element(screen.getByText(/For scanned pages/)).toBeVisible();
+		await screen.getByRole('button', { name: 'Add files' }).click();
+		expect(onattach).toHaveBeenCalledOnce();
+	});
+	it('keeps local diagnostics available offline without advertising live tools or asking the model', async () => {
+		const onprompt = vi.fn();
+		const screen = render(ExplorePicoHelp, {
+			mapsAvailable: true,
+			offline: true,
+			onprompt,
+			view: 'guide'
+		});
+
+		await screen.getByRole('button', { name: 'Why did my last request fail?' }).click();
+		await expect.element(screen.getByText(/can’t reach a ready server/)).toBeVisible();
+		await expect
+			.element(screen.getByRole('button', { name: 'Which tools can I use?' }))
+			.not.toBeInTheDocument();
+		await expect
+			.element(screen.getByRole('button', { name: 'Ask about this error' }))
+			.not.toBeInTheDocument();
+		expect(onprompt).not.toHaveBeenCalled();
 	});
 
 	it.each([true, false])(

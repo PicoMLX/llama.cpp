@@ -1,27 +1,41 @@
 <script lang="ts">
-	import { picoHelpTopics } from './explore-pico-help';
-	import { ArrowUpRight, ChevronLeft, ChevronRight, Search } from '@lucide/svelte';
+	import { type HelpDestination, helpDestinations, picoHelpTopics } from './explore-pico-help';
+	import { ArrowUpRight, ChevronDown, CircleHelp, Search, X } from '@lucide/svelte';
+	import { DialogSettingsChat } from '$lib/components/app';
 	import { tick } from 'svelte';
 
 	interface Props {
-		view: 'home' | 'guide' | 'topic';
-		onprompt: (prompt: string) => void;
+		view: 'home' | 'guide';
+		onprompt: (prompt: string, pdf?: boolean) => boolean | void;
 		mapsAvailable: boolean;
+		topicId?: string;
+		offline?: boolean;
+		attachments?: string[];
+		onattach?: () => void;
 	}
 
-	let { mapsAvailable, onprompt, view = $bindable() }: Props = $props();
+	let {
+		attachments = [],
+		mapsAvailable,
+		offline = false,
+		onattach,
+		onprompt,
+		topicId,
+		view = $bindable()
+	}: Props = $props();
 	const uid = $props.id();
 	let expanded = $state('');
-	let selected = $state('');
 	let query = $state('');
-	let previous: 'guide' | 'home' = 'home';
+	let conflict = $state(false);
 	let container: HTMLDivElement;
 	let search: HTMLInputElement | undefined = $state();
-	let back: HTMLButtonElement | undefined = $state();
-	const topics = $derived(picoHelpTopics(mapsAvailable));
-	const current = $derived(topics.find((topic) => topic.id === selected));
+	let destination = $state<HelpDestination>();
+	let settingsOpen = $state(false);
+	let returnTo: HTMLButtonElement | undefined;
+
+	const topics = $derived(picoHelpTopics(mapsAvailable, offline));
 	const visibleTopics = $derived.by(() => {
-		if (view === 'home') return topics.slice(0, 3);
+		if (view === 'home') return topics.filter((topic) => topic.id === topicId);
 
 		const words = query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
@@ -33,360 +47,202 @@
 			return words.every((word) => content.includes(word));
 		});
 	});
-
 	$effect(() => {
-		if (view === 'guide') search?.focus({ preventScroll: true });
+		if (view === 'guide') search?.focus();
 	});
+	$effect(() => {
+		if (!settingsOpen && returnTo) {
+			const button = returnTo;
 
-	async function selectQuestion(id: string) {
-		if (view === 'guide') return showTopic(id);
-
-		expanded = expanded === id ? '' : id;
-
-		if (expanded) {
-			await tick();
-			document.getElementById(uid + '-' + id + '-answer')?.scrollIntoView({ block: 'nearest' });
+			returnTo = undefined;
+			void tick().then(() => button.focus());
 		}
+	});
+	function openSettings(target: HelpDestination, button: HTMLButtonElement) {
+		returnTo = button;
+		destination = target;
+		settingsOpen = true;
 	}
-
-	async function showTopic(id: string) {
-		previous = view === 'guide' ? 'guide' : 'home';
-		selected = id;
-		view = 'topic';
-		await tick();
-		back?.focus();
-	}
-
-	async function goBack() {
-		const fromTopic = view === 'topic';
-
-		view = fromTopic ? previous : 'home';
-
-		if (view === 'home') query = '';
-
+	async function select(id: string, keyboard = false) {
+		expanded = expanded === id && !keyboard ? '' : id;
+		conflict = false;
 		await tick();
 
-		if (fromTopic) {
-			document.getElementById(uid + '-' + selected)?.focus();
-		} else {
-			container?.parentElement
-				?.querySelector<HTMLButtonElement>('button[aria-label="Pico Help"]')
-				?.focus();
-		}
-	}
+		if (keyboard) document.getElementById(uid + id)?.focus();
 
-	function insert(prompt: string) {
-		query = '';
-		expanded = '';
+		if (expanded)
+			document.getElementById(uid + id + '-answer')?.scrollIntoView({ block: 'nearest' });
+	}
+	async function close() {
 		view = 'home';
-		onprompt(prompt);
+		expanded = '';
+		conflict = false;
+		await tick();
+		container?.parentElement
+			?.querySelector<HTMLButtonElement>('button[aria-label="Pico Help"]')
+			?.focus();
 	}
+	function insert(prompt: string, pdf = false) {
+		const accepted = pdf ? onprompt(prompt, true) : onprompt(prompt);
 
-	function handleSearch(event: KeyboardEvent) {
-		if (event.isComposing) return;
+		conflict = accepted === false;
 
-		if (event.key === 'Enter' && query.trim() && visibleTopics.length) {
+		if (!conflict) {
+			expanded = '';
+			view = 'home';
+		}
+	}
+	function handleKey(event: KeyboardEvent) {
+		if (
+			event.isComposing ||
+			settingsOpen ||
+			view !== 'guide' ||
+			!container.contains(event.target as Node)
+		)
+			return;
+
+		if (event.key === 'Enter' && event.target === search && query.trim() && visibleTopics.length) {
 			event.preventDefault();
-			void showTopic(visibleTopics[0].id);
-		} else if (event.key === 'Escape' && !query) {
+			void select(visibleTopics[0].id, true);
+		} else if (event.key === 'Escape') {
 			event.preventDefault();
 			event.stopPropagation();
-			void goBack();
+
+			if (expanded) {
+				const id = expanded;
+
+				expanded = '';
+				document.getElementById(uid + id)?.focus();
+			} else if (query) {
+				query = '';
+				search?.focus();
+			} else void close();
 		}
 	}
 </script>
 
-{#snippet badge(topic: (typeof topics)[number])}
-	<span
-		aria-hidden="true"
-		class="grid size-[29px] shrink-0 place-items-center rounded-[8px] bg-linear-to-br {topic.tint} text-white"
-	>
-		<topic.icon size={18} strokeWidth={2.1} />
-	</span>
-{/snippet}
+<svelte:window onkeydown={handleKey} />
+<div bind:this={container} class="text-[15px] leading-relaxed">
+	{#if view === 'guide'}
+		<div class="mb-3 flex items-center justify-between">
+			<h2 class="text-xl font-semibold tracking-tight">Pico Help</h2>
 
-<div bind:this={container} class="help">
-	{#if view !== 'home'}
-		<div class="guide-bar">
-			<button bind:this={back} class="link -ms-1" onclick={goBack} type="button">
-				<ChevronLeft aria-hidden="true" class="rtl:rotate-180" size={20} /> Back
-			</button>
-
-			<h2>Pico Help</h2>
+			<button class="flex min-h-11 items-center gap-1 text-sm" onclick={close} type="button"
+				>Close <X size={16} /></button
+			>
 		</div>
+
+		<label
+			class="mb-2 flex items-center gap-2 rounded-xl bg-[var(--ep-fill)] px-3 focus-within:ring-2"
+		>
+			<Search size={17} />
+
+			<input
+				bind:this={search}
+				bind:value={query}
+				aria-label="Search Pico Help"
+				autocomplete="off"
+				class="min-h-11 w-full min-w-0 bg-transparent text-base focus:outline-none"
+				oninput={() => {
+					expanded = '';
+					conflict = false;
+				}}
+				placeholder="Search Pico Help"
+				type="search"
+			/>
+		</label>
 	{/if}
 
-	{#if view === 'topic' && current}
-		<div class="pt-2 pb-4">
-			{@render badge(current)}
+	<div class:results={view === 'guide'}>
+		{#each visibleTopics as topic (topic.id)}
+			{@const id = uid + topic.id}
+			{@const open = expanded === topic.id}
+			{@const destinationLink =
+				topic.id === 'pdf' || topic.id === 'chats' ? helpDestinations[topic.id] : undefined}
+			<button
+				aria-controls={id + '-answer'}
+				aria-expanded={open}
+				class="flex min-h-11 w-full items-center gap-2 py-2 text-left font-medium hover:text-[var(--ep-accent)]"
+				{id}
+				onclick={() => select(topic.id)}
+				type="button"
+			>
+				{#if view === 'guide'}<topic.icon size={17} />{:else}<CircleHelp
+						aria-hidden="true"
+						size={16}
+					/>{/if}
 
-			<h3 class="my-3 text-[23px] leading-tight font-bold tracking-tight">{current.question}</h3>
+				<span class="flex-1">{topic.question}</span>
 
-			<p>{current.answer}</p>
-
-			<ol>
-				{#each current.steps as step (step)}
-					<li>{step}</li>
-				{/each}
-			</ol>
-
-			<button class="action" onclick={() => insert(current.prompt)} type="button">
-				{current.action}
-				<ArrowUpRight aria-hidden="true" size={15} strokeWidth={2.35} />
+				<ChevronDown aria-hidden="true" class={open ? 'rotate-180' : ''} size={16} />
 			</button>
-		</div>
-	{:else}
-		{#if view === 'guide'}
-			<label class="search">
-				<Search aria-hidden="true" size={18} />
 
-				<input
-					bind:this={search}
-					bind:value={query}
-					aria-label="Search Pico Help"
-					autocomplete="off"
-					onkeydown={handleSearch}
-					placeholder="Search Pico Help"
-					type="search"
-				/>
-			</label>
-		{/if}
+			<div hidden={!open} id={id + '-answer'}>
+				{#if open}
+					<div class="mb-3 rounded-2xl bg-[var(--ep-fill)] px-4 py-3 text-sm">
+						<div class="mb-1 font-semibold">Pico Help</div>
 
-		<h3 class="group-title">{view === 'home' ? 'About This Chat' : 'Help Topics'}</h3>
+						<p>{topic.answer}</p>
 
-		<div class:results={view === 'guide'} style:--count={topics.length}>
-			{#each visibleTopics as topic (topic.id)}
-				{@const id = uid + '-' + topic.id}
-				{@const open = expanded === topic.id}
-				<div class="row">
-					<button
-						aria-controls={view === 'home' ? id + '-answer' : undefined}
-						aria-expanded={view === 'home' ? open : undefined}
-						class="question"
-						{id}
-						onclick={() => selectQuestion(topic.id)}
-						type="button"
-					>
-						{@render badge(topic)}
+						{#if topic.id === 'pdf'}
+							<p class="mt-2 wrap-anywhere">
+								{attachments.length
+									? 'Attached here · ' + attachments.join(', ')
+									: 'No files attached here.'}
+							</p>
+						{/if}
 
-						<span class="flex-1">{topic.question}</span>
+						{#if view === 'guide'}
+							<ol class="mt-2 list-decimal space-y-1 ps-5">
+								{#each topic.steps as step (step)}<li>{step}</li>{/each}
+							</ol>
+						{/if}
 
-						<ChevronRight aria-hidden="true" class="chevron" size={16} strokeWidth={2.5} />
-					</button>
+						<div class="mt-1 flex flex-wrap gap-x-4 font-medium text-[var(--ep-accent)]">
+							{#if !offline && topic.id === 'pdf' && onattach}
+								<button class="min-h-11" onclick={onattach} type="button">Add files</button>
+							{/if}
 
-					{#if view === 'home'}
-						<div class="answer" hidden={!open} id={id + '-answer'}>
-							{#if open}
-								<p>{topic.answer}</p>
+							{#if !offline && topic.prompt}
+								<button
+									class="flex min-h-11 items-center gap-1"
+									onclick={() => insert(topic.prompt, topic.id === 'pdf')}
+									type="button">{topic.action}<ArrowUpRight aria-hidden="true" size={15} /></button
+								>
+							{/if}
 
-								<button class="link" onclick={() => showTopic(topic.id)} type="button">
-									View guide <ChevronRight aria-hidden="true" class="rtl:rotate-180" size={14} />
-								</button>
+							{#if destinationLink}
+								<button
+									class="min-h-11"
+									onclick={(event) => openSettings(destinationLink, event.currentTarget)}
+									type="button">{destinationLink.label}</button
+								>
 							{/if}
 						</div>
-					{/if}
-				</div>
-			{:else}
-				<p class="py-3 text-[var(--ep-sub)]" role="status">
-					No matching topics. Try “PDF”, “models” or “chats”.
-				</p>
 
-				<button class="link" onclick={() => insert(query.trim())} type="button">
-					Ask Pico in Chat <ArrowUpRight aria-hidden="true" size={15} />
-				</button>
-			{/each}
-		</div>
-	{/if}
+						{#if conflict}<p role="status">
+								Your draft is safe. Finish it or clear the message and attachments first.
+							</p>{/if}
+					</div>
+				{/if}
+			</div>
+		{:else}
+			{#if view === 'guide'}<p class="py-3" role="status">
+					No matching topics. Try “PDF”, “models” or “chats”.
+				</p>{/if}
+		{/each}
+	</div>
 </div>
 
+{#if destination}
+	<DialogSettingsChat bind:open={settingsOpen} initialSection={destination.section} />
+{/if}
+
 <style>
-	.help {
-		--inset: 42px;
-		--question-height: 52px;
-		color: var(--ep-ink);
-		font-size: 15px;
-		line-height: 1.48;
-		letter-spacing: -0.22px;
-	}
-
-	button {
-		display: flex;
-		cursor: pointer;
-		align-items: center;
-		text-align: start;
-	}
-
-	.guide-bar {
-		display: grid;
-		grid-template-columns: 1fr auto 1fr;
-		align-items: center;
-		min-height: 57px;
-		padding-bottom: 13px;
-	}
-
-	h2,
-	.group-title {
-		font-size: 17px;
-		font-weight: 640;
-		line-height: 1.3;
-		letter-spacing: -0.42px;
-	}
-
-	.group-title {
-		margin: 21px 1px 6px;
-		font-size: 18px;
-	}
-
-	.search {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		padding-inline: 11px;
-		border-radius: 12px;
-		color: var(--ep-sub);
-		background: var(--ep-fill);
-	}
-
-	.search:focus-within {
-		outline: 2px solid var(--ep-accent);
-		outline-offset: 1px;
-	}
-
-	.search input:focus {
-		outline: none;
-		box-shadow: none;
-	}
-
-	.search input {
-		width: 100%;
-		min-width: 0;
-		min-height: 42px;
-		border: 0;
-		padding: 0;
-		font: inherit;
-		font-size: 16px;
-		background: transparent;
-		color: var(--ep-ink);
-	}
-
-	/* Keep the search field in place as the list filters in the centered chat. */
 	.results {
-		min-height: calc((var(--question-height) + 1px) * var(--count) - 1px);
+		min-height: 280px;
 	}
-
-	.row + .row::before {
-		content: '';
-		display: block;
-		height: 1px;
-		background: var(--ep-hair);
-		margin-inline-start: var(--inset);
-	}
-
-	.question {
-		width: 100%;
-		gap: calc(var(--inset) - 30px);
-		min-height: var(--question-height);
-		padding: 8px 1px;
-		font-weight: 460;
-	}
-
-	.question :global(.chevron) {
-		color: var(--ep-sub);
-		opacity: 0.68;
-	}
-
-	.question:dir(rtl) :global(.chevron) {
-		transform: rotate(180deg);
-	}
-
-	.question[aria-expanded='true'] :global(.chevron) {
-		transform: rotate(90deg);
-	}
-
-	.answer {
-		scroll-margin-block: 8px;
-		padding-inline: var(--inset) 24px;
-		padding-bottom: 7px;
-		font-size: 14px;
-		color: var(--ep-sub);
-	}
-
-	.link {
-		width: fit-content;
-		min-height: 44px;
-		gap: 3px;
-		font-weight: 500;
-		color: var(--ep-accent);
-	}
-
-	ol {
-		margin-block: 18px 22px;
-		counter-reset: step;
-	}
-
-	li {
-		display: flex;
-		gap: 11px;
-		align-items: baseline;
-		margin-block: 11px;
-	}
-
-	li::before {
-		counter-increment: step;
-		content: counter(step);
-		flex: 0 0 24px;
-		border-radius: 50%;
-		font-size: 13px;
-		font-weight: 600;
-		line-height: 24px;
-		text-align: center;
-		background: var(--ep-fill);
-		color: var(--ep-sub);
-	}
-
-	.action {
-		gap: 6px;
-		padding: 7px 15px;
-		min-height: 36px;
-		border-radius: 24px;
-		font-size: 14px;
-		font-weight: 590;
-		background: var(--ep-blue);
-		color: white;
-	}
-
-	@media (pointer: coarse) {
-		.action {
-			min-height: 44px;
-		}
-	}
-
-	@media (hover: hover) {
-		.question:hover {
-			color: var(--ep-accent);
-		}
-		.link:hover,
-		.action:hover {
-			opacity: 0.8;
-		}
-	}
-
-	@container (max-width: 446px) {
-		.help {
-			--inset: 40px;
-			font-size: 14.5px;
-		}
-
-		.group-title {
-			margin: 17px 1px 5px;
-		}
-		.answer {
-			padding-inline-end: 8px;
-		}
-		.guide-bar {
-			grid-template-columns: 1fr auto;
-			min-height: 47px;
-			padding-bottom: 3px;
-		}
+	button {
+		cursor: pointer;
 	}
 </style>

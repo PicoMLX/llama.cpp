@@ -331,10 +331,11 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 
 	it('keeps the last help answer above the composer on a short screen', async () => {
 		await page.viewport(320, 568);
+		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
 		const screen = render(PicoChatScreenHarness);
 
-		await screen.getByRole('button', { name: 'Where are my chats saved?' }).click();
-		const guide = screen.getByRole('button', { name: 'View guide' });
+		await screen.getByRole('button', { name: 'How do I ask about a PDF?' }).click();
+		const guide = screen.getByRole('button', { name: 'Open General settings' });
 		const input = screen.getByRole('textbox');
 
 		await expect.element(guide).toBeVisible();
@@ -343,6 +344,34 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 			.toBeLessThan(input.element().getBoundingClientRect().top);
 	});
 
+	it('keeps a real draft and the search intact across the settings shortcut', async () => {
+		const screen = render(PicoChatScreenHarness);
+		const draft = screen.getByRole('textbox');
+
+		await draft.fill('Do not overwrite');
+		await screen.getByRole('button', { name: 'Pico Help' }).click();
+		const search = screen.getByRole('searchbox');
+
+		await search.fill('chats');
+		await screen.getByRole('button', { name: 'Where are my chats saved?' }).click();
+		const link = screen.getByRole('button', { name: 'Open Data settings' });
+
+		await link.click();
+		await expect.element(page.getByRole('dialog')).toBeVisible();
+		await page
+			.getByRole('dialog')
+			.getByRole('button', { exact: true, name: 'Close' })
+			.first()
+			.click();
+		await expect.element(link).toHaveFocus();
+		await expect.element(search).toHaveValue('chats');
+		await search.fill('pdf');
+		await screen.getByRole('button', { name: 'How do I ask about a PDF?' }).click();
+		await screen.getByRole('button', { name: 'Draft a PDF question' }).click();
+		await expect.element(screen.getByText(/Your draft is safe/)).toBeVisible();
+		await expect.element(draft).toHaveValue('Do not overwrite');
+		expect(responseBodies).toHaveLength(0);
+	});
 	it('only features Maps while the app is available to this chat and model', async () => {
 		await toolsStore.fetchPicoTools();
 		const screen = render(PicoChatScreenHarness);

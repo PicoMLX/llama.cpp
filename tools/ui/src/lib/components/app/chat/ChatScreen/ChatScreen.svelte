@@ -72,9 +72,7 @@
 	const hasPropsError = $derived(!!serverStore.error);
 	// Pico puts the card and the real composer together in normal page flow.
 	// Empty chats can already have a system message, including saved instructions.
-	const showExplore = $derived(
-		IS_PICO_BUILD && isEmpty && !hasPropsError && serverStore.status !== 503
-	);
+	const showExplore = $derived(IS_PICO_BUILD && isEmpty);
 	const exampleScope = $derived(visibilityKey(String(settingsStore.config.apiKey ?? '')));
 	let quoteSession = $state.raw<{
 		messages: typeof conversationsStore.activeMessages;
@@ -82,6 +80,8 @@
 	}>();
 	const comparing = $derived(
 		showExplore &&
+			!hasPropsError &&
+			serverStore.status !== 503 &&
 			!serverStore.loading &&
 			serverStore.isPicoServer &&
 			serverStore.props?.example_library === 'quotes-v1' &&
@@ -472,9 +472,12 @@
 					/>
 				{:else}
 					<ExplorePico
+						attachments={fileUpload.uploadedFiles.map((file) => file.name)}
+						offline={hasPropsError || serverStore.status === 503}
+						onattach={() => chatScreenForm?.chooseFiles()}
 						onexample={(id) => chatScreenForm?.stageExample(examplePrompts[id], id) ?? false}
 						onown={useMyFiles}
-						onprompt={(prompt) => chatScreenForm?.useExample(prompt)}
+						onprompt={(prompt, pdf) => chatScreenForm?.draftHelp(prompt, !!pdf) ?? false}
 						onquotes={() =>
 							(quoteSession = { messages: conversationsStore.activeMessages, scope: exampleScope })}
 					/>

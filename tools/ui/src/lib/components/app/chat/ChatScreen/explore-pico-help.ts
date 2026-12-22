@@ -1,5 +1,6 @@
 import { examplePrompts } from './explore-pico';
 import { Activity, FileText, Highlighter, Layers, MessagesSquare, Wrench } from '@lucide/svelte';
+import { SETTINGS_SECTION_SLUGS } from '$lib/constants';
 import {
 	agenticStore,
 	chatStorageStore,
@@ -10,8 +11,14 @@ import {
 	toolsStore
 } from '$lib/stores';
 
+export const helpDestinations = {
+	chats: { label: 'Open Data settings', section: SETTINGS_SECTION_SLUGS.DATA },
+	pdf: { label: 'Open General settings', section: SETTINGS_SECTION_SLUGS.GENERAL }
+} as const;
+export type HelpDestination = (typeof helpDestinations)[keyof typeof helpDestinations];
+
 /** Use the same local state as the composer. Opening Help never starts a request. */
-export function picoHelpTopics(mapsAvailable: boolean) {
+export function picoHelpTopics(mapsAvailable: boolean, offline = false) {
 	const canSwitch = serverStore.supportsModelSelection;
 	const canConfigure =
 		toolsStore.getPicoTool('pico_change_setting')?.app?.resourceUri === 'ui://pico/settings-change';
@@ -21,6 +28,7 @@ export function picoHelpTopics(mapsAvailable: boolean) {
 	const serverChats = chatStorageStore.isServer;
 	const canSync = chatStorageStore.available;
 	const canDiagnose =
+		!offline &&
 		canSync &&
 		agenticStore.getConfig(settingsStore.config).enabled &&
 		toolsStore.allTools.some(
@@ -63,14 +71,15 @@ export function picoHelpTopics(mapsAvailable: boolean) {
 					: [
 							'Ask the server owner to enable model selection.',
 							'Once enabled, reload Web Chat and open the model picker in the message box.'
-						],
-			tint: 'from-[#a98afa] to-[#7056de]'
+						]
 		},
 		{
 			action: 'Draft a PDF question',
-			answer: pdfAsImage
-				? 'Attach a PDF with the + button, then ask a question. Your current model can read the pages as images, including diagrams and scans.'
-				: 'Attach a PDF with the + button, then ask a question. Pico reads the text by default. For scanned pages, use a vision model and turn on “Parse PDF as image”.',
+			answer: offline
+				? 'When Pico reconnects, attach a PDF with the + button. Scans need a vision model and “Parse PDF as image” in General settings.'
+				: pdfAsImage
+					? 'Attach a PDF with the + button, then ask a question. Your current model can read the pages as images, including diagrams and scans.'
+					: 'Attach a PDF with the + button, then ask a question. Pico reads the text by default. For scanned pages, use a vision model and turn on “Parse PDF as image”.',
 			icon: FileText,
 			id: 'pdf',
 			keywords: 'file upload document read summarize tables scanned image attachment',
@@ -80,22 +89,21 @@ export function picoHelpTopics(mapsAvailable: boolean) {
 				'Choose + and select Add files to attach your PDF.',
 				'Wait for the file to appear next to your message.',
 				'Ask about a specific page or request a summary.'
-			],
-			tint: 'from-[#56bdff] to-[#087cff]'
+			]
 		},
 		{
-			action: 'Ask about recording',
+			action: '',
 			answer: serverChats
-				? 'Pico saves chats on this server under your account. You can continue them on another device with the same account.'
+				? 'Pico saves chats on this server under your account. Request recording is a separate setting.'
 				: 'This browser saves your conversations. They don’t sync to other devices. The server’s request recording is a separate setting.',
 			icon: MessagesSquare,
 			id: 'chats',
-			keywords: 'sync phone sign-in data privacy history storage account device',
-			prompt: 'Explain the difference between a saved conversation and request recording in Pico.',
+			keywords: 'sync phone sign-in data privacy history storage account device recording continue',
+			prompt: '',
 			question: 'Where are my chats saved?',
 			steps: serverChats
 				? [
-						'Open the same Pico Server address on your other device.',
+						'On a device that can reach this server, open the same Pico Server address.',
 						'Sign in to the same account and select a conversation in the sidebar.'
 					]
 				: canSync
@@ -106,8 +114,7 @@ export function picoHelpTopics(mapsAvailable: boolean) {
 					: [
 							'Use this browser to reopen a chat from the sidebar.',
 							'For synced chats, ask the server owner about signing in.'
-						],
-			tint: 'from-[#60d879] to-[#17ac51]'
+						]
 		},
 		{
 			action: 'Try highlighting',
@@ -122,8 +129,7 @@ export function picoHelpTopics(mapsAvailable: boolean) {
 				'Select a sentence in a reply and choose Highlight.',
 				'Open the highlight and choose Ask about this.',
 				'Add your question below the quote and send it.'
-			],
-			tint: 'from-[#ffbb42] to-[#ee8310]'
+			]
 		},
 		{
 			action: mapsAvailable ? 'Try Maps' : 'Try a chart',
@@ -139,14 +145,15 @@ export function picoHelpTopics(mapsAvailable: boolean) {
 				'Open the + menu and choose Tools.',
 				'Check which tools are on for this conversation.',
 				'If a tool is missing, ask the server owner about access.'
-			],
-			tint: 'from-[#6fb7f6] to-[#3769d8]'
+			]
 		},
 		{
 			action: 'Ask about this error',
-			answer: canDiagnose
-				? 'Pico can check your own recent requests if recording is on. A request ID helps it find the right one.'
-				: 'You can ask Pico to explain an error message. Leave out passwords, access keys and other sensitive details.',
+			answer: offline
+				? 'Web Chat can’t reach a ready server. Check that Pico Server is running and that this device can reach its address.'
+				: canDiagnose
+					? 'Pico can check your own recent requests if recording is on. A request ID helps it find the right one.'
+					: 'You can ask Pico to explain an error message. Leave out passwords, access keys and other sensitive details.',
 			icon: Activity,
 			id: 'diagnostics',
 			keywords:
@@ -155,17 +162,21 @@ export function picoHelpTopics(mapsAvailable: boolean) {
 				? 'Can you check my last failed request and explain what happened? If there’s no record, tell me what information would help.'
 				: 'Help me understand this error message from Web Chat. What should I try next?',
 			question: 'Why did my last request fail?',
-			steps: canDiagnose
+			steps: offline
 				? [
-						'Find the failed message in your chat.',
-						'Include its request ID if one is shown.',
-						'Ask Pico which part of the request failed.'
+						'Check the server address and network connection.',
+						'When the server is ready, reload this page.'
 					]
-				: [
-						'Copy the error message.',
-						'Paste it into your question and describe what you were trying to do.'
-					],
-			tint: 'from-[#ff9870] to-[#eb5145]'
+				: canDiagnose
+					? [
+							'Find the failed message in your chat.',
+							'Include its request ID if one is shown.',
+							'Ask Pico which part of the request failed.'
+						]
+					: [
+							'Copy the error message.',
+							'Paste it into your question and describe what you were trying to do.'
+						]
 		}
-	];
+	].filter((topic) => !offline || ['pdf', 'chats', 'diagnostics', 'passage'].includes(topic.id));
 }
