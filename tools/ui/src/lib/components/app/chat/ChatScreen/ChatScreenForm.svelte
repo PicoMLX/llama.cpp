@@ -132,6 +132,13 @@
 		handleSystemPromptClick();
 	}
 
+	export function hasWork() {
+		return !!(
+			uploadedFiles.length ||
+			mcpResourceStore.hasAttachments ||
+			(message && (!lastExample?.id || message !== lastExample.after))
+		);
+	}
 	export function canTransfer(requireBlank = true) {
 		return (
 			!isLoading &&

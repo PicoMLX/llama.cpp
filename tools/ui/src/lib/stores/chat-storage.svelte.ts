@@ -67,7 +67,7 @@ class ChatStorageStore {
 	pending = $state<ChatStorageLocation | null>(null);
 
 	/** Account of the Pico Server store in use, null for this browser's store. */
-	private scope: string | null = null;
+	private scope = $state<string | null>(null);
 
 	/** Switches run one after another. */
 	private switches: Promise<void> = Promise.resolve();
@@ -78,6 +78,16 @@ class ChatStorageStore {
 	/** Whether Pico Server offers to keep this account's chats. */
 	get available(): boolean {
 		return serverStore.props?.conversation_storage === true && currentApiKey() !== '';
+	}
+
+	/** While a switch is pending, the visible list can still belong to the previous account. */
+	get currentServerAccount(): boolean {
+		return (
+			!this.pending &&
+			this.available &&
+			this.isServer &&
+			this.scope === picoAccountScope(currentApiKey())
+		);
 	}
 
 	get isServer(): boolean {

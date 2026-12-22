@@ -1,19 +1,28 @@
 <script lang="ts">
 	import DiagnosticIssues from './DiagnosticIssues.svelte';
-	import {
-		eligibleExamples,
-		type ExampleID,
-		examplePrompts,
-		examplesHidden,
-		visibilityKey
-	} from './explore-pico';
+	import { eligibleExamples, type ExampleID, examplePrompts, visibilityKey } from './explore-pico';
 	import ExplorePicoHelp from './ExplorePicoHelp.svelte';
+	import {
+		chooseWelcome,
+		finishWelcome,
+		hideWelcome,
+		progressKey,
+		readWelcome,
+		recentChat,
+		shownThisVisit,
+		showOnce,
+		type Welcome
+	} from './welcome';
 	import { ArrowUpRight, BookOpen, EyeOff } from '@lucide/svelte';
+	import { goto } from '$app/navigation';
 	import picoLogo from '$lib/assets/pico-logo.svg';
 	import { ModelCapability, ToolSource } from '$lib/enums';
+	import { RouterService } from '$lib/services/router.service';
 	import {
+		chatStorageStore,
 		conversationsStore,
 		modelsStore,
+		recordingNoticeStore,
 		serverStore,
 		settingsStore,
 		toolsStore
@@ -21,6 +30,7 @@
 
 	let {
 		attachments = [],
+		busy = false,
 		offline = false,
 		onattach,
 		onexample,
@@ -28,6 +38,7 @@
 		onprompt,
 		onquotes
 	}: {
+		busy?: boolean;
 		offline?: boolean;
 		attachments?: string[];
 		onattach?: () => void;
@@ -65,18 +76,96 @@
 	);
 	let view = $state<'home' | 'guide'>('home');
 	let selected = $state<ExampleID>();
-	const current = $derived(available.find((item) => item.id === selected) ?? available[0]);
 	let conflict = $state(false);
 	const storageKey = $derived(visibilityKey(String(settingsStore.config.apiKey ?? '')));
-	let hidden = $derived(examplesHidden(storageKey));
+	let auto = $state.raw<Welcome>();
+	let manual = $state(false);
+	let optedOut = $derived(readWelcome(storageKey).hidden);
+	const ready = $derived(
+		conversationsStore.isInitialized &&
+			!chatStorageStore.pending &&
+			!recordingNoticeStore.notice &&
+			!serverStore.loading &&
+			!!(modelsStore.activeModelId || serverStore.isModelMode)
+	);
+	const target = $derived(
+		chatStorageStore.currentServerAccount && !offline && ready
+			? recentChat(conversationsStore.conversations, Date.now())
+			: undefined
+	);
+	const preferred = $derived(auto?.kind === 'example' ? auto.id : undefined);
+	const current = $derived(
+		available.find((item) => item.id === (selected ?? preferred)) ?? available[0]
+	);
+	const hidden = $derived(
+		!manual && (!preferred || busy || !ready || !available.some((item) => item.id === preferred))
+	);
+	const resume = $derived(
+		auto?.kind === 'resume' && !manual && !busy && target && !conversationsStore.newChatRevision
+	);
+	$effect(() => {
+		if (auto || !ready || busy || offline || view !== 'home' || manual) return;
+
+		const now = Date.now();
+		const choice = chooseWelcome(
+			{
+				blocked: busy,
+				examples: available.map((item) => item.id),
+				explicit: !!(conversationsStore.newChatRevision || conversationsStore.activeConversation),
+				hasHistory: conversationsStore.conversations.length > 0,
+				now,
+				recent: !!target,
+				recovery: offline,
+				shown: shownThisVisit(storageKey)
+			},
+			readWelcome(storageKey)
+		);
+		const tip =
+			choice.kind === 'example' ? choice.id : choice.kind === 'resume' ? 'resume' : undefined;
+
+		auto = tip && !showOnce(storageKey, tip, now) ? { kind: 'quiet' } : choice;
+	});
+	function sync(event: StorageEvent) {
+		if (event.key && event.key !== storageKey && event.key !== progressKey(storageKey)) return;
+
+		const progress = readWelcome(storageKey);
+
+		optedOut = progress.hidden;
+		const tip = auto?.kind === 'resume' ? 'resume' : preferred;
+
+		if (!event.key || optedOut || (tip && progress.tips[tip]?.retired)) auto = { kind: 'quiet' };
+	}
 	function toggle() {
-		hidden = !hidden;
-		try {
-			if (hidden) localStorage.setItem(storageKey, '1');
-			else localStorage.removeItem(storageKey);
-		} catch {
-			/* The control still works for this view when storage is blocked. */
+		conflict = false;
+
+		if (hidden) {
+			manual = true;
+
+			return;
 		}
+
+		if (!manual) {
+			optedOut = true;
+			hideWelcome(storageKey, true);
+		}
+
+		selected = undefined;
+		auto = { kind: 'quiet' };
+		manual = false;
+	}
+	function dismissResume() {
+		finishWelcome(storageKey, 'resume');
+		auto = { kind: 'quiet' };
+	}
+	function reopen() {
+		if (!resume || !target || !chatStorageStore.currentServerAccount) return;
+
+		const latest = recentChat(conversationsStore.conversations, Date.now());
+
+		if (latest?.id !== target.id) return;
+
+		dismissResume();
+		void goto(RouterService.chat(latest.id));
 	}
 	function start() {
 		conflict = false;
@@ -86,6 +175,7 @@
 	}
 </script>
 
+<svelte:window onstorage={sync} />
 <section aria-label="Explore Pico" class="explore-pico">
 	{#if view === 'home'}
 		<div class="heading">
@@ -94,12 +184,14 @@
 				</h1>{/if}
 
 			{#if !offline}<button
-					aria-label={hidden ? 'Explore examples' : 'Hide examples'}
+					aria-label={hidden ? 'Explore examples' : manual ? 'Close examples' : 'Hide examples'}
 					class="toggle"
 					onclick={toggle}
 					type="button"
 				>
-					{#if hidden}Explore examples{:else}<EyeOff size={16} /><span>Hide examples</span>{/if}
+					{#if hidden}Explore examples{:else if manual}Close examples{:else}<EyeOff
+							size={16}
+						/><span>Hide examples</span>{/if}
 				</button>
 			{/if}<button
 				aria-label="Pico Help"
@@ -113,7 +205,26 @@
 				Check the connection to your server. You can still browse Pico Help.
 			</p>{:else}<DiagnosticIssues />{/if}
 
+		{#if resume}
+			<div class="flex flex-wrap items-center justify-between gap-2 py-2">
+				<button class="try" onclick={reopen} type="button"
+					>Pick up where you left off? <ArrowUpRight size={15} /></button
+				>
+
+				<button class="min-h-11 px-2 text-sm" onclick={dismissResume} type="button">Dismiss</button>
+			</div>
+		{/if}
+
 		{#if !hidden && !offline}
+			{#if manual && optedOut}<button
+					class="min-h-11 text-sm underline"
+					onclick={() => {
+						optedOut = false;
+						hideWelcome(storageKey, false);
+					}}
+					type="button">Suggest examples again on future visits</button
+				>{/if}
+
 			<div class="featured" data-scene={current.id}>
 				<div class="copy">
 					<div aria-atomic="true" aria-live="polite">
@@ -172,7 +283,9 @@
 		topicId={offline
 			? 'diagnostics'
 			: hidden
-				? undefined
+				? attachments.length
+					? 'pdf'
+					: undefined
 				: current.id === 'quotes' || attachments.length
 					? 'pdf'
 					: current.id === 'maps'

@@ -14,6 +14,7 @@
 	import PicoAccountControl from './PicoAccountControl.svelte';
 	import QuoteExample from './QuoteExample.svelte';
 	import RelayDestination from './RelayDestination.svelte';
+	import { finishWelcome } from './welcome';
 	import { disableScrollHandling, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import {
@@ -280,16 +281,25 @@
 			message,
 			result?.extras,
 			directRelay,
-			example && showExplore
-				? (answerId, answer) => {
-						const prompt = nextQuestion(example, answer);
-
+			showExplore
+				? (answerId, answer, plainText) => {
 						if (
-							prompt &&
-							scope === exampleScope &&
-							conversationsStore.activeMessages.at(-1)?.id === answerId
+							scope !== exampleScope ||
+							!answer.trim() ||
+							conversationsStore.activeMessages.at(-1)?.id !== answerId
 						)
-							suggestion = { answerId, prompt, scope };
+							return;
+
+						const intact =
+							plainText && example && examplePrompts[example] === message ? example : undefined;
+
+						finishWelcome(scope, intact);
+
+						if (!intact) return;
+
+						const prompt = nextQuestion(intact, answer);
+
+						if (prompt) suggestion = { answerId, prompt, scope };
 					}
 				: undefined
 		);
@@ -472,11 +482,16 @@
 					<QuoteExample
 						model={activeModel.activeModelId}
 						onclose={() => (quoteSession = undefined)}
+						oncomplete={() => finishWelcome(exampleScope, 'quotes')}
 						onown={useMyFiles}
 					/>
 				{:else}
 					<ExplorePico
 						attachments={fileUpload.uploadedFiles.map((file) => file.name)}
+						busy={!chatScreenForm ||
+							chatScreenForm.hasWork() ||
+							!!activeErrorDialog ||
+							isCurrentConversationLoading}
 						offline={hasPropsError || serverStore.status === 503}
 						onattach={() => chatScreenForm?.chooseFiles()}
 						onexample={(id) => chatScreenForm?.stageExample(examplePrompts[id], id) ?? false}

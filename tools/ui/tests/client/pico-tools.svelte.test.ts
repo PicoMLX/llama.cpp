@@ -137,6 +137,13 @@ async function send(screen: ReturnType<typeof render>, text: string) {
 }
 
 beforeEach(async () => {
+	for (const store of [localStorage, sessionStorage]) {
+		for (const key of Object.keys(store))
+			if (key.startsWith('pico:welcome:') || key.startsWith('pico:examples:hidden:'))
+				store.removeItem(key);
+	}
+	conversationsStore.newChatRevision = 0;
+	conversationsStore.isInitialized = true;
 	await page.viewport(1280, 900);
 	await DatabaseService.useStore(localChatStore);
 	previousConfig = { ...settingsStore.config };
@@ -302,6 +309,8 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		expect(responseBodies).toHaveLength(1);
 		createdIds.add(conversationsStore.activeConversation!.id);
 		await conversationsStore.openNewChat();
+		await expect.element(heading).not.toBeInTheDocument();
+		await screen.getByRole('button', { name: 'Explore examples' }).click();
 		await expect.element(heading).toBeVisible();
 		await expect.element(input).toHaveValue('');
 		await expect.element(screen.getByText(examplePrompts.maps)).toBeVisible();
@@ -311,7 +320,8 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		await screen.getByRole('button', { name: 'Pico Help' }).click();
 		await expect.element(screen.getByRole('searchbox')).toBeVisible();
 		await conversationsStore.openNewChat();
-		await expect.element(heading).toBeVisible();
+		await expect.element(heading).not.toBeInTheDocument();
+		await expect.element(screen.getByRole('button', { name: 'Explore examples' })).toBeVisible();
 		await expect.element(screen.getByRole('searchbox')).not.toBeInTheDocument();
 	});
 
@@ -330,6 +340,7 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		expect(conversationsStore.activeMessages.at(-1)?.id).toBe(instructions.id);
 		const screen = render(PicoChatScreenHarness);
 
+		await screen.getByRole('button', { name: 'Explore examples' }).click();
 		await expect.element(screen.getByRole('heading', { name: 'Explore Pico' })).toBeVisible();
 		await screen.getByRole('button', { name: 'Try in Chat' }).click();
 		expect(responseBodies).toHaveLength(0);
@@ -382,7 +393,7 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 	it('only features Maps while the app is available to this chat and model', async () => {
 		await toolsStore.fetchPicoTools();
 		const screen = render(PicoChatScreenHarness);
-		const maps = screen.getByText(examplePrompts.maps);
+		const maps = screen.getByRole('button', { name: 'Can I walk to my meeting?' });
 		const key = toolsStore.getPicoToolKey(directions.name);
 
 		await expect.element(screen.getByText(examplePrompts.notes)).toBeVisible();
@@ -414,6 +425,10 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		const input = screen.getByRole('textbox');
 
 		await input.fill('Keep it short.');
+		await expect
+			.element(screen.getByRole('button', { name: 'Try in Chat' }))
+			.not.toBeInTheDocument();
+		await screen.getByRole('button', { name: 'Explore examples' }).click();
 		await screen.getByRole('button', { name: 'Try in Chat' }).click();
 		await expect.element(input).toHaveValue('Keep it short.');
 		await expect.element(screen.getByText(/Your draft is safe/)).toBeVisible();
@@ -424,6 +439,7 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		const screen = render(PicoChatScreenHarness);
 
 		await screen.getByRole('textbox').fill('Private message');
+		await screen.getByRole('button', { name: 'Explore examples' }).click();
 		await screen.getByRole('button', { name: 'Try sample quotes' }).click();
 		const draft = screen.getByRole('textbox', { name: 'Ask about the sample quotes' });
 

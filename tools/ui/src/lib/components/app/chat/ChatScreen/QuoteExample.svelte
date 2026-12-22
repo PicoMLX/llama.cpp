@@ -10,8 +10,14 @@
 	let {
 		model,
 		onclose,
+		oncomplete,
 		onown
-	}: { onown: () => boolean; model: string | null | undefined; onclose: () => void } = $props();
+	}: {
+		oncomplete?: () => void;
+		onown: () => boolean;
+		model: string | null | undefined;
+		onclose: () => void;
+	} = $props();
 	let draft = $state<string>(examplePrompts.quotes);
 	let turns = $state<Exchange[]>([]);
 	let pending = $state('');
@@ -92,6 +98,8 @@
 			);
 
 			if (active !== request) return;
+
+			if (!turns.length && question === examplePrompts.quotes && answer.trim()) oncomplete?.();
 
 			turns.push({ answer, question });
 			draft = '';
