@@ -111,6 +111,23 @@
 		onSystemPromptAdd?.({ files: uploadedFiles, message });
 	}
 
+	export function chooseFiles() {
+		if (!disabled && !isLoading) chatFormRef?.handleFileUpload();
+	}
+	export function draftHelp(prompt: string, pdf: boolean) {
+		if (
+			disabled ||
+			isLoading ||
+			message ||
+			mcpResourceStore.hasAttachments ||
+			(!pdf && uploadedFiles.length)
+		)
+			return false;
+
+		void useExample(prompt);
+
+		return true;
+	}
 	export function editInstructions() {
 		handleSystemPromptClick();
 	}

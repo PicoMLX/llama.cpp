@@ -213,6 +213,33 @@ describe.runIf(IS_PICO_BUILD)('Pico server storage with the simplified interface
 		await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument();
 	});
 
+	it('keeps Help mounted while Data settings switches the active store', async () => {
+		const screen = render(PicoChatScreenHarness);
+		const draft = screen.getByRole('textbox');
+
+		await draft.fill('My unsent question');
+		await screen.getByRole('button', { name: 'Pico Help' }).click();
+		const search = screen.getByRole('searchbox');
+
+		await search.fill('chats');
+		await screen.getByRole('button', { name: 'Where are my chats saved?' }).click();
+		const link = screen.getByRole('button', { name: 'Open Data settings' });
+
+		await link.click();
+		const dialog = page.getByRole('dialog');
+
+		await dialog.getByRole('radio', { exact: true, name: 'Pico Server' }).click();
+		await expect.poll(() => chatStorageStore.location).toBe(ChatStorageLocation.SERVER);
+		await expect.poll(() => chatStorageStore.pending).toBeNull();
+		await expect.element(dialog).toBeVisible();
+		await dialog.getByRole('button', { exact: true, name: 'Close' }).first().click();
+		await expect.element(link).toHaveFocus();
+		await expect.element(search).toHaveValue('chats');
+		await expect.element(screen.getByText(/under your account/)).toBeVisible();
+		await expect.element(draft).toHaveValue('My unsent question');
+		await draft.fill('');
+	});
+
 	it('keeps storage selection and server import restrictions in Settings Data', async () => {
 		const screen = render(SettingsChat);
 

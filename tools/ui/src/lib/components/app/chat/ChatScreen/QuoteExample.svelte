@@ -106,21 +106,22 @@
 	class="mx-auto my-auto flex min-h-0 w-full max-w-[646px] flex-col gap-3 pt-3"
 >
 	<div class="flex items-center justify-between gap-2">
-		<h1 class="flex items-center gap-2 text-xl font-semibold">
-			<img alt="" src={picoLogo} width="31" />Example Library
+		<h1 class="flex items-center gap-2 text-base font-semibold min-[450px]:text-xl">
+			<img alt="" class="hidden min-[450px]:block" src={picoLogo} width="31" />Example Library
 		</h1>
 
 		<button
-			class="ml-auto text-sm font-medium underline underline-offset-4 disabled:opacity-50"
+			class="ml-auto min-h-11 text-sm font-medium underline underline-offset-4 disabled:opacity-50"
 			disabled={!!active}
 			onclick={() => (conflict = !onown())}
 			type="button">Use my files</button
 		>
 
 		<button
-			class="flex items-center gap-1 rounded-full bg-muted px-3 py-2 text-sm"
+			aria-label="Close"
+			class="flex size-11 shrink-0 items-center justify-center gap-1 rounded-full bg-muted text-sm min-[450px]:w-auto min-[450px]:px-3"
 			onclick={onclose}
-			type="button">Close <X size={15} /></button
+			type="button"><span class="hidden min-[450px]:inline">Close</span> <X size={15} /></button
 		>
 	</div>
 

@@ -48,6 +48,10 @@ class ConversationsStore implements ConversationsPreferencesHost {
 	/** Whether the store has been initialized */
 	isInitialized = $state(false);
 
+	/** A storage reload replaces activeMessages too. Only an explicit New chat
+	 * starts a fresh welcome session in an already empty tab. */
+	newChatRevision = $state(0);
+
 	/** Per-chat options (MCP overrides, reasoning effort, cwd), composed here. */
 	private _preferences = new ConversationPreferences(this);
 
@@ -707,6 +711,7 @@ class ConversationsStore implements ConversationsPreferencesHost {
 		if (inNewTab && settingsStore.config.conversationTabs)
 			await tabsStore.openInNewTab(NEW_CHAT_TAB_ID);
 
+		this.newChatRevision++;
 		this.clearActiveConversation();
 		this.preferences.pendingGroupId = null;
 		await goto(ROUTES.START);

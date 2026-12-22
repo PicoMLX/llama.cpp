@@ -20,12 +20,18 @@
 	} from '$lib/stores';
 
 	let {
+		attachments = [],
+		offline = false,
+		onattach,
 		onexample,
 		onown,
 		onprompt,
 		onquotes
 	}: {
-		onprompt: (prompt: string) => void;
+		offline?: boolean;
+		attachments?: string[];
+		onattach?: () => void;
+		onprompt: (prompt: string, pdf?: boolean) => boolean | void;
 		onquotes: () => void;
 		onown?: () => boolean;
 		onexample: (id: ExampleID) => boolean;
@@ -57,7 +63,7 @@
 			mapsAvailable
 		)
 	);
-	let view = $state<'home' | 'guide' | 'topic'>('home');
+	let view = $state<'home' | 'guide'>('home');
 	let selected = $state<ExampleID>();
 	const current = $derived(available.find((item) => item.id === selected) ?? available[0]);
 	let conflict = $state(false);
@@ -83,25 +89,31 @@
 <section aria-label="Explore Pico" class="explore-pico">
 	{#if view === 'home'}
 		<div class="heading">
-			{#if !hidden}<h1><img alt="" height="36" src={picoLogo} width="36" />Explore Pico</h1>{/if}
+			{#if offline}<h1>Pico is unavailable</h1>{:else if !hidden}<h1>
+					<img alt="" height="36" src={picoLogo} width="36" />Explore Pico
+				</h1>{/if}
 
-			<button
-				aria-label={hidden ? 'Explore examples' : 'Hide examples'}
-				class="toggle"
-				onclick={toggle}
-				type="button"
-			>
-				{#if hidden}Explore examples{:else}<EyeOff size={16} /><span>Hide examples</span>{/if}
-			</button>
-
-			<button aria-label="Pico Help" class="help" onclick={() => (view = 'guide')} type="button"
-				><BookOpen size={17} /><span>Pico Help</span></button
+			{#if !offline}<button
+					aria-label={hidden ? 'Explore examples' : 'Hide examples'}
+					class="toggle"
+					onclick={toggle}
+					type="button"
+				>
+					{#if hidden}Explore examples{:else}<EyeOff size={16} /><span>Hide examples</span>{/if}
+				</button>
+			{/if}<button
+				aria-label="Pico Help"
+				class="help"
+				onclick={() => (view = 'guide')}
+				type="button"><BookOpen size={17} /><span>Pico Help</span></button
 			>
 		</div>
 
-		<DiagnosticIssues />
+		{#if offline}<p role="status">
+				Check the connection to your server. You can still browse Pico Help.
+			</p>{:else}<DiagnosticIssues />{/if}
 
-		{#if !hidden}
+		{#if !hidden && !offline}
 			<div class="featured" data-scene={current.id}>
 				<div class="copy">
 					<div aria-atomic="true" aria-live="polite">
@@ -150,7 +162,23 @@
 		{/if}
 	{/if}
 
-	<ExplorePicoHelp bind:view {mapsAvailable} {onprompt} />
+	<ExplorePicoHelp
+		bind:view
+		{attachments}
+		{mapsAvailable}
+		{offline}
+		{onattach}
+		{onprompt}
+		topicId={offline
+			? 'diagnostics'
+			: hidden
+				? undefined
+				: current.id === 'quotes' || attachments.length
+					? 'pdf'
+					: current.id === 'maps'
+						? 'tools'
+						: 'chats'}
+	/>
 </section>
 
 <style>
