@@ -118,7 +118,9 @@
 			(message && (message !== lastExample?.after || lastExample.before))
 		)
 			return false;
+
 		void useExample(prompt);
+
 		return true;
 	}
 

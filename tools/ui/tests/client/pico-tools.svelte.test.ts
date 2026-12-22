@@ -187,12 +187,13 @@ beforeEach(async () => {
 		if (url.pathname.endsWith('/v1/pico/examples/quotes/search')) {
 			return Response.json(
 				['Arbor', 'Cielo', 'Marlow'].map((supplier) => ({
-					supplier,
 					page: 1,
+					supplier,
 					text: 'Example ' + supplier
 				}))
 			);
 		}
+
 		if (url.pathname.endsWith('/v1/responses')) {
 			const headers = new Headers(init?.headers);
 			const convId = headers.get(HEADERS.X_PICO_CONVERSATION_ID_HEADER);
@@ -362,6 +363,7 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		await toolsStore.fetchPicoTools();
 		const screen = render(PicoChatScreenHarness);
 		const input = screen.getByRole('textbox');
+
 		await input.fill('Keep it short.');
 		await screen.getByRole('button', { name: 'Try in Chat' }).click();
 		await expect.element(input).toHaveValue('Keep it short.');
@@ -371,9 +373,11 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 	it('keeps sample questions and sources isolated from the real draft and ordinary tools', async () => {
 		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
 		const screen = render(PicoChatScreenHarness);
+
 		await screen.getByRole('textbox').fill('Private message');
 		await screen.getByRole('button', { name: 'Try sample quotes' }).click();
 		const draft = screen.getByRole('textbox', { name: 'Ask about the sample quotes' });
+
 		await expect.element(draft).toHaveValue(examplePrompts.quotes);
 		await expect.element(screen.getByRole('button', { name: 'Download Marlow PDF' })).toBeVisible();
 		expect(responseBodies).toHaveLength(0);
@@ -385,11 +389,12 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		expect(JSON.stringify(responseBodies[0].input)).not.toContain('Private message');
 		expect(responseBodies[0].store).toBe(false);
 		expect(conversationsStore.activeConversation).toBeNull();
-		await screen.getByRole('button', { name: 'Close', exact: true }).click();
+		await screen.getByRole('button', { exact: true, name: 'Close' }).click();
 		await expect.element(screen.getByRole('textbox')).toHaveValue('Private message');
 	});
 	it('keeps examples discoverable when hidden', async () => {
 		const screen = render(PicoChatScreenHarness);
+
 		await screen.getByRole('button', { name: 'Hide examples' }).click();
 		await expect
 			.element(screen.getByRole('button', { name: 'Try in Chat' }))

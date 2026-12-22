@@ -3,9 +3,9 @@
 	import ChatScreenDialogsAndAlerts from './ChatScreenDialogsAndAlerts.svelte';
 	import ChatScreenGreeting from './ChatScreenGreeting.svelte';
 	import ChatScreenHeader from './ChatScreenHeader.svelte';
+	import { examplePrompts, visibilityKey } from './explore-pico';
 	import ExplorePico from './ExplorePico.svelte';
 	import QuoteExample from './QuoteExample.svelte';
-	import { examplePrompts, visibilityKey } from './explore-pico';
 	import RelayDestination from './RelayDestination.svelte';
 	import { disableScrollHandling, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
@@ -423,7 +423,6 @@
 
 		<div
 			bind:this={formWrapper}
-			hidden={comparing}
 			style:padding-top={showExplore ? '1rem' : 'var(--chat-form-padding-top)'}
 			class={[
 				'pointer-events-none',
@@ -441,6 +440,7 @@
 					? 'md:translate-y-[calc(-50dvh+7rem)] 2xl:translate-y-[calc(-50dvh+4rem)]'
 					: ''
 			]}
+			hidden={comparing}
 		>
 			{#if !IS_PICO_BUILD}
 				<ChatScreenGreeting isEmpty={isFormCentered} />

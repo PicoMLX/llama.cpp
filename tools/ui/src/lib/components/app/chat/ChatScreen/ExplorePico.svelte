@@ -1,28 +1,28 @@
 <script lang="ts">
 	import DiagnosticIssues from './DiagnosticIssues.svelte';
 	import {
-		examplePrompts,
 		eligibleExamples,
+		type ExampleID,
+		examplePrompts,
 		examplesHidden,
-		visibilityKey,
-		type ExampleID
+		visibilityKey
 	} from './explore-pico';
 	import ExplorePicoHelp from './ExplorePicoHelp.svelte';
-	import { ArrowUpRight, BookOpen } from '@lucide/svelte';
+	import { ArrowUpRight, BookOpen, EyeOff } from '@lucide/svelte';
 	import picoLogo from '$lib/assets/pico-logo.svg';
 	import { ModelCapability, ToolSource } from '$lib/enums';
 	import {
 		conversationsStore,
 		modelsStore,
-		toolsStore,
 		serverStore,
-		settingsStore
+		settingsStore,
+		toolsStore
 	} from '$lib/stores';
 
 	let {
+		onexample,
 		onprompt,
-		onquotes,
-		onexample
+		onquotes
 	}: {
 		onprompt: (prompt: string) => void;
 		onquotes: () => void;
@@ -72,58 +72,74 @@
 	}
 	function start() {
 		conflict = false;
+
 		if (current.id === 'quotes') onquotes();
 		else conflict = !onexample(current.id);
 	}
 </script>
 
-<section class="explore-pico" aria-label="Explore Pico">
+<section aria-label="Explore Pico" class="explore-pico">
 	{#if view === 'home'}
 		<div class="heading">
-			{#if !hidden}<h1><img alt="" width="36" height="36" src={picoLogo} />Explore Pico</h1>{/if}
-			<button type="button" class="toggle" onclick={toggle}
-				>{hidden ? 'Explore examples' : 'Hide examples'}</button
+			{#if !hidden}<h1><img alt="" height="36" src={picoLogo} width="36" />Explore Pico</h1>{/if}
+
+			<button
+				aria-label={hidden ? 'Explore examples' : 'Hide examples'}
+				class="toggle"
+				onclick={toggle}
+				type="button"
 			>
-			<button type="button" class="help" aria-label="Pico Help" onclick={() => (view = 'guide')}
+				{#if hidden}Explore examples{:else}<EyeOff size={16} /><span>Hide examples</span>{/if}
+			</button>
+
+			<button aria-label="Pico Help" class="help" onclick={() => (view = 'guide')} type="button"
 				><BookOpen size={17} /><span>Pico Help</span></button
 			>
 		</div>
+
 		<DiagnosticIssues />
+
 		{#if !hidden}
 			<div class="featured" data-scene={current.id}>
 				<div class="copy">
-					<div aria-live="polite" aria-atomic="true">
+					<div aria-atomic="true" aria-live="polite">
 						<span class="category"><current.icon size={16} />{current.label}</span>
+
 						<h2>{current.title}</h2>
+
 						<p>
 							{current.id === 'quotes'
 								? 'Compare three espresso machine quotes, including installation and a year of service.'
 								: examplePrompts[current.id]}
 						</p>
 					</div>
-					<button type="button" class="try" onclick={start}
+
+					<button class="try" onclick={start} type="button"
 						>{current.id === 'quotes' ? 'Try sample quotes' : 'Try in Chat'}
 						<ArrowUpRight size={15} /></button
 					>
 				</div>
 			</div>
+
 			<div class="alternatives">
 				{#each available.filter((item) => item !== current) as option (option.id)}
 					<button
-						type="button"
 						onclick={() => {
 							selected = option.id;
 							conflict = false;
-						}}><option.icon size={16} />{option.title}</button
+						}}
+						type="button"><option.icon size={16} />{option.title}</button
 					>
 				{/each}
 			</div>
-			{#if conflict}<p role="status" class="alert">
+
+			{#if conflict}<p class="alert" role="status">
 					Your draft is safe. Start a new chat or clear the message and attachments to try this
 					example.
 				</p>{/if}
 		{/if}
 	{/if}
+
 	<ExplorePicoHelp bind:view {mapsAvailable} {onprompt} />
 </section>
 
@@ -291,6 +307,7 @@
 
 	h2 {
 		font-size: 22px;
+		text-wrap: balance;
 		line-height: 1.17;
 		letter-spacing: -0.65px;
 		font-weight: 680;
@@ -378,7 +395,15 @@
 		}
 	}
 
-	@container (max-width: 254px) {
+	@container (max-width: 414px) {
+		.toggle span {
+			display: none;
+		}
+		.toggle {
+			min-width: 40px;
+		}
+	}
+	@container (max-width: 325px) {
 		.help span {
 			display: none;
 		}

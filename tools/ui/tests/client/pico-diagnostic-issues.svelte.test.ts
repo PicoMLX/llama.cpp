@@ -49,7 +49,7 @@ function setup(own = requests, all?: typeof requests) {
 		return Response.json({ issues: [], scope: path, section: 'issues' });
 	});
 	const onprompt = vi.fn();
-	const screen = render(ExplorePico, { onprompt, onexample: vi.fn(), onquotes: vi.fn() });
+	const screen = render(ExplorePico, { onexample: vi.fn(), onprompt, onquotes: vi.fn() });
 	const review = screen.getByRole('button', { name: /Review/ });
 
 	return { fetcher, onprompt, review };
