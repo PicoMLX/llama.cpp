@@ -11,6 +11,7 @@
 		visibilityKey
 	} from './explore-pico';
 	import ExplorePico from './ExplorePico.svelte';
+	import PicoAccountControl from './PicoAccountControl.svelte';
 	import QuoteExample from './QuoteExample.svelte';
 	import RelayDestination from './RelayDestination.svelte';
 	import { disableScrollHandling, onNavigate } from '$app/navigation';
@@ -450,6 +451,8 @@
 		role="main"
 	>
 		{#if IS_PICO_BUILD}
+			<PicoAccountControl />
+
 			<ChatScreenHeader onInstructions={() => chatScreenForm?.editInstructions()} />
 		{/if}
 

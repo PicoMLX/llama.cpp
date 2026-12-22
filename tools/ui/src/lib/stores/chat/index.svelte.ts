@@ -8,7 +8,6 @@
  *
  * Uses ChatService for the API layer and conversationsStore for persistence.
  */
-
 import {
 	COMPACTION,
 	CWD_CLEARED_TEXT,
@@ -70,6 +69,7 @@ import {
 } from '$lib/utils';
 import type { DirectRelay } from '$lib/utils/cross-chat';
 import { editedAnswer } from '$lib/utils/pico-document-search';
+import { newChatInstructions } from '$lib/utils/pico-instructions';
 import { SvelteMap } from 'svelte/reactivity';
 import { toast } from 'svelte-sonner';
 
@@ -518,7 +518,9 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			if (modelName) apiOptions.model = modelName;
 		}
 
-		if (currentConfig.systemMessage) apiOptions.systemMessage = currentConfig.systemMessage;
+		const instructions = newChatInstructions(currentConfig.apiKey, currentConfig.systemMessage);
+
+		if (instructions) apiOptions.systemMessage = instructions;
 
 		if (currentConfig.disableReasoningParsing) apiOptions.disableReasoningParsing = true;
 
@@ -922,7 +924,8 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 				const currentConfig = settingsStore.config;
 				// Not set copies the server's default, and blank starts the chat without instructions
 				const systemPrompt = (
-					currentConfig.systemMessage ?? (await serverStore.fetchDefaultSystemPrompt())
+					newChatInstructions(currentConfig.apiKey, currentConfig.systemMessage) ??
+					(await serverStore.fetchDefaultSystemPrompt())
 				)
 					?.toString()
 					.trim();

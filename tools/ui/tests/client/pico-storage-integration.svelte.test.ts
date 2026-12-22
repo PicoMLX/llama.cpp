@@ -243,7 +243,7 @@ describe.runIf(IS_PICO_BUILD)('Pico server storage with the simplified interface
 	it('keeps storage selection and server import restrictions in Settings Data', async () => {
 		const screen = render(SettingsChat);
 
-		await screen.getByRole('button', { exact: true, name: 'Data' }).click();
+		await screen.getByRole('button', { exact: true, name: 'Data & devices' }).click();
 		const browserChoice = screen.getByRole('radio', { exact: true, name: 'This browser' });
 		const serverChoice = screen.getByRole('radio', { exact: true, name: 'Pico Server' });
 

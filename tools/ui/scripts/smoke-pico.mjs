@@ -468,7 +468,7 @@ async function assertPicoSettings(page) {
 		.click();
 	const settings = page.getByRole('dialog', { exact: true, name: 'Settings' });
 
-	for (const name of ['General', 'Personalization', 'Connections', 'Data', 'Advanced']) {
+	for (const name of ['My chat', 'Documents', 'Connections', 'Data & devices', 'Advanced']) {
 		await expect(settings.getByRole('button', { exact: true, name })).toBeVisible();
 	}
 	await expect(settings.getByRole('button', { name: 'Save settings' })).toHaveCount(0);

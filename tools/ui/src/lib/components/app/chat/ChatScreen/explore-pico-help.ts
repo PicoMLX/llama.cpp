@@ -13,7 +13,7 @@ import {
 
 export const helpDestinations = {
 	chats: { label: 'Open Data settings', section: SETTINGS_SECTION_SLUGS.DATA },
-	pdf: { label: 'Open General settings', section: SETTINGS_SECTION_SLUGS.GENERAL }
+	pdf: { label: 'Open scan settings', section: SETTINGS_SECTION_SLUGS.ADVANCED }
 } as const;
 export type HelpDestination = (typeof helpDestinations)[keyof typeof helpDestinations];
 
@@ -76,7 +76,7 @@ export function picoHelpTopics(mapsAvailable: boolean, offline = false) {
 		{
 			action: 'Draft a PDF question',
 			answer: offline
-				? 'When Pico reconnects, attach a PDF with the + button. Scans need a vision model and “Parse PDF as image” in General settings.'
+				? 'When Pico reconnects, attach a PDF with the + button. Scans need a vision model and “Parse PDF as image” in Advanced settings.'
 				: pdfAsImage
 					? 'Attach a PDF with the + button, then ask a question. Your current model can read the pages as images, including diagrams and scans.'
 					: 'Attach a PDF with the + button, then ask a question. Pico reads the text by default. For scanned pages, use a vision model and turn on “Parse PDF as image”.',
@@ -108,7 +108,7 @@ export function picoHelpTopics(mapsAvailable: boolean, offline = false) {
 					]
 				: canSync
 					? [
-							'To sync new chats, open Settings and choose Data.',
+							'To sync new chats, open Settings and choose Data & devices.',
 							'Under “Store chats in”, select Pico Server. Existing browser chats stay in this browser.'
 						]
 					: [
