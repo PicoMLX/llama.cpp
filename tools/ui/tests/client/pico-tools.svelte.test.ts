@@ -190,13 +190,20 @@ beforeEach(async () => {
 		}
 
 		if (url.pathname.endsWith('/v1/pico/examples/quotes/search')) {
-			return Response.json(
-				['Arbor', 'Cielo', 'Marlow'].map((supplier) => ({
+			return Response.json([
+				{
 					page: 1,
-					supplier,
-					text: 'Example ' + supplier
-				}))
-			);
+					supplier: 'Arbor',
+					text: 'Example Arbor $7,500 $450 $500 Delivery in four weeks'
+				},
+				{ page: 1, supplier: 'Cielo', text: '$7,900 $420 $600 Delivery in two weeks' },
+				{ page: 2, supplier: 'Marlow', text: 'Coverage $500' },
+				{
+					page: 1,
+					supplier: 'Marlow',
+					text: '$8,200 $500 The delivery date has yet to be confirmed'
+				}
+			]);
 		}
 
 		if (url.pathname.endsWith('/v1/responses')) {
@@ -430,6 +437,9 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		expect(JSON.stringify(responseBodies[0].input)).toContain('Example Arbor');
 		expect(JSON.stringify(responseBodies[0].input)).not.toContain('Private message');
 		expect(responseBodies[0].store).toBe(false);
+		expect(responseBodies[0].reasoning).toEqual({ effort: 'none' });
+		expect(JSON.stringify(responseBodies[0].input)).toContain('$9,200');
+		await expect.element(screen.getByText('Check the math from the PDFs')).toBeVisible();
 		expect(conversationsStore.activeConversation).toBeNull();
 		await screen.getByRole('button', { name: 'Use my files' }).click();
 		await expect.element(screen.getByText(/Close this example/)).toBeVisible();

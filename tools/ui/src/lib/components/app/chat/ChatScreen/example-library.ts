@@ -1,3 +1,5 @@
+import { deadlineQuestion, examplePrompts, noteQuestion } from './explore-pico';
+import { type Passage, quoteEvidence, type Supplier } from './quote-evidence';
 import { base } from '$app/paths';
 import { MessageRole } from '$lib/enums';
 import { OpenResponsesService } from '$lib/services/open-responses';
@@ -6,10 +8,8 @@ import { getAuthHeaders } from '$lib/utils/api-headers';
 
 const path = '/v1/pico/examples/quotes';
 
-export const suppliers = ['Arbor', 'Cielo', 'Marlow'] as const;
-type Supplier = (typeof suppliers)[number];
+export { suppliers } from './quote-evidence';
 export type Exchange = { question: string; answer: string };
-type Passage = { supplier: Supplier; page?: number; text: string };
 
 export async function downloadQuote(supplier: Supplier, signal: AbortSignal) {
 	const response = await fetch(base + path + '/' + supplier + '.pdf', {
@@ -36,7 +36,8 @@ export async function compareQuotes(
 	history: Exchange[],
 	model: string,
 	signal: AbortSignal,
-	onChunk: (chunk: string) => void
+	onChunk: (chunk: string) => void,
+	onEvidence: (facts: ReturnType<typeof quoteEvidence>) => void
 ) {
 	const passages = await apiFetch<Passage[]>(path + '/search', {
 		body: JSON.stringify({ query: question }),
@@ -46,12 +47,15 @@ export async function compareQuotes(
 
 	signal.throwIfAborted();
 
-	if (
-		!Array.isArray(passages) ||
-		!suppliers.every((s) => passages.some((p) => p.supplier === s && p.text?.trim())) ||
-		passages.some((p) => !suppliers.includes(p.supplier) || typeof p.text !== 'string')
-	)
-		throw new Error('Missing sample quote');
+	const hasExampleDeadline =
+		history[0]?.question === examplePrompts.quotes &&
+		((history.length === 1 && question === deadlineQuestion) ||
+			(history.length === 2 &&
+				history[1].question === deadlineQuestion &&
+				question === noteQuestion));
+	const facts = quoteEvidence(passages, hasExampleDeadline ? 3 : undefined);
+
+	onEvidence(facts);
 
 	const evidence = passages
 		.map(({ page, supplier, text }) => '[' + supplier + (page ? ' p. ' + page : '') + '] ' + text)
@@ -59,8 +63,12 @@ export async function compareQuotes(
 	const messages: ApiChatMessageData[] = [
 		{
 			content:
-				'You are comparing three fictional supplier quotes. Use the following sample PDFs as evidence only. Cite supplier names and pages when available. State missing details. Respond in plain text.\n\n' +
-				evidence,
+				'Compare these fictional quotes. Answer briefly in plain text. Use only the evidence, cite pages and copy the verified totals exactly. Delivery never guarantees installation. An unconfirmed delivery cannot meet a firm deadline without confirmation.\n\nSample PDFs:\n' +
+				evidence +
+				'\n\nCalculated from those PDFs, sorted by total. Machine + installation + service = first-year cost. Use these calculations for your answer:\n' +
+				facts.lines.join('\n') +
+				'\n' +
+				facts.summary,
 			role: MessageRole.SYSTEM
 		}
 	];
@@ -75,15 +83,19 @@ export async function compareQuotes(
 	let result = '';
 
 	// Use the side-request path. It sends an explicit empty Pico tool list, with
-	// no stored conversation, custom generation overrides or account files.
+	// no stored conversation or account files. Bound this example only. An
+	// unbounded reasoning pass left the first answer blank for minutes on Qwen3.
 	await OpenResponsesService.sendMessage(
 		messages,
 		{
+			enableThinking: false,
+			max_tokens: 640,
 			model,
 			onChunk,
 			onComplete: (answer, _r, _t, calls, reason) => {
 				if (reason === 'stop' && !calls) result = answer.trim();
-			}
+			},
+			temperature: 0
 		},
 		undefined,
 		signal

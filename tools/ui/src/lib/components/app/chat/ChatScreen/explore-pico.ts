@@ -16,7 +16,7 @@ export const transferQuestion =
 export const deadlineQuestion =
 	'We open in three weeks. Which supplier fits our deadline, and what should we confirm first?';
 export const noteQuestion =
-	'Draft a short note asking the supplier to confirm delivery and installation before opening.';
+	'Draft a short note to that supplier. Include a subject line and ask for delivery and installation dates before we open in three weeks.';
 const followUps = {
 	maps: 'What if I need ten minutes to set up?',
 	notes: 'Lee checked the fridge. What’s left?',

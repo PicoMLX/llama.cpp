@@ -16,6 +16,8 @@
 	let turns = $state<Exchange[]>([]);
 	let pending = $state('');
 	let stream = $state('');
+	let evidence = $state<{ lines: string[]; summary: string }>();
+	let reading = $state(false);
 	let error = $state('');
 	let pdfError = $state('');
 	let active = $state.raw<AbortController>();
@@ -60,20 +62,34 @@
 		const request = new AbortController();
 
 		active = request;
+		reading = true;
 		pending = question;
 		error = '';
 		void bottom();
 		try {
-			const answer = await compareQuotes(question, turns, model, request.signal, (chunk) => {
-				if (active !== request) return;
+			const answer = await compareQuotes(
+				question,
+				turns,
+				model,
+				request.signal,
+				(chunk) => {
+					if (active !== request) return;
 
-				const follow =
-					transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop < 52;
+					const follow =
+						transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop < 52;
 
-				stream += chunk;
+					stream += chunk;
 
-				if (follow) void bottom();
-			});
+					if (follow) void bottom();
+				},
+				(lines) => {
+					if (active === request) {
+						evidence = lines;
+						reading = false;
+						void bottom();
+					}
+				}
+			);
 
 			if (active !== request) return;
 
@@ -147,11 +163,28 @@
 			{#if pdfError}<p role="alert">{pdfError}</p>{/if}
 		</div>
 
+		{#if evidence}
+			<p class="mt-3 text-sm font-semibold" role="status">{evidence.summary}</p>
+
+			<details class="my-3 rounded-xl border p-3 text-sm" open={turns.length === 0}>
+				<summary class="cursor-pointer font-medium">Check the math from the PDFs</summary>
+
+				<p class="my-2 text-xs text-muted-foreground">
+					Machine + installation + service. Confirm installation separately.
+				</p>
+
+				{#each evidence.lines as line (line)}<p class="mt-1 tabular-nums">{line}</p>{/each}
+			</details>
+		{/if}
+
 		{#each turns as turn (turn)}
 			{@render exchange(turn.question, turn.answer)}
 		{/each}
 
-		{#if active}{@render exchange(pending, stream || 'Checking the quotes…')}{/if}
+		{#if active}{@render exchange(
+				pending,
+				stream || (reading ? 'Checking the quotes…' : 'Writing the answer…')
+			)}{/if}
 	</div>
 
 	{#if conflict}<p class="text-sm" role="status">
