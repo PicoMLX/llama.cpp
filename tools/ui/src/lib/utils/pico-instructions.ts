@@ -34,3 +34,18 @@ export function newChatInstructions(key: unknown, shared: unknown) {
 
 	return scope ? readPersonalInstructions(scope) : typeof shared === 'string' ? shared : undefined;
 }
+
+// Keep the original formatting. Replaying an example must not add the same
+// sentence or multi-line instruction again.
+export function proposedInstructions(previous: string, addition: string, replace: boolean) {
+	const text = addition.trim();
+	const normalized = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+
+	if (!text) return;
+
+	if (replace) return addition === previous ? undefined : addition;
+
+	if (normalized(previous).includes(normalized(text))) return;
+
+	return previous.trim() ? previous.trimEnd() + '\n' + text : text;
+}

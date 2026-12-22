@@ -1,6 +1,7 @@
 <script lang="ts">
 	import ModelsSelector from '../../models/ModelsSelector/ModelsSelector.svelte';
 	import ChatMessageActionIconsBranchingControls from './ChatMessageActions/ChatMessageActionIcons/ChatMessageActionIconsBranchingControls.svelte';
+	import PicoAnswerStyle from './PicoAnswerStyle.svelte';
 	import { Copy, Edit, Ellipsis, RefreshCw } from '@lucide/svelte';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
@@ -49,6 +50,7 @@
 	);
 	const buttonClass =
 		'flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-40 md:size-8';
+	let styleOpen = $state(false);
 	let showModelRetry = $state(false);
 </script>
 
@@ -104,6 +106,15 @@
 					>
 				{/if}
 
+				{#if edit.messageRole === MessageRole.ASSISTANT && onRegenerate}
+					<DropdownMenu.Item
+						disabled={editBusy || isLoading}
+						onSelect={() => {
+							if (!editBusy && !isLoading) styleOpen = true;
+						}}>Keep an answer style…</DropdownMenu.Item
+					>
+				{/if}
+
 				{#if onRegenerate && allowModelRetry}
 					<DropdownMenu.Item
 						disabled={isLoading}
@@ -138,6 +149,8 @@
 
 	{@render details?.()}
 </div>
+
+{#if styleOpen}<PicoAnswerStyle onclose={() => (styleOpen = false)} />{/if}
 
 {#if allowModelRetry && onRegenerate}
 	<Dialog.Root bind:open={showModelRetry}>
