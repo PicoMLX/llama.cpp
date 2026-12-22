@@ -75,11 +75,3 @@ export function eligibleExamples(quotes: boolean, maps: boolean) {
 export function visibilityKey(key: string) {
 	return 'pico:examples:hidden:v1:' + (key.trim() ? picoAccountScope(key) : picoAccountScope(''));
 }
-
-export function examplesHidden(key: string) {
-	try {
-		return localStorage.getItem(key) === '1';
-	} catch {
-		return false;
-	}
-}

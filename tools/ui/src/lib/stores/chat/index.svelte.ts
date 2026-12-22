@@ -873,7 +873,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		content: string,
 		extras?: DatabaseMessageExtra[],
 		directRelay?: DirectRelay,
-		onAnswered?: (answerId: string, answer: string) => void
+		onAnswered?: (answerId: string, answer: string, plainText: boolean) => void
 	): Promise<void> {
 		if (!content.trim() && (!extras || extras.length === 0)) return;
 
@@ -982,9 +982,9 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			await this.streamChatCompletion(
 				conversationsStore.activeMessages.slice(0, -1),
 				assistantMessage,
-				onAnswered && !allExtras?.length && !directRelay
+				onAnswered && !directRelay
 					? async (answer, id) => {
-							if (id) onAnswered(id, answer);
+							if (id) onAnswered(id, answer, !allExtras?.length);
 						}
 					: undefined,
 				undefined,
