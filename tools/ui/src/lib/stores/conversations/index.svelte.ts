@@ -35,6 +35,30 @@ import {
 import { SvelteSet } from 'svelte/reactivity';
 import { toast } from 'svelte-sonner';
 
+/** A retry adds a sibling to the last answer. Follow it only from the newest
+ * version of the same question, never when browsing an older branch. */
+function isNewRetry(
+	visible: readonly DatabaseMessage[],
+	current: DatabaseMessage,
+	selected: DatabaseMessage | undefined
+): boolean {
+	if (
+		current.role !== MessageRole.ASSISTANT ||
+		current.children.length > 0 ||
+		selected?.role !== MessageRole.ASSISTANT ||
+		selected.parent !== current.parent
+	)
+		return false;
+
+	const question = visible.find((m) => m.id === current.parent);
+
+	return (
+		question?.role === MessageRole.USER &&
+		question.children.at(-1) === current.id &&
+		!question.children.includes(selected.id)
+	);
+}
+
 class ConversationsStore implements ConversationsPreferencesHost {
 	/** Currently active conversation */
 	activeConversation = $state<DatabaseConversation | null>(null);
@@ -741,8 +765,8 @@ class ConversationsStore implements ConversationsPreferencesHost {
 
 	/**
 	 * Reads the open chat again after another window changed it. This window
-	 * keeps its own branch and follows it to its newest message, and the
-	 * fields it changed while the reads ran; a chat that is gone gives way to
+	 * follows new messages and retries on its own branch and keeps the
+	 * fields it changed while the reads ran. A deleted chat gives way to
 	 * the new-chat screen.
 	 * Nothing changes when another chat opened before the reads came back, or when `isBusy` says this window began work in the chat, or this window changed its messages while the reads ran: the server may have read before those writes landed.
 	 *
@@ -774,10 +798,12 @@ class ConversationsStore implements ConversationsPreferencesHost {
 			return true;
 		}
 
-		// this window's branch, followed to its newest message; the stored one once that branch is gone
-		const leafNodeId = allMessages.some((m) => m.id === active.currNode)
-			? findLeafNode(allMessages, active.currNode)
-			: conversation.currNode;
+		const current = allMessages.find((m) => m.id === active.currNode);
+		const selected = allMessages.find((m) => m.id === conversation.currNode);
+		const leafNodeId =
+			current && !isNewRetry(this.activeMessages, current, selected)
+				? findLeafNode(allMessages, current.id)
+				: conversation.currNode;
 		// fields this window changed while the reads ran (rename, pin, preferences) keep its value: the server may have read before those writes landed
 		const now = active as unknown as Record<string, unknown>;
 		const local = Object.fromEntries(
