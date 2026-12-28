@@ -35,8 +35,7 @@ import {
 import { SvelteSet } from 'svelte/reactivity';
 import { toast } from 'svelte-sonner';
 
-/** A retry adds a sibling to the last answer. Follow it only from the newest
- * version of the same question, never when browsing an older branch. */
+/** Follow a new retry only when the latest answer to that question is visible. */
 function isNewRetry(
 	visible: readonly DatabaseMessage[],
 	current: DatabaseMessage,
@@ -111,6 +110,10 @@ class ConversationsStore implements ConversationsPreferencesHost {
 	 * Adds a message to the active messages array
 	 */
 	addMessageToActive(message: DatabaseMessage): void {
+		const parent = this.activeMessages.find((m) => m.id === message.parent);
+
+		if (parent && !parent.children.includes(message.id)) parent.children.push(message.id);
+
 		this.activeMessages.push(message);
 	}
 

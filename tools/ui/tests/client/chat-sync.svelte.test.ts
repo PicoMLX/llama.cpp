@@ -261,6 +261,21 @@ describe("another window's changes", () => {
 		expect(reads() - listReads).toBe(1);
 	});
 
+	it('follows a PicoOne retry of a locally created answer', async () => {
+		const { chat, user } = await openChat();
+		const reply = await DatabaseService.createMessageBranch(
+			{ ...message(chat.id, 'my reply'), role: MessageRole.ASSISTANT },
+			user.id
+		);
+		conversationsStore.addMessageToActive(reply);
+		await conversationsStore.updateCurrentNode(reply.id);
+		expect(shownText()).toEqual(['hi', 'my reply']);
+		await replyElsewhere(chat.id, THEIR_BRANCH, user.id, 'replacement');
+		await renameElsewhere(chat.id, 'Marker');
+		await vi.waitFor(() => expect(conversationsStore.activeConversation?.name).toBe('Marker'));
+		expect(shownText()).toEqual(['hi', 'replacement']);
+	});
+
 	it('follows a new retry of the answer on screen, including its later completion', async () => {
 		const { chat, user } = await openChat();
 
