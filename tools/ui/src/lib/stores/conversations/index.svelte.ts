@@ -35,6 +35,29 @@ import {
 import { SvelteSet } from 'svelte/reactivity';
 import { toast } from 'svelte-sonner';
 
+/** Follow a new retry only when the latest answer to that question is visible. */
+function isNewRetry(
+	visible: readonly DatabaseMessage[],
+	current: DatabaseMessage,
+	selected: DatabaseMessage | undefined
+): boolean {
+	if (
+		current.role !== MessageRole.ASSISTANT ||
+		current.children.length > 0 ||
+		selected?.role !== MessageRole.ASSISTANT ||
+		selected.parent !== current.parent
+	)
+		return false;
+
+	const question = visible.find((m) => m.id === current.parent);
+
+	return (
+		question?.role === MessageRole.USER &&
+		question.children.at(-1) === current.id &&
+		!question.children.includes(selected.id)
+	);
+}
+
 class ConversationsStore implements ConversationsPreferencesHost {
 	/** Currently active conversation */
 	activeConversation = $state<DatabaseConversation | null>(null);
@@ -87,6 +110,10 @@ class ConversationsStore implements ConversationsPreferencesHost {
 	 * Adds a message to the active messages array
 	 */
 	addMessageToActive(message: DatabaseMessage): void {
+		const parent = this.activeMessages.find((m) => m.id === message.parent);
+
+		if (parent && !parent.children.includes(message.id)) parent.children.push(message.id);
+
 		this.activeMessages.push(message);
 	}
 
@@ -741,8 +768,8 @@ class ConversationsStore implements ConversationsPreferencesHost {
 
 	/**
 	 * Reads the open chat again after another window changed it. This window
-	 * keeps its own branch and follows it to its newest message, and the
-	 * fields it changed while the reads ran; a chat that is gone gives way to
+	 * follows new messages and retries on its own branch and keeps the
+	 * fields it changed while the reads ran. A deleted chat gives way to
 	 * the new-chat screen.
 	 * Nothing changes when another chat opened before the reads came back, or when `isBusy` says this window began work in the chat, or this window changed its messages while the reads ran: the server may have read before those writes landed.
 	 *
@@ -759,10 +786,9 @@ class ConversationsStore implements ConversationsPreferencesHost {
 		const before: Record<string, unknown> = { ...active };
 		// a reply or in-place edit that starts and ends while the reads run never shows in `isBusy`
 		const messagesBefore = JSON.stringify(this.activeMessages);
+		// Read the branch tree first so a new sibling cannot become known before we read its selection.
+		const allMessages = await DatabaseService.getConversationMessages(active.id);
 		const conversation = await DatabaseService.getConversation(active.id);
-		const allMessages = conversation
-			? await DatabaseService.getConversationMessages(active.id)
-			: [];
 
 		if (this.activeConversation !== active) return true;
 
@@ -774,10 +800,16 @@ class ConversationsStore implements ConversationsPreferencesHost {
 			return true;
 		}
 
-		// this window's branch, followed to its newest message; the stored one once that branch is gone
-		const leafNodeId = allMessages.some((m) => m.id === active.currNode)
-			? findLeafNode(allMessages, active.currNode)
-			: conversation.currNode;
+		const current = allMessages.find((m) => m.id === active.currNode);
+		const selected = allMessages.find((m) => m.id === conversation.currNode);
+
+		// A newer selection than the tree belongs to the next notice. Keep the visible branch intact until then.
+		if (current && conversation.currNode && !selected) return true;
+
+		const leafNodeId =
+			current && !isNewRetry(this.activeMessages, current, selected)
+				? findLeafNode(allMessages, current.id)
+				: conversation.currNode;
 		// fields this window changed while the reads ran (rename, pin, preferences) keep its value: the server may have read before those writes landed
 		const now = active as unknown as Record<string, unknown>;
 		const local = Object.fromEntries(

@@ -261,6 +261,110 @@ describe("another window's changes", () => {
 		expect(reads() - listReads).toBe(1);
 	});
 
+	it('follows a PicoOne retry of a locally created answer', async () => {
+		const { chat, user } = await openChat();
+		const reply = await DatabaseService.createMessageBranch(
+			{ ...message(chat.id, 'my reply'), role: MessageRole.ASSISTANT },
+			user.id
+		);
+
+		conversationsStore.addMessageToActive(reply);
+		await conversationsStore.updateCurrentNode(reply.id);
+		expect(shownText()).toEqual(['hi', 'my reply']);
+		await replyElsewhere(chat.id, THEIR_BRANCH, user.id, 'replacement');
+		await renameElsewhere(chat.id, 'Marker');
+		await vi.waitFor(() => expect(conversationsStore.activeConversation?.name).toBe('Marker'));
+		expect(shownText()).toEqual(['hi', 'replacement']);
+	});
+
+	it('follows a new retry of the answer on screen, including its later completion', async () => {
+		const { chat, user } = await openChat();
+
+		await replyElsewhere(chat.id, THEIR_REPLY, user.id, '');
+		await vi.waitFor(() =>
+			expect(conversationsStore.activeConversation?.currNode).toBe(THEIR_REPLY)
+		);
+
+		// PicoOne appends an empty sibling before saving the generated text.
+		await replyElsewhere(chat.id, THEIR_BRANCH, user.id, '');
+		await vi.waitFor(() =>
+			expect(conversationsStore.activeConversation?.currNode).toBe(THEIR_BRANCH)
+		);
+		await server.sendAs(
+			OTHER_WINDOW,
+			'POST',
+			`${API_CONVERSATIONS.CONVERSATIONS}/${chat.id}/items/${THEIR_BRANCH}`,
+			{ content: [{ annotations: [], text: 'Cobalt [1]', type: 'output_text' }] }
+		);
+		await vi.waitFor(() => expect(shownText()).toEqual(['hi', 'Cobalt [1]']));
+	});
+
+	it('follows a completed retry when the notices arrive together', async () => {
+		const { chat, user } = await openChat();
+
+		await replyElsewhere(chat.id, THEIR_REPLY, user.id, 'first');
+		await vi.waitFor(() => expect(shownText()).toEqual(['hi', 'first']));
+		await replyElsewhere(chat.id, THEIR_BRANCH, user.id, 'second');
+		await vi.waitFor(() => expect(shownText()).toEqual(['hi', 'second']));
+
+		expect(conversationsStore.activeConversation?.currNode).toBe(THEIR_BRANCH);
+	});
+
+	it.each(['metadata', 'messages'])(
+		'follows a retry while the %s response is in flight',
+		async (part) => {
+			const { chat, user } = await openChat();
+
+			await replyElsewhere(chat.id, THEIR_REPLY, user.id, 'first');
+			await vi.waitFor(() => expect(shownText()).toEqual(['hi', 'first']));
+
+			const path = `${API_CONVERSATIONS.CONVERSATIONS}/${chat.id}`;
+			const held = holdAnswer(part === 'messages' ? `${path}/items` : path);
+
+			await renameElsewhere(chat.id, 'Marker');
+			await held.read;
+
+			try {
+				await replyElsewhere(chat.id, THEIR_BRANCH, user.id, 'replacement');
+			} finally {
+				held.release();
+			}
+
+			await vi.waitFor(() => expect(shownText()).toEqual(['hi', 'replacement']));
+			expect(conversationsStore.activeConversation?.currNode).toBe(THEIR_BRANCH);
+		}
+	);
+
+	it('keeps an older version selected here when another window retries again', async () => {
+		const { chat, user } = await openChat();
+
+		await replyElsewhere(chat.id, THEIR_REPLY, user.id, 'first');
+		await replyElsewhere(chat.id, THEIR_BRANCH, user.id, 'second');
+		await vi.waitFor(() => expect(shownText()).toEqual(['hi', 'second']));
+		await conversationsStore.navigateToSibling(THEIR_REPLY);
+
+		await replyElsewhere(chat.id, '00000000-0000-4000-8000-0000000000e3', user.id, 'third');
+		await renameElsewhere(chat.id, 'Marker');
+		await vi.waitFor(() => expect(conversationsStore.activeConversation?.name).toBe('Marker'));
+
+		expect(shownText()).toEqual(['hi', 'first']);
+	});
+
+	it('ignores a remote switch between answers that were already present', async () => {
+		const { chat, user } = await openChat();
+
+		await replyElsewhere(chat.id, THEIR_REPLY, user.id, 'first');
+		await replyElsewhere(chat.id, THEIR_BRANCH, user.id, 'second');
+		await vi.waitFor(() => expect(shownText()).toEqual(['hi', 'second']));
+		await server.sendAs(OTHER_WINDOW, 'POST', `${API_CONVERSATIONS.CONVERSATIONS}/${chat.id}`, {
+			current_item_id: THEIR_REPLY,
+			name: 'Marker'
+		});
+		await vi.waitFor(() => expect(conversationsStore.activeConversation?.name).toBe('Marker'));
+
+		expect(shownText()).toEqual(['hi', 'second']);
+	});
+
 	it("keeps this window's branch when another window moves to a new one", async () => {
 		const { chat, rootId, user } = await openChat();
 
