@@ -267,6 +267,7 @@ describe("another window's changes", () => {
 			{ ...message(chat.id, 'my reply'), role: MessageRole.ASSISTANT },
 			user.id
 		);
+
 		conversationsStore.addMessageToActive(reply);
 		await conversationsStore.updateCurrentNode(reply.id);
 		expect(shownText()).toEqual(['hi', 'my reply']);
