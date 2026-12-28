@@ -310,6 +310,31 @@ describe("another window's changes", () => {
 		expect(conversationsStore.activeConversation?.currNode).toBe(THEIR_BRANCH);
 	});
 
+	it.each(['metadata', 'messages'])(
+		'follows a retry while the %s response is in flight',
+		async (part) => {
+			const { chat, user } = await openChat();
+
+			await replyElsewhere(chat.id, THEIR_REPLY, user.id, 'first');
+			await vi.waitFor(() => expect(shownText()).toEqual(['hi', 'first']));
+
+			const path = `${API_CONVERSATIONS.CONVERSATIONS}/${chat.id}`;
+			const held = holdAnswer(part === 'messages' ? `${path}/items` : path);
+
+			await renameElsewhere(chat.id, 'Marker');
+			await held.read;
+
+			try {
+				await replyElsewhere(chat.id, THEIR_BRANCH, user.id, 'replacement');
+			} finally {
+				held.release();
+			}
+
+			await vi.waitFor(() => expect(shownText()).toEqual(['hi', 'replacement']));
+			expect(conversationsStore.activeConversation?.currNode).toBe(THEIR_BRANCH);
+		}
+	);
+
 	it('keeps an older version selected here when another window retries again', async () => {
 		const { chat, user } = await openChat();
 

@@ -786,10 +786,9 @@ class ConversationsStore implements ConversationsPreferencesHost {
 		const before: Record<string, unknown> = { ...active };
 		// a reply or in-place edit that starts and ends while the reads run never shows in `isBusy`
 		const messagesBefore = JSON.stringify(this.activeMessages);
+		// Read the branch tree first so a new sibling cannot become known before we read its selection.
+		const allMessages = await DatabaseService.getConversationMessages(active.id);
 		const conversation = await DatabaseService.getConversation(active.id);
-		const allMessages = conversation
-			? await DatabaseService.getConversationMessages(active.id)
-			: [];
 
 		if (this.activeConversation !== active) return true;
 
@@ -803,6 +802,10 @@ class ConversationsStore implements ConversationsPreferencesHost {
 
 		const current = allMessages.find((m) => m.id === active.currNode);
 		const selected = allMessages.find((m) => m.id === conversation.currNode);
+
+		// A newer selection than the tree belongs to the next notice. Keep the visible branch intact until then.
+		if (current && conversation.currNode && !selected) return true;
+
 		const leafNodeId =
 			current && !isNewRetry(this.activeMessages, current, selected)
 				? findLeafNode(allMessages, current.id)
