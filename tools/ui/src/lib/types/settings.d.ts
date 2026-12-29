@@ -26,6 +26,7 @@ export type SettingsConfigValue = string | number | boolean | undefined;
 export type SettingsSectionTitle =
 	| 'My chat'
 	| 'Documents'
+	| 'Apps'
 	| 'People'
 	| 'Data & devices'
 	| (typeof SETTINGS_SECTION_TITLES)[keyof typeof SETTINGS_SECTION_TITLES];
