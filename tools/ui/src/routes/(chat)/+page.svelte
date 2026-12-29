@@ -4,7 +4,7 @@
 	import { DialogModelNotAvailable } from '$lib/components/app';
 	import { APP_NAME, URL_PARAMS } from '$lib/constants';
 	import { conversationsStore, modelsStore, serverStore } from '$lib/stores';
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 
 	let qParam = $derived(page.url.searchParams.get(URL_PARAMS.QUERY));
 	let modelParam = $derived(page.url.searchParams.get(URL_PARAMS.MODEL));
@@ -72,12 +72,22 @@
 		}
 	}
 
+	let disposed = false;
+
+	onDestroy(() => {
+		disposed = true;
+		conversationsStore.newChatPageReady = false;
+	});
+
 	onMount(async () => {
 		if (!conversationsStore.isInitialized) {
 			await conversationsStore.initialize();
 		}
 
+		if (disposed) return;
+
 		conversationsStore.clearActiveConversation();
+		conversationsStore.newChatPageReady = true;
 
 		await modelsStore.fetch();
 

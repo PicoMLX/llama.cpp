@@ -444,6 +444,32 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		await expect.element(screen.getByText(/Your draft is safe/)).toBeVisible();
 		expect(responseBodies).toHaveLength(0);
 	});
+	it('opens the setup example once and leaves the delivery question for the user to send', async () => {
+		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
+		const original = window.location.href;
+		const url = new URL(original);
+
+		url.searchParams.set('example', 'northstar');
+		window.history.replaceState(window.history.state, '', url);
+		try {
+			const screen = render(PicoChatScreenHarness, { mountPage: true });
+			const draft = screen.getByRole('textbox', { name: 'Ask about the sample quotes' });
+
+			await expect.element(draft).toHaveValue('Which supplier can deliver first?');
+			expect(responseBodies).toHaveLength(0);
+			expect(new URL(window.location.href).searchParams.has('example')).toBe(false);
+			await screen.getByRole('button', { exact: true, name: 'Send' }).click();
+			await expect
+				.element(screen.getByText('Earliest confirmed delivery · Cielo in 2 weeks'))
+				.toBeVisible();
+			expect(responseBodies[0].store).toBe(false);
+			await screen.getByRole('button', { exact: true, name: 'Close' }).click();
+			await expect.element(draft).not.toBeInTheDocument();
+		} finally {
+			window.history.replaceState(window.history.state, '', original);
+		}
+	});
+
 	it('keeps sample questions and sources isolated from the real draft and ordinary tools', async () => {
 		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
 		const screen = render(PicoChatScreenHarness);
@@ -465,7 +491,7 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		expect(responseBodies[0].store).toBe(false);
 		expect(responseBodies[0].reasoning).toEqual({ effort: 'none' });
 		expect(JSON.stringify(responseBodies[0].input)).toContain('$9,200');
-		await expect.element(screen.getByText('Check the math from the PDFs')).toBeVisible();
+		await expect.element(screen.getByText('Check prices and delivery dates')).toBeVisible();
 		expect(conversationsStore.activeConversation).toBeNull();
 		await screen.getByRole('button', { name: 'Use my files' }).click();
 		await expect.element(screen.getByText(/Close this example/)).toBeVisible();

@@ -77,16 +77,52 @@
 	const showExplore = $derived(IS_PICO_BUILD && isEmpty);
 	const exampleScope = $derived(visibilityKey(String(settingsStore.config.apiKey ?? '')));
 	let quoteSession = $state.raw<{
+		fromSetup?: boolean;
 		messages: typeof conversationsStore.activeMessages;
 		scope: string;
 	}>();
-	const comparing = $derived(
+	const canCompare = $derived(
 		showExplore &&
 			!hasPropsError &&
 			serverStore.status !== 503 &&
 			!serverStore.loading &&
 			serverStore.isPicoServer &&
-			serverStore.props?.example_library === 'quotes-v1' &&
+			serverStore.props?.example_library === 'quotes-v1'
+	);
+
+	// Do not count an automatic welcome suggestion while the setup link is waiting
+	// for the new-chat page to reset its messages.
+	let setupRequested = $state(
+		IS_PICO_BUILD &&
+			typeof window !== 'undefined' &&
+			new URL(window.location.href).searchParams.get('example') === 'northstar'
+	);
+	$effect(() => {
+		if (
+			!setupRequested ||
+			!canCompare ||
+			!conversationsStore.newChatPageReady ||
+			conversationsStore.activeConversation
+		)
+			return;
+
+		const url = new URL(window.location.href);
+
+		setupRequested = false;
+
+		if (url.searchParams.get('example') !== 'northstar') return;
+
+		url.searchParams.delete('example');
+		window.history.replaceState(window.history.state, '', url);
+		quoteSession = {
+			fromSetup: true,
+			messages: conversationsStore.activeMessages,
+			scope: exampleScope
+		};
+	});
+
+	const comparing = $derived(
+		canCompare &&
 			quoteSession?.messages === conversationsStore.activeMessages &&
 			quoteSession?.scope === exampleScope
 	);
@@ -481,6 +517,7 @@
 			{#key exampleScope + ':' + (conversationsStore.activeConversation?.id ?? conversationsStore.newChatRevision)}
 				{#if comparing}
 					<QuoteExample
+						fromSetup={quoteSession?.fromSetup}
 						model={activeModel.activeModelId}
 						onclose={() => (quoteSession = undefined)}
 						oncomplete={() => finishWelcome(exampleScope, 'quotes')}
@@ -489,7 +526,8 @@
 				{:else}
 					<ExplorePico
 						attachments={fileUpload.uploadedFiles.map((file) => file.name)}
-						busy={!chatScreenForm ||
+						busy={(setupRequested && canCompare) ||
+							!chatScreenForm ||
 							chatScreenForm.hasWork() ||
 							!!activeErrorDialog ||
 							isCurrentConversationLoading}

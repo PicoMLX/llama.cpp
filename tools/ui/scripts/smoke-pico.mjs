@@ -654,6 +654,38 @@ async function failFirstDownloadStatus(page, beforeFailure) {
 	);
 }
 
+async function assertSetupExample(browser) {
+	const context = await browser.newContext();
+	const page = await context.newPage();
+	const draft = page.getByRole('textbox', { name: 'Ask about the sample quotes' });
+	const before = requests.length;
+
+	try {
+		await page.route('**/props*', (route) =>
+			route.fulfill({ json: { ...props(), example_library: 'quotes-v1' } })
+		);
+		await page.goto(
+			`http://localhost:${server.address().port}/?example=northstar#?setupTicket=${setupTicket}`,
+			{ waitUntil: 'networkidle' }
+		);
+		await expect(draft).toHaveValue('Which supplier can deliver first?');
+		await expect(page).not.toHaveURL(/setupTicket=|example=/);
+		assert.ok(requests.slice(before).some((r) => r.setupTicket === setupTicket));
+		assert.ok(!requests.slice(before).some((r) => r.path === '/v1/responses'));
+		assert.equal(
+			await page.evaluate(() => Object.keys(sessionStorage).some((k) => k.endsWith(':shown'))),
+			false
+		);
+		await page.getByRole('button', { exact: true, name: 'Close' }).click();
+		await expect(draft).toHaveCount(0);
+		await page.reload({ waitUntil: 'networkidle' });
+		await expect(draft).toHaveCount(0);
+		await assertPicoChatSurface(page);
+	} finally {
+		await context.close();
+	}
+}
+
 async function assertFirstModelFlow(browser) {
 	const firstModelOrigin = lanHTTP ? origin : `http://localhost:${server.address().port}`;
 	const installed = [...statuses];
@@ -1032,6 +1064,9 @@ try {
 			? { args: ['--host-resolver-rules=MAP pico.test 127.0.0.1', '--no-proxy-server'] }
 			: {})
 	});
+
+	if (!lanHTTP) await assertSetupExample(browser);
+
 	await assertFirstModelFlow(browser);
 
 	await assertPicoDashboard(browser);
