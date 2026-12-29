@@ -92,15 +92,23 @@
 
 	// The setup handoff opens a temporary example. It never sends a message or replaces a draft.
 	$effect(() => {
-		if (!canCompare || conversationsStore.activeConversation) return;
+		if (
+			!canCompare ||
+			!conversationsStore.newChatPageReady ||
+			conversationsStore.activeConversation
+		)
+			return;
+
 		const url = new URL(window.location.href);
+
 		if (url.searchParams.get('example') !== 'northstar') return;
+
 		url.searchParams.delete('example');
 		window.history.replaceState(window.history.state, '', url);
 		quoteSession = {
+			fromSetup: true,
 			messages: conversationsStore.activeMessages,
-			scope: exampleScope,
-			fromSetup: true
+			scope: exampleScope
 		};
 	});
 

@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { deliveryQuestion } from './quote-evidence';
 	import { compareQuotes, downloadQuote, type Exchange, suppliers } from './example-library';
 	import { deadlineQuestion, examplePrompts, nextQuestion, noteQuestion } from './explore-pico';
+	import { deliveryQuestion } from './quote-evidence';
 	import { ArrowUp, FileDown, X } from '@lucide/svelte';
 	import picoLogo from '$lib/assets/pico-logo.svg';
 	import { ModelsSelector } from '$lib/components/app';

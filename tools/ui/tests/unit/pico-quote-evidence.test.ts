@@ -1,6 +1,6 @@
 import {
-	type Passage,
 	deliveryQuestion,
+	type Passage,
 	quoteEvidence
 } from '$lib/components/app/chat/ChatScreen/quote-evidence';
 import { describe, expect, it } from 'vitest';

@@ -452,7 +452,7 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		url.searchParams.set('example', 'northstar');
 		window.history.replaceState(window.history.state, '', url);
 		try {
-			const screen = render(PicoChatScreenHarness);
+			const screen = render(PicoChatScreenHarness, { mountPage: true });
 			const draft = screen.getByRole('textbox', { name: 'Ask about the sample quotes' });
 
 			await expect.element(draft).toHaveValue('Which supplier can deliver first?');
