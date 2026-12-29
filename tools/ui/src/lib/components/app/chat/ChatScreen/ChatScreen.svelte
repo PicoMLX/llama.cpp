@@ -90,9 +90,16 @@
 			serverStore.props?.example_library === 'quotes-v1'
 	);
 
-	// The setup handoff opens a temporary example. It never sends a message or replaces a draft.
+	// Do not count an automatic welcome suggestion while the setup link is waiting
+	// for the new-chat page to reset its messages.
+	let setupRequested = $state(
+		IS_PICO_BUILD &&
+			typeof window !== 'undefined' &&
+			new URL(window.location.href).searchParams.get('example') === 'northstar'
+	);
 	$effect(() => {
 		if (
+			!setupRequested ||
 			!canCompare ||
 			!conversationsStore.newChatPageReady ||
 			conversationsStore.activeConversation
@@ -100,6 +107,8 @@
 			return;
 
 		const url = new URL(window.location.href);
+
+		setupRequested = false;
 
 		if (url.searchParams.get('example') !== 'northstar') return;
 
@@ -517,7 +526,8 @@
 				{:else}
 					<ExplorePico
 						attachments={fileUpload.uploadedFiles.map((file) => file.name)}
-						busy={!chatScreenForm ||
+						busy={(setupRequested && canCompare) ||
+							!chatScreenForm ||
 							chatScreenForm.hasWork() ||
 							!!activeErrorDialog ||
 							isCurrentConversationLoading}
