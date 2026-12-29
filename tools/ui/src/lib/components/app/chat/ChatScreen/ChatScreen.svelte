@@ -12,6 +12,7 @@
 	} from './explore-pico';
 	import ExplorePico from './ExplorePico.svelte';
 	import PicoAccountControl from './PicoAccountControl.svelte';
+	import { quietMode } from './quiet-mode';
 	import QuoteExample from './QuoteExample.svelte';
 	import RelayDestination from './RelayDestination.svelte';
 	import { finishWelcome } from './welcome';
@@ -76,6 +77,10 @@
 	// Empty chats can already have a system message, including saved instructions.
 	const showExplore = $derived(IS_PICO_BUILD && isEmpty);
 	const exampleScope = $derived(visibilityKey(String(settingsStore.config.apiKey ?? '')));
+	let accountControl = $state<ReturnType<typeof PicoAccountControl>>();
+	const quiet = $derived(
+		showExplore && !hasPropsError && serverStore.status !== 503 && quietMode(exampleScope)
+	);
 	let quoteSession = $state.raw<{
 		fromSetup?: boolean;
 		messages: typeof conversationsStore.activeMessages;
@@ -498,7 +503,7 @@
 		role="main"
 	>
 		{#if IS_PICO_BUILD}
-			<PicoAccountControl />
+			<PicoAccountControl bind:this={accountControl} />
 
 			<ChatScreenHeader onInstructions={() => chatScreenForm?.editInstructions()} />
 		{/if}
@@ -523,7 +528,7 @@
 						oncomplete={() => finishWelcome(exampleScope, 'quotes')}
 						onown={useMyFiles}
 					/>
-				{:else}
+				{:else if !quiet}
 					<ExplorePico
 						attachments={fileUpload.uploadedFiles.map((file) => file.name)}
 						busy={(setupRequested && canCompare) ||
@@ -531,6 +536,7 @@
 							chatScreenForm.hasWork() ||
 							!!activeErrorDialog ||
 							isCurrentConversationLoading}
+						name={accountControl?.greetingName()}
 						offline={hasPropsError || serverStore.status === 503}
 						onattach={() => chatScreenForm?.chooseFiles()}
 						onexample={(id) => chatScreenForm?.stageExample(examplePrompts[id], id) ?? false}
@@ -551,6 +557,7 @@
 			style:padding-top={showExplore ? '1rem' : 'var(--chat-form-padding-top)'}
 			class={[
 				'pointer-events-none',
+				quiet && !comparing && 'mt-auto',
 				showExplore
 					? 'shrink-0 mb-auto w-full mx-auto max-w-[646px]'
 					: [

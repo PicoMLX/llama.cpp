@@ -13,6 +13,7 @@ import {
 	transferQuestion,
 	visibilityKey
 } from '$lib/components/app/chat/ChatScreen/explore-pico';
+import { quietMode, setQuietMode } from '$lib/components/app/chat/ChatScreen/quiet-mode';
 import {
 	finishWelcome,
 	hideWelcome,
@@ -611,6 +612,57 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		expect(conversationsStore.activeConversation?.id).toBe(id);
 		expect(readWelcome(key).sessions).toBe(2);
 	});
+	it('keeps useful actions after onboarding and only fills a draft on request', async () => {
+		const key = visibilityKey(String(settingsStore.config.apiKey ?? ''));
+
+		finishWelcome(key);
+		sessionStorage.clear();
+		finishWelcome(key);
+
+		const screen = render(PicoChatScreenHarness);
+
+		await expect.element(screen.getByRole('heading', { name: 'Welcome back.' })).toBeVisible();
+		await screen.getByRole('button', { name: 'Organize notes' }).click();
+		await expect
+			.element(screen.getByRole('textbox'))
+			.toHaveValue(
+				'Turn these notes into a short action list with owners and deadlines. Flag anything missing.\n\n'
+			);
+		expect(responseBodies).toHaveLength(0);
+		await expect
+			.element(screen.getByRole('button', { name: 'Draft a reply' }))
+			.not.toBeInTheDocument();
+	});
+
+	it('shows examples when the only conversations are empty or archived', async () => {
+		const row = { currNode: 'msg', id: 'old', lastModified: Date.now(), name: 'Private' };
+
+		conversationsStore.conversations = [
+			{ ...row, archived: true },
+			{ ...row, currNode: '', id: 'empty' }
+		];
+		const screen = render(PicoChatScreenHarness);
+
+		await expect.element(screen.getByRole('heading', { name: 'Explore Pico' })).toBeVisible();
+	});
+
+	it('removes the entire welcome panel in quiet mode and keeps the composer and draft', async () => {
+		const key = visibilityKey(String(settingsStore.config.apiKey ?? ''));
+		const screen = render(PicoChatScreenHarness);
+		const input = screen.getByRole('textbox');
+		const panel = screen.getByRole('region', { name: 'Explore Pico' });
+
+		await expect.element(panel).toBeVisible();
+		await input.fill('Keep this private draft.');
+		setQuietMode(key, true);
+		await expect.element(panel).not.toBeInTheDocument();
+		await expect.element(input).toHaveValue('Keep this private draft.');
+		expect(quietMode(visibilityKey('other'))).toBe(false);
+		setQuietMode(key, false);
+		await expect.element(panel).toBeVisible();
+		await expect.element(input).toHaveValue('Keep this private draft.');
+	});
+
 	it('keeps examples discoverable when hidden', async () => {
 		const screen = render(PicoChatScreenHarness);
 

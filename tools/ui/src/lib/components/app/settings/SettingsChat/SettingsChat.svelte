@@ -4,6 +4,8 @@
 	import PicoRecordingDetails from './PicoRecordingDetails.svelte';
 	import { Files, LayoutGrid, RefreshCw, UsersRound } from '@lucide/svelte';
 	import { base } from '$app/paths';
+	import { visibilityKey } from '$lib/components/app/chat/ChatScreen/explore-pico';
+	import { quietMode, setQuietMode } from '$lib/components/app/chat/ChatScreen/quiet-mode';
 	import {
 		SettingsChatDesktopSidebar,
 		SettingsChatFields,
@@ -56,6 +58,7 @@
 	let { initialSection, onClose, onSectionChange }: Props = $props();
 
 	const account = usePicoProfile();
+	const welcomeScope = $derived(visibilityKey(String(settingsStore.config.apiKey ?? '')));
 	const sections = $derived.by((): SettingsSection[] => {
 		if (!IS_PICO_BUILD) return SETTINGS_CHAT_SECTIONS;
 
@@ -423,6 +426,22 @@
 							{/if}
 
 							<h3 class="font-medium">In this browser</h3>
+
+							<label class="flex items-start gap-2 text-sm">
+								<input
+									checked={quietMode(welcomeScope)}
+									class="mt-1"
+									onchange={(event) => setQuietMode(welcomeScope, event.currentTarget.checked)}
+									type="checkbox"
+								/>
+
+								<span
+									>Quiet mode
+									<span class="block text-muted-foreground"
+										>Start new chats with just the message box.</span
+									>
+								</span>
+							</label>
 
 							{@render preferenceFields(currentSection.fields ?? [], 'General')}
 						</div>

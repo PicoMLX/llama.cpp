@@ -31,6 +31,7 @@
 	let {
 		attachments = [],
 		busy = false,
+		name,
 		offline = false,
 		onattach,
 		onexample,
@@ -38,6 +39,7 @@
 		onprompt,
 		onquotes
 	}: {
+		name?: string;
 		busy?: boolean;
 		offline?: boolean;
 		attachments?: string[];
@@ -95,6 +97,20 @@
 			? recentChat(conversationsStore.conversations, Date.now())
 			: undefined
 	);
+	const hasHistory = $derived(
+		conversationsStore.conversations.some((row) => !row.archived && !!row.currNode)
+	);
+	const returning = $derived(hasHistory || readWelcome(storageKey).sessions > 0);
+	const greeting = $derived.by(() => {
+		if (attachments.length)
+			return attachments.length === 1 ? 'Ask about your file' : 'Ask about your files';
+
+		if (busy || conversationsStore.newChatRevision) return 'How can I help?';
+
+		if (returning) return name ? 'Welcome back, ' + name + '.' : 'Welcome back.';
+
+		return name ? 'Hi, ' + name + '.' : 'How can I help?';
+	});
 	const preferred = $derived(auto?.kind === 'example' ? auto.id : undefined);
 	const current = $derived(
 		available.find((item) => item.id === (selected ?? preferred)) ?? available[0]
@@ -119,7 +135,7 @@
 				blocked: busy,
 				examples: available.map((item) => item.id),
 				explicit: !!(conversationsStore.newChatRevision || conversationsStore.activeConversation),
-				hasHistory: conversationsStore.conversations.length > 0,
+				hasHistory,
 				now,
 				recent: !!target,
 				recovery: offline,
@@ -132,7 +148,7 @@
 
 		if (choice.kind === 'resume') offered = target?.id;
 
-		auto = tip && !showOnce(storageKey, tip, now) ? { kind: 'quiet' } : choice;
+		auto = tip && !showOnce(storageKey, tip, now) ? { kind: 'start' } : choice;
 	});
 	function sync(event: StorageEvent) {
 		if (event.key && event.key !== storageKey && event.key !== progressKey(storageKey)) return;
@@ -142,8 +158,13 @@
 		optedOut = progress.hidden;
 		const tip = auto?.kind === 'resume' ? 'resume' : preferred;
 
-		if (!event.key || optedOut || progress.sessions >= 2 || (tip && progress.tips[tip]?.retired))
-			auto = { kind: 'quiet' };
+		if (
+			!event.key ||
+			optedOut ||
+			(preferred && progress.sessions >= 2) ||
+			(tip && progress.tips[tip]?.retired)
+		)
+			auto = { kind: 'start' };
 	}
 	function toggle() {
 		conflict = false;
@@ -160,12 +181,12 @@
 		}
 
 		selected = undefined;
-		auto = { kind: 'quiet' };
+		auto = { kind: 'start' };
 		manual = false;
 	}
 	function dismissResume() {
 		finishWelcome(storageKey, 'resume');
-		auto = { kind: 'quiet' };
+		auto = { kind: 'start' };
 	}
 	function reopen() {
 		if (!resume || !target || !chatStorageStore.currentServerAccount) return;
@@ -189,8 +210,8 @@
 <section aria-label="Explore Pico" class="explore-pico">
 	{#if view === 'home'}
 		<div class="heading">
-			{#if offline}<h1>Pico is unavailable</h1>{:else if !hidden}<h1>
-					<img alt="" height="36" src={picoLogo} width="36" />Explore Pico
+			{#if offline}<h1>Pico is unavailable</h1>{:else}<h1>
+					<img alt="" height="36" src={picoLogo} width="36" />{hidden ? greeting : 'Explore Pico'}
 				</h1>{/if}
 
 			{#if !offline}<button
@@ -222,6 +243,36 @@
 				>
 
 				<button class="min-h-11 px-2 text-sm" onclick={dismissResume} type="button">Dismiss</button>
+			</div>
+		{/if}
+
+		{#if hidden && !resume && !offline && !busy && ready && !attachments.length}
+			<div class="alternatives starters">
+				{#if onattach}<button onclick={onattach} type="button"
+						>Add a file <ArrowUpRight size={14} /></button
+					>{/if}
+
+				<button
+					onclick={() =>
+						(conflict =
+							onprompt(
+								'Turn these notes into a short action list with owners and deadlines. Flag anything missing.\n\n'
+							) === false)}
+					type="button"
+				>
+					Organize notes <ArrowUpRight size={14} />
+				</button>
+
+				<button
+					onclick={() =>
+						(conflict =
+							onprompt(
+								'Help me draft a reply to this email. Ask me about anything you need before writing it.\n\n'
+							) === false)}
+					type="button"
+				>
+					Draft a reply <ArrowUpRight size={14} />
+				</button>
 			</div>
 		{/if}
 
@@ -295,7 +346,11 @@
 			: hidden
 				? attachments.length
 					? 'pdf'
-					: undefined
+					: busy
+						? 'passage'
+						: resume
+							? 'chats'
+							: 'pdf'
 				: current.id === 'quotes' || attachments.length
 					? 'pdf'
 					: current.id === 'maps'
@@ -358,6 +413,7 @@
 	}
 
 	h1 {
+		overflow-wrap: anywhere;
 		gap: 11px;
 		font-size: 24px;
 		line-height: 1.17;
@@ -557,6 +613,13 @@
 	}
 
 	@container (max-width: 414px) {
+		h1 {
+			flex-basis: 100%;
+			font-size: 21px;
+		}
+		.toggle {
+			margin-left: 0;
+		}
 		.toggle span {
 			display: none;
 		}
@@ -599,6 +662,16 @@
 	.alternatives button:hover,
 	.toggle:hover {
 		text-decoration: underline;
+	}
+	.starters button {
+		background: var(--ep-fill);
+		border-radius: 12px;
+		color: var(--ep-ink);
+		padding: 0 12px;
+		font-weight: 520;
+	}
+	.starters {
+		gap: 8px;
 	}
 	.toggle {
 		margin-left: auto;
