@@ -1,4 +1,8 @@
-import { type Passage, quoteEvidence } from '$lib/components/app/chat/ChatScreen/quote-evidence';
+import {
+	type Passage,
+	deliveryQuestion,
+	quoteEvidence
+} from '$lib/components/app/chat/ChatScreen/quote-evidence';
 import { describe, expect, it } from 'vitest';
 
 const pages: Passage[] = [
@@ -19,6 +23,11 @@ describe('bundled quote arithmetic', () => {
 		expect(lines[1]).toMatch(/Cielo.*8,920.*within deadline/);
 		expect(lines[2]).toMatch(/Marlow.*9,200.*unconfirmed/);
 		expect(quoteEvidence(pages).lines[0]).not.toContain('late');
+	});
+	it('uses delivery dates for the question from setup, not the cheapest price', () => {
+		expect(quoteEvidence(pages, undefined, deliveryQuestion).summary).toBe(
+			'Earliest confirmed delivery · Cielo in 2 weeks'
+		);
 	});
 	it('recalculates from retrieved prices', () => {
 		expect(

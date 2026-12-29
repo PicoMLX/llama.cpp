@@ -53,7 +53,7 @@ export async function compareQuotes(
 			(history.length === 2 &&
 				history[1].question === deadlineQuestion &&
 				question === noteQuestion));
-	const facts = quoteEvidence(passages, hasExampleDeadline ? 3 : undefined);
+	const facts = quoteEvidence(passages, hasExampleDeadline ? 3 : undefined, question);
 
 	onEvidence(facts);
 

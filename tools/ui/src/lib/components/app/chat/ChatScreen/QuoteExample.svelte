@@ -1,24 +1,27 @@
 <script lang="ts">
+	import { deliveryQuestion } from './quote-evidence';
 	import { compareQuotes, downloadQuote, type Exchange, suppliers } from './example-library';
 	import { deadlineQuestion, examplePrompts, nextQuestion, noteQuestion } from './explore-pico';
 	import { ArrowUp, FileDown, X } from '@lucide/svelte';
 	import picoLogo from '$lib/assets/pico-logo.svg';
 	import { ModelsSelector } from '$lib/components/app';
 	import { serverStore } from '$lib/stores';
-	import { onDestroy, tick } from 'svelte';
+	import { onDestroy, tick, untrack } from 'svelte';
 
 	let {
+		fromSetup = false,
 		model,
 		onclose,
 		oncomplete,
 		onown
 	}: {
+		fromSetup?: boolean;
 		oncomplete?: () => void;
 		onown: () => boolean;
 		model: string | null | undefined;
 		onclose: () => void;
 	} = $props();
-	let draft = $state<string>(examplePrompts.quotes);
+	let draft = $state<string>(untrack(() => (fromSetup ? deliveryQuestion : examplePrompts.quotes)));
 	let turns = $state<Exchange[]>([]);
 	let pending = $state('');
 	let stream = $state('');
@@ -99,7 +102,12 @@
 
 			if (active !== request) return;
 
-			if (!turns.length && question === examplePrompts.quotes && answer.trim()) oncomplete?.();
+			if (
+				!turns.length &&
+				(question === examplePrompts.quotes || question === deliveryQuestion) &&
+				answer.trim()
+			)
+				oncomplete?.();
 
 			turns.push({ answer, question });
 			draft = '';
@@ -175,7 +183,7 @@
 			<p class="mt-3 text-sm font-semibold" role="status">{evidence.summary}</p>
 
 			<details class="my-3 rounded-xl border p-3 text-sm" open={turns.length === 0}>
-				<summary class="cursor-pointer font-medium">Check the math from the PDFs</summary>
+				<summary class="cursor-pointer font-medium">Check prices and delivery dates</summary>
 
 				<p class="my-2 text-xs text-muted-foreground">
 					Machine + installation + service. Confirm installation separately.

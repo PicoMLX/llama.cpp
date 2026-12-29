@@ -1,3 +1,4 @@
+export const deliveryQuestion = 'Which supplier can deliver first?';
 export const suppliers = ['Arbor', 'Cielo', 'Marlow'] as const;
 export type Supplier = (typeof suppliers)[number];
 export type Passage = { supplier: Supplier; page?: number; text: string };
@@ -6,7 +7,7 @@ const usd = (amount: number) => '$' + amount.toLocaleString('en-US');
 
 // The four bundled quotes-v1 pages have a fixed line-item order. Do not use
 // this parser on user files or other library versions. Search order can vary.
-export function quoteEvidence(passages: Passage[], deadline?: number) {
+export function quoteEvidence(passages: Passage[], deadline?: number, question?: string) {
 	if (!Array.isArray(passages) || passages.length !== 4)
 		throw new Error('Incomplete sample library');
 
@@ -78,14 +79,24 @@ export function quoteEvidence(passages: Passage[], deadline?: number) {
 		deadline === undefined
 			? []
 			: rows.filter((row) => row.weeks !== undefined && row.weeks <= deadline);
+	const earliest = Math.min(...rows.map((r) => r.weeks ?? Infinity));
 	const summary =
-		deadline === undefined
-			? cost
-			: 'Delivery within ' +
-				deadline +
-				' weeks · ' +
-				(eligible.map((row) => row.supplier).join(', ') || 'None confirmed') +
-				'. Confirm installation separately.';
+		question === deliveryQuestion && Number.isFinite(earliest)
+			? 'Earliest confirmed delivery · ' +
+				rows
+					.filter((r) => r.weeks === earliest)
+					.map((r) => r.supplier)
+					.join(', ') +
+				' in ' +
+				earliest +
+				' weeks'
+			: deadline === undefined
+				? cost
+				: 'Delivery within ' +
+					deadline +
+					' weeks · ' +
+					(eligible.map((row) => row.supplier).join(', ') || 'None confirmed') +
+					'. Confirm installation separately.';
 
 	return { lines: rows.map((r) => r.line), summary };
 }

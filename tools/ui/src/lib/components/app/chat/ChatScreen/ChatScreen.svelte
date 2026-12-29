@@ -77,16 +77,35 @@
 	const showExplore = $derived(IS_PICO_BUILD && isEmpty);
 	const exampleScope = $derived(visibilityKey(String(settingsStore.config.apiKey ?? '')));
 	let quoteSession = $state.raw<{
+		fromSetup?: boolean;
 		messages: typeof conversationsStore.activeMessages;
 		scope: string;
 	}>();
-	const comparing = $derived(
+	const canCompare = $derived(
 		showExplore &&
 			!hasPropsError &&
 			serverStore.status !== 503 &&
 			!serverStore.loading &&
 			serverStore.isPicoServer &&
-			serverStore.props?.example_library === 'quotes-v1' &&
+			serverStore.props?.example_library === 'quotes-v1'
+	);
+
+	// The setup handoff opens a temporary example. It never sends a message or replaces a draft.
+	$effect(() => {
+		if (!canCompare || conversationsStore.activeConversation) return;
+		const url = new URL(window.location.href);
+		if (url.searchParams.get('example') !== 'northstar') return;
+		url.searchParams.delete('example');
+		window.history.replaceState(window.history.state, '', url);
+		quoteSession = {
+			messages: conversationsStore.activeMessages,
+			scope: exampleScope,
+			fromSetup: true
+		};
+	});
+
+	const comparing = $derived(
+		canCompare &&
 			quoteSession?.messages === conversationsStore.activeMessages &&
 			quoteSession?.scope === exampleScope
 	);
@@ -481,6 +500,7 @@
 			{#key exampleScope + ':' + (conversationsStore.activeConversation?.id ?? conversationsStore.newChatRevision)}
 				{#if comparing}
 					<QuoteExample
+						fromSetup={quoteSession?.fromSetup}
 						model={activeModel.activeModelId}
 						onclose={() => (quoteSession = undefined)}
 						oncomplete={() => finishWelcome(exampleScope, 'quotes')}
