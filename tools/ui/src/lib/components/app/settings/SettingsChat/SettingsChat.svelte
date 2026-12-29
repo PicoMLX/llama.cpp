@@ -1,7 +1,8 @@
 <script lang="ts">
+	import PicoAppDirectory from './PicoAppDirectory.svelte';
 	import PicoPersonalInstructions from './PicoPersonalInstructions.svelte';
 	import PicoRecordingDetails from './PicoRecordingDetails.svelte';
-	import { Files, RefreshCw, UsersRound } from '@lucide/svelte';
+	import { Files, LayoutGrid, RefreshCw, UsersRound } from '@lucide/svelte';
 	import { base } from '$app/paths';
 	import {
 		SettingsChatDesktopSidebar,
@@ -62,6 +63,7 @@
 		const result: SettingsSection[] = [
 			{ ...bySlug('general'), title: 'My chat' },
 			{ icon: Files, slug: 'documents', title: 'Documents' },
+			{ icon: LayoutGrid, slug: 'apps', title: 'Apps' },
 			{ ...bySlug('data'), title: 'Data & devices' }
 		];
 
@@ -488,6 +490,8 @@
 								</p>
 							</div>
 						</div>
+					{:else if IS_PICO_BUILD && currentSection.slug === 'apps'}
+						{#key account.scope}<PicoAppDirectory />{/key}
 					{:else if currentSection.slug === SETTINGS_SECTION_SLUGS.CONNECTIONS}
 						<div class="space-y-4">
 							<div class="space-y-1">
