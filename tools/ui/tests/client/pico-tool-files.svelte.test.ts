@@ -32,7 +32,7 @@ const served: Record<string, BodyInit> = {
 };
 const route = (file: PicoToolFile) => `/v1/conversations/${CHAT}/files/${file.id}/content`;
 
-function shareCall(files: PicoToolFile[]): ResponsesMcpItem {
+function shareCall(files: PicoToolFile[]): Extract<ResponsesMcpItem, { type: 'mcp_call' }> {
 	return {
 		arguments: '{"path":"/workspace/out"}',
 		id: 'mcp_1',
