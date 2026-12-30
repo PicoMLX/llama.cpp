@@ -83,6 +83,7 @@
 	);
 	let quoteSession = $state.raw<{
 		fromSetup?: boolean;
+		composerTop?: number;
 		messages: typeof conversationsStore.activeMessages;
 		scope: string;
 	}>();
@@ -209,10 +210,17 @@
 
 	onDestroy(() => selectDestination());
 
-	function useMyFiles() {
+	function useMyFiles(files?: File[]) {
 		if (!chatScreenForm?.canTransfer()) return false;
 
-		if (!comparing) return chatScreenForm.stageExample(transferQuestion);
+		if (!comparing) {
+			chatScreenForm.chooseFiles();
+
+			return true;
+		}
+
+		// Keep the conversation open when the user cancels the picker.
+		if (!files?.length) return true;
 
 		const session = quoteSession;
 
@@ -222,8 +230,9 @@
 				session?.scope === exampleScope &&
 				session.messages === conversationsStore.activeMessages &&
 				chatScreenForm?.canTransfer()
-			)
-				chatScreenForm.stageExample(transferQuestion);
+			) {
+				if (chatScreenForm.stageExample(transferQuestion)) void fileUpload.handleFileUpload(files);
+			}
 		});
 
 		return true;
@@ -522,6 +531,7 @@
 			{#key exampleScope + ':' + (conversationsStore.activeConversation?.id ?? conversationsStore.newChatRevision)}
 				{#if comparing}
 					<QuoteExample
+						composerTop={quoteSession?.composerTop}
 						fromSetup={quoteSession?.fromSetup}
 						model={activeModel.activeModelId}
 						onclose={() => (quoteSession = undefined)}
@@ -543,7 +553,11 @@
 						onown={useMyFiles}
 						onprompt={(prompt, pdf) => chatScreenForm?.draftHelp(prompt, !!pdf) ?? false}
 						onquotes={() =>
-							(quoteSession = { messages: conversationsStore.activeMessages, scope: exampleScope })}
+							(quoteSession = {
+								composerTop: formWrapper?.getBoundingClientRect().top,
+								messages: conversationsStore.activeMessages,
+								scope: exampleScope
+							})}
 					/>
 				{/if}
 			{/key}

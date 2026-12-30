@@ -13,7 +13,7 @@
 		showOnce,
 		type Welcome
 	} from './welcome';
-	import { ArrowUpRight, BookOpen, EyeOff } from '@lucide/svelte';
+	import { ArrowUp, ArrowUpRight, BookOpen, EyeOff } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 	import picoLogo from '$lib/assets/pico-logo.svg';
 	import { ModelCapability, ToolSource } from '$lib/enums';
@@ -291,19 +291,23 @@
 					<div aria-atomic="true" aria-live="polite">
 						<span class="category"><current.icon size={16} />{current.label}</span>
 
-						<h2>{current.title}</h2>
+						<h2>
+							{#if current.id === 'quotes'}Who can <em>deliver first?</em
+								>{:else}{current.title}{/if}
+						</h2>
 
 						<p>
 							{current.id === 'quotes'
-								? 'Compare three espresso machine quotes, including installation and a year of service.'
+								? 'Ask Pico to compare delivery dates in three espresso machine quotes.'
 								: examplePrompts[current.id]}
 						</p>
 					</div>
 
-					<div class="flex flex-wrap items-center gap-x-3">
+					<div class="mt-4 flex flex-wrap items-center gap-x-3">
 						<button class="try" onclick={start} type="button"
-							>{current.id === 'quotes' ? 'Try sample quotes' : 'Try in Chat'}
-							<ArrowUpRight size={15} /></button
+							>{#if current.id === 'quotes'}Ask Pico <ArrowUp size={15} />{:else}Try in Chat <ArrowUpRight
+									size={15}
+								/>{/if}</button
 						>
 
 						{#if current.id === 'quotes' && onown}<button
@@ -540,9 +544,8 @@
 	}
 
 	.try {
-		color: white;
-		background: var(--ep-blue);
-		margin-top: 17px;
+		color: var(--ep-surface);
+		background: var(--ep-ink);
 		padding: 7px 15px;
 		min-height: 35px;
 		font-weight: 590;
@@ -607,9 +610,6 @@
 			font-size: 20px;
 			margin-bottom: 4px;
 		}
-		.try {
-			margin-top: 14px;
-		}
 	}
 
 	@container (max-width: 414px) {
@@ -632,20 +632,88 @@
 			display: none;
 		}
 	}
+	.featured .try {
+		color: #171814;
+		background: light-dark(#c5f62d, #c9ff00);
+		padding: 8px 16px;
+	}
 	[data-scene='quotes'] {
-		--wash: light-dark(#f0f4df, #2b3026);
-		--label: light-dark(#506515, #d1ee86);
-		--art: url('$lib/assets/explore-pico/coffee.webp?no-inline');
-		--tint: light-dark(#dceba3, #475332);
+		--label: light-dark(#565e53, #d1d2d7);
+		background: radial-gradient(
+			ellipse 64% 135% at 77% 55%,
+			light-dark(#e3edbc, #41424c),
+			light-dark(#f5f6f2, #212228) 93%
+		);
+		min-height: 228px;
+		box-shadow: inset 0 0 0 1px #8080800b;
+	}
+	[data-scene='quotes']::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		z-index: -2;
+		background: radial-gradient(light-dark(#656f422b, #ffffff26) 0.76px, transparent 1px) 0 0 / 12px
+			12px;
+		mask-image: linear-gradient(to right, transparent 10%, black);
 	}
 	[data-scene='quotes']::before {
-		background:
-			var(--art) right 7% center / 68% auto no-repeat,
-			radial-gradient(ellipse at 74% 60%, var(--tint), transparent 73%);
+		inset: 0 2% 0 53%;
+		height: auto;
+		mask-image: none;
+		background: url('$lib/assets/explore-pico/coffee.webp?no-inline') center / contain no-repeat;
+		filter: drop-shadow(0 10px 8px #25250520);
 	}
-	[data-scene='quotes'] .try {
-		background: var(--ep-ink);
-		color: var(--ep-surface);
+	[data-scene='quotes'] .copy {
+		width: 53%;
+		padding: 22px 0 22px 22px;
+	}
+	[data-scene='quotes'] h2 {
+		font-size: 25px;
+		letter-spacing: -0.95px;
+		line-height: 1.1;
+		margin: 9px 0 7px;
+	}
+	h2 em {
+		font-style: normal;
+		color: light-dark(#466000, #c9ff00);
+	}
+	[data-scene='quotes'] .category {
+		display: flex;
+	}
+	@container (max-width:490px) {
+		[data-scene='quotes'] .copy {
+			width: 60%;
+			padding: 17px 0 17px 13px;
+		}
+		[data-scene='quotes'] h2 {
+			font-size: 20px;
+			letter-spacing: -0.7px;
+		}
+		[data-scene='quotes']::before {
+			inset: 0 1% 0 60%;
+		}
+		[data-scene='quotes'] {
+			align-items: center;
+			min-height: 212px;
+		}
+		[data-scene='quotes'] .category {
+			font-size: 11.5px;
+		}
+		[data-scene='quotes'] button {
+			font-size: 13px;
+		}
+		.heading h1 {
+			flex-basis: auto;
+			font-size: 20px;
+			gap: 6px;
+		}
+		.heading .toggle {
+			margin-left: auto;
+		}
+		.help span,
+		.toggle span {
+			display: none;
+		}
 	}
 	.alternatives {
 		flex-wrap: wrap;
@@ -683,13 +751,5 @@
 		max-width: none;
 		color: var(--ep-sub);
 		padding: 8px 0;
-	}
-	@container (max-width:446px) {
-		[data-scene='quotes']::before {
-			background-position: center;
-			background-size:
-				auto 100%,
-				cover;
-		}
 	}
 </style>

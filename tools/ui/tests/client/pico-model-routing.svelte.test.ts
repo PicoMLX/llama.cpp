@@ -447,9 +447,10 @@ describe.runIf(IS_PICO_BUILD)('Pico model selection in ROUTER mode', () => {
 		const screen = render(PicoChatScreenHarness);
 
 		await screen.getByRole('button', { name: 'Explore examples' }).click();
-		await screen.getByRole('button', { name: 'Try sample quotes' }).click();
+		await screen.getByRole('button', { name: 'Ask Pico' }).click();
 		const draft = screen.getByRole('textbox', { name: 'Ask about the sample quotes' });
 
+		await expect.element(draft).toBeEnabled();
 		await draft.fill('Which supplier offers the fastest delivery?');
 		await screen.getByRole('button', { exact: true, name: 'Model for the next response' }).click();
 		await page.getByRole('option', { name: /Inkling/ }).click();
