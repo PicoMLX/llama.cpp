@@ -32,7 +32,7 @@ const served: Record<string, BodyInit> = {
 };
 const route = (file: PicoToolFile) => `/v1/conversations/${CHAT}/files/${file.id}/content`;
 
-function shareCall(files: PicoToolFile[]): ResponsesMcpItem {
+function shareCall(files: PicoToolFile[]): Extract<ResponsesMcpItem, { type: 'mcp_call' }> {
 	return {
 		arguments: '{"path":"/workspace/out"}',
 		id: 'mcp_1',
@@ -288,6 +288,27 @@ describe('Files a Pico tool sent', () => {
 		expect(await sent.text()).toBe('original bytes');
 		expect(sent.name).toBe(file.name);
 		await expect.element(screen.getByRole('status')).toHaveTextContent('Document search is off');
+	});
+
+	it.each([true, false])('shows a generated PNG with gallery save status %s', async (saved) => {
+		const image = { ...chart, name: 'image-42.png', saved_to_images: saved };
+		const screen = render(PicoToolFilesHarness, {
+			conversationId: CHAT,
+			items: [
+				{
+					...shareCall([image]),
+					arguments: JSON.stringify({ prompt: 'A red teapot', seed: 42 }),
+					name: 'generate_image',
+					output: JSON.stringify({ attachment: image.name, height: 512, seed: 42, width: 512 })
+				}
+			]
+		});
+
+		await expect.element(screen.getByRole('img', { name: image.name })).toBeVisible();
+		expect(requests).toEqual([{ authorization: 'Bearer test-key', path: route(image) }]);
+		await expect
+			.element(screen.getByText(saved ? 'Saved to My Files → Images' : /Couldn’t save to Images/))
+			.toBeVisible();
 	});
 
 	it('shows pictures and video in the chat with the access key, and downloads other files when asked', async () => {
