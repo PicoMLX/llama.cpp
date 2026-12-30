@@ -177,8 +177,8 @@
 		}
 	}
 
-	// Reselecting the same file creates a new File object. Compare in bounded chunks
-	// only after a failed import, so an edited file never replays an older receipt.
+	// Reselecting the same file creates a new File object.
+	// Compare bounded chunks after a failed import to avoid replaying a receipt for an edited file.
 	async function sameUpload(a: globalThis.File, b: globalThis.File): Promise<boolean> {
 		if (a.name !== b.name || a.size !== b.size) return false;
 
