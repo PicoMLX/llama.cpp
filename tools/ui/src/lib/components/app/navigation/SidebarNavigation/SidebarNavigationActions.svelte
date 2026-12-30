@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { FolderOpen } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { ActionIcon, KeyboardShortcutInfo } from '$lib/components/app';
@@ -38,8 +39,8 @@
 	}: Props = $props();
 
 	// the models manager stays desktop-only: a phone picks its models in the selector
-	const actions = $derived(
-		SIDEBAR_ACTIONS_ITEMS.filter((item) => {
+	const actions = $derived.by(() => {
+		const items = SIDEBAR_ACTIONS_ITEMS.filter((item) => {
 			if (item.activeRouteId === DASHBOARD_ROUTE_ID) {
 				return IS_PICO_BUILD && !footer && serverStore.dashboardAvailable === true;
 			}
@@ -51,8 +52,14 @@
 			}
 
 			return item.action !== SidebarAction.MANAGE_MODELS || !deviceStore.isMobile;
-		})
-	);
+		});
+
+		if (IS_PICO_BUILD && !footer && serverStore.props?.personal_files) {
+			items.push({ action: SidebarAction.FILES, icon: FolderOpen, tooltip: 'My Files' });
+		}
+
+		return items;
+	});
 	let initialized = $state(false);
 	let showIcons = $state(false);
 

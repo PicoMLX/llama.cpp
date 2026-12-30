@@ -290,8 +290,8 @@ describe('Files a Pico tool sent', () => {
 		await expect.element(screen.getByRole('status')).toHaveTextContent('Document search is off');
 	});
 
-	it('shows the PNG attached by generate_image using the saved chat credentials', async () => {
-		const image = { ...chart, name: 'image-42.png' };
+	it.each([true, false])('shows a generated PNG with gallery save status %s', async (saved) => {
+		const image = { ...chart, name: 'image-42.png', saved_to_images: saved };
 		const screen = render(PicoToolFilesHarness, {
 			conversationId: CHAT,
 			items: [
@@ -306,6 +306,9 @@ describe('Files a Pico tool sent', () => {
 
 		await expect.element(screen.getByRole('img', { name: image.name })).toBeVisible();
 		expect(requests).toEqual([{ authorization: 'Bearer test-key', path: route(image) }]);
+		await expect
+			.element(screen.getByText(saved ? 'Saved to My Files → Images' : /Couldn’t save to Images/))
+			.toBeVisible();
 	});
 
 	it('shows pictures and video in the chat with the access key, and downloads other files when asked', async () => {
