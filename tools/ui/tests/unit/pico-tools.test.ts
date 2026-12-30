@@ -21,6 +21,7 @@ import {
 	isPicoMcpUrl,
 	mcpCallErrorText,
 	mcpItemRuns,
+	picoDocumentPreviewPath,
 	picoToolFilePath,
 	picoToolFiles,
 	serializeStoredToolCalls,
@@ -1088,4 +1089,22 @@ describe('Pico tool files', () => {
 			`/v1/conversations/6f1c2a7e-0d4b-4e8f-9a3c-1b2d3e4f5a6b/files/${chart.id}/content`
 		);
 	});
+});
+
+it('requests bounded Office and PDF previews using the conversation file route', () => {
+	const file = {
+		bytes: 1024,
+		id: 'pfile-1',
+		mime_type: 'application/octet-stream',
+		name: 'Plan.DOCX'
+	};
+
+	for (const name of ['Plan.DOCX', 'Budget.xlsx', 'Report.pdf', 'Deck.pptx']) {
+		expect(picoDocumentPreviewPath('a/b', { ...file, name })).toBe(
+			picoToolFilePath('a/b', file.id).replace(/\/content$/, '/preview')
+		);
+	}
+	expect(picoDocumentPreviewPath('a', { ...file, name: 'Report.pdf.html' })).toBeUndefined();
+	expect(picoDocumentPreviewPath('a', { ...file, bytes: 17 << 20 })).toBeUndefined();
+	expect(picoDocumentPreviewPath('', file)).toBeUndefined();
 });

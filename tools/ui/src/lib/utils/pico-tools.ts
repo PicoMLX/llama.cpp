@@ -180,3 +180,12 @@ export function mcpItemRuns(
 
 	return runs;
 }
+
+/** The authenticated preview route returns text only, even for an Office archive. */
+export function picoDocumentPreviewPath(chat: string, file: PicoToolFile): string | undefined {
+	if (!chat || !/\.(?:docx|pptx|xlsx|pdf)$/i.test(file.name) || file.bytes > 16 * 1024 * 1024) {
+		return undefined;
+	}
+
+	return picoToolFilePath(chat, file.id).replace(/\/content$/, '/preview');
+}

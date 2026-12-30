@@ -381,3 +381,33 @@ describe('Files a Pico tool sent', () => {
 		expect(requests.map((request) => request.path)).toEqual([route(chart), route(chart)]);
 	});
 });
+
+it('previews only on request, sends the bearer token and renders untrusted text literally', async () => {
+	const file = picoFile('Report.pdf', 'application/pdf', 1200, '8');
+	const screen = render(PicoToolFilesHarness, {
+		conversationId: CHAT,
+		items: [shareCall([file])]
+	});
+	const toggle = screen.getByRole('button', { name: 'Toggle text preview of Report.pdf' });
+	const preview = screen.getByRole('textbox', { name: 'Text preview of Report.pdf' });
+	const text = '<img src="/unexpected">\nA & B';
+	const send = vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json({ text }));
+
+	expect(send).not.toHaveBeenCalled();
+	await toggle.click();
+	await expect.element(preview).toHaveValue(text);
+	expect((preview.element() as HTMLTextAreaElement).readOnly).toBe(true);
+	expect(document.querySelector('img[src="/unexpected"]')).toBeNull();
+	const [path, options] = send.mock.calls[0];
+
+	expect(path).toBe(route(file).replace('/content', '/preview'));
+	expect(new Headers(options?.headers).get('Authorization')).toBe('Bearer test-key');
+	expect(options?.cache).toBe('no-store');
+	await toggle.click();
+	await expect.element(preview).not.toBeInTheDocument();
+	send.mockResolvedValueOnce(new Response('', { status: 404 }));
+	await toggle.click();
+	await expect
+		.element(preview)
+		.toHaveValue('No text preview available. Download the original to open it.');
+});
