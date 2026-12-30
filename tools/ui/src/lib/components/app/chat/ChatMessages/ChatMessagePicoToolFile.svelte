@@ -1,10 +1,11 @@
 <script lang="ts">
 	import SaveToMyDocuments from '../SaveToMyDocuments.svelte';
-	import { Download, File as FileIcon, RotateCw } from '@lucide/svelte';
+	import { Eye, Download, File as FileIcon, RotateCw } from '@lucide/svelte';
 	import { base } from '$app/paths';
 	import { ActionIcon } from '$lib/components/app';
 	import type { PicoToolFile } from '$lib/types';
 	import { formatFileSize, getAuthHeaders, getFileTypeLabel, picoToolFilePath } from '$lib/utils';
+	import { picoDocumentPreviewPath } from '$lib/utils/pico-tools';
 	import { onDestroy } from 'svelte';
 
 	interface Props {
@@ -74,6 +75,36 @@
 			if (!controller.signal.aborted) status = 'failed';
 
 			return undefined;
+		}
+	}
+
+	const previewPath = $derived(conversationId && picoDocumentPreviewPath(conversationId, file));
+	let preview = $state<{ path: string; text: string }>();
+	let previewing = $state(false);
+
+	async function togglePreview() {
+		const path = previewPath;
+		if (!path || previewing) return;
+		if (preview?.path === path) {
+			preview = undefined;
+			return;
+		}
+
+		previewing = true;
+		try {
+			const response = await fetch(base + path, {
+				headers: getAuthHeaders(),
+				signal: controller.signal,
+				cache: 'no-store'
+			});
+			if (!response.ok) throw new Error();
+			const { text } = await response.json();
+			if (typeof text !== 'string' || !text) throw new Error();
+			preview = { path, text };
+		} catch {
+			preview = { path, text: 'No text preview available. Download the original to open it.' };
+		} finally {
+			previewing = false;
 		}
 	}
 
@@ -166,6 +197,15 @@
 			</div>
 
 			{#if conversationId && kind === 'other' && status !== 'missing'}
+				{#if previewPath}
+					<ActionIcon
+						ariaLabel="Toggle text preview of {file.name}"
+						disabled={previewing}
+						icon={Eye}
+						onclick={togglePreview}
+						tooltip="Text preview"
+					/>
+				{/if}
 				<SaveToMyDocuments {conversationId} fileId={file.id} name={file.name} />
 			{/if}
 
@@ -186,5 +226,17 @@
 				/>
 			{/if}
 		</div>
+		{#if previewing}
+			<p class="mt-2 text-sm text-muted-foreground" role="status">Preparing text preview…</p>
+		{:else if preview && preview.path === previewPath}
+			<div
+				class="mt-2 max-h-80 overflow-auto rounded-lg border p-3"
+				role="region"
+				aria-label="Text preview"
+				tabindex="0"
+			>
+				<pre class="whitespace-pre-wrap break-words font-sans text-sm">{preview.text}</pre>
+			</div>
+		{/if}
 	{/if}
 </div>
