@@ -229,14 +229,12 @@
 		{#if previewing}
 			<p class="mt-2 text-sm text-muted-foreground" role="status">Preparing text preview…</p>
 		{:else if preview && preview.path === previewPath}
-			<div
-				class="mt-2 max-h-80 overflow-auto rounded-lg border p-3"
-				role="region"
-				aria-label="Text preview"
-				tabindex="0"
-			>
-				<pre class="whitespace-pre-wrap break-words font-sans text-sm">{preview.text}</pre>
-			</div>
+			<textarea
+				class="mt-2 h-64 w-full resize-y rounded-lg border bg-background p-3 font-sans text-sm"
+				aria-label="Text preview of {file.name}"
+				readonly
+				value={preview.text}
+			></textarea>
 		{/if}
 	{/if}
 </div>
