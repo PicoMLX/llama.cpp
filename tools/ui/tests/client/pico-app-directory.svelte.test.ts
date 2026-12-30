@@ -40,18 +40,24 @@ describe.runIf(IS_PICO_BUILD)('Pico app directory', () => {
 			model: id,
 			name: id
 		}));
-		const fetcher = vi
-			.spyOn(globalThis, 'fetch')
-			.mockImplementation(async (url) =>
-				String(url).endsWith('/v1/pico/apps')
-					? Response.json({ accounts: true, apps })
-					: Response.json([])
-			);
+		const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
+			String(url).endsWith('/v1/pico/apps')
+				? Response.json({
+						accounts: true,
+						apps,
+						phone_qr:
+							'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+					})
+				: Response.json([])
+		);
 		const screen = render(SettingsChat, { initialSection: 'general' });
 
 		await screen.getByRole('button', { exact: true, name: 'Apps' }).click();
 		const search = screen.getByLabelText('Search apps');
 
+		await expect.element(screen.getByRole('img', { name: 'QR code for Web Chat' })).toBeVisible();
+		await expect.element(screen.getByText(/Sign in with your own key/)).toBeVisible();
+		expect(screen.container.innerHTML).not.toContain(key);
 		await search.fill(' nEW ');
 		await expect.element(screen.getByText('Editor', { exact: true })).not.toBeInTheDocument();
 		await screen.getByRole('button', { name: 'New app' }).click();
@@ -97,6 +103,10 @@ describe.runIf(IS_PICO_BUILD)('Pico app directory', () => {
 		const screen = render(SettingsChat, { initialSection: 'apps' });
 
 		await screen.getByRole('button', { name: 'Try again' }).click();
+		await expect.element(screen.getByLabelText('Search apps')).toBeVisible();
+		await expect
+			.element(screen.getByRole('img', { name: 'QR code for Web Chat' }))
+			.not.toBeInTheDocument();
 		await screen.getByRole('button', { name: 'New app' }).click();
 		await expect.element(screen.getByText('Accounts are off.', { exact: false })).toBeVisible();
 		await expect.element(screen.getByText('No chat model', { exact: false })).toBeVisible();

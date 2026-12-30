@@ -6,18 +6,13 @@ export const examplePrompts = {
 	notes:
 		'Turn these shift notes into a checklist. Lee ordered milk, the side fridge needs a check and Maya will count the till by 6 pm. Flag tasks without an owner.',
 	quotes:
-		'Which espresso machine costs the least in the first year? Include installation and service. Show the math for each quote and cite the supplier and page.',
+		'Compare total first-year costs and delivery times in these fictional quotes for Northstar Coffee. Cite your sources. Before recommending a supplier, ask me to choose when I need the machine delivered. Give me a few options.',
 	sales:
 		'Last Friday we sold 80 drinks at $5 each. This Friday we sold 110 at $4. Chart revenue for both days. Did the discount work?'
 };
 export type ExampleID = keyof typeof examplePrompts;
-export const transferQuestion =
-	'Compare the first-year costs in the attached quotes. Include installation, service and delivery dates. Flag missing details and show where each figure came from.';
-export const priceQuestion = 'How much extra would we pay for faster delivery?';
 export const deadlineQuestion =
-	'We open in three weeks. Which supplier fits our deadline, and what should we confirm first?';
-export const noteQuestion =
-	'Draft a short note to that supplier. Include a subject line and ask for delivery and installation dates before we open in three weeks.';
+	'I need the machine delivered within three weeks. Which supplier would you recommend?';
 const followUps = {
 	maps: 'What if I need ten minutes to set up?',
 	notes: 'Lee checked the fridge. What’s left?',
@@ -55,7 +50,7 @@ const examples: ExampleSpec[] = [
 		icon: Coffee,
 		id: 'quotes',
 		label: 'Northstar Coffee · 3 PDFs',
-		title: 'Who can deliver first?'
+		title: 'Which quote should I choose?'
 	},
 	{ icon: MapIcon, id: 'maps', label: 'Sample trip', title: 'Can I walk to my meeting?' },
 	{

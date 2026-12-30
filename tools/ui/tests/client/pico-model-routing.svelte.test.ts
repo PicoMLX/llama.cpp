@@ -1,6 +1,8 @@
 import '../../src/app.css';
+import { northstarResponse } from '../fixtures/northstar';
 import completedResponse from '../unit/fixtures/open-responses/pico-completed-response.json';
 import PicoChatScreenHarness from './components/PicoChatScreenHarness.svelte';
+import { examplePrompts } from '$lib/components/app/chat/ChatScreen/explore-pico';
 import { HEADERS, IS_PICO_BUILD } from '$lib/constants';
 import {
 	MessageRole,
@@ -140,6 +142,8 @@ beforeEach(async () => {
 			resumeModel: conversationId ? ChatService.getStreamState(conversationId)?.model : undefined,
 			url
 		});
+
+		if (url.pathname.includes('/v1/pico/examples/quotes/')) return northstarResponse(url.pathname);
 
 		if (url.pathname === '/props')
 			return Response.json(
@@ -447,8 +451,10 @@ describe.runIf(IS_PICO_BUILD)('Pico model selection in ROUTER mode', () => {
 		const screen = render(PicoChatScreenHarness);
 
 		await screen.getByRole('button', { name: 'Explore examples' }).click();
-		await screen.getByRole('button', { name: 'Ask Pico' }).click();
-		const draft = screen.getByRole('textbox', { name: 'Ask about the sample quotes' });
+		await screen.getByRole('button', { name: 'Compare quotes' }).click();
+		const draft = screen.getByRole('textbox');
+
+		await expect.element(draft).toHaveValue(examplePrompts.quotes);
 
 		await expect.element(draft).toBeEnabled();
 		await draft.fill('Which supplier offers the fastest delivery?');
