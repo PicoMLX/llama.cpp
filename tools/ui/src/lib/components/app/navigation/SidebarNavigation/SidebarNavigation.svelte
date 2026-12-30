@@ -17,6 +17,7 @@
 		SidebarNavigationActions,
 		SidebarNavigationConversationList
 	} from '$lib/components/app';
+	import DialogPersonalFiles from '$lib/components/app/dialogs/DialogPersonalFiles.svelte';
 	import {
 		IS_PICO_BUILD,
 		ROUTES,
@@ -35,6 +36,7 @@
 	import { DatabaseService } from '$lib/services/database.service';
 	import { RouterService } from '$lib/services/router.service';
 	import { chatStore, conversationsStore, deviceStore, settingsStore, uiStore } from '$lib/stores';
+	import { serverStore } from '$lib/stores/server.svelte';
 	import { buildConversationTree, comparePinnedThenRecent, remToPx } from '$lib/utils';
 	import { circIn } from 'svelte/easing';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -156,6 +158,7 @@
 	});
 
 	let currentChatId = $derived(page.params.id);
+	let filesOpen = $state(false);
 	let searchOpen = $state(false);
 
 	// a phone shows the search page instead of the spotlight overlay
@@ -551,6 +554,10 @@
 				void conversationsStore.openNewChat({ inNewTab: true });
 
 				break;
+			case SidebarAction.FILES:
+				openDialog(() => (filesOpen = true));
+
+				break;
 			case SidebarAction.SEARCH:
 				openSearch();
 
@@ -846,6 +853,12 @@
 />
 
 <DialogSettingsChat bind:open={settingsDialogOpen} initialSection={settingsInitialSection} />
+
+{#if IS_PICO_BUILD && filesOpen && serverStore.props?.personal_files}
+	{#key settingsStore.config.apiKey}
+		<DialogPersonalFiles onClose={() => (filesOpen = false)} />
+	{/key}
+{/if}
 
 <DialogSearch bind:open={searchOpen} onAction={handleSidebarAction} />
 

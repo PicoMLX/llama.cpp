@@ -93,6 +93,7 @@ export type ResponsesMcpItem = ResponsesMcpWireItem & {
 
 /** A file a Pico tool sent, as Pico Server names it in a finished call's `metadata.pico_files`. */
 export interface PicoToolFile {
+	saved_to_images?: boolean;
 	/** `pfile-` and 32 hex digits; the chat's files route serves its bytes. */
 	id: string;
 	name: string;

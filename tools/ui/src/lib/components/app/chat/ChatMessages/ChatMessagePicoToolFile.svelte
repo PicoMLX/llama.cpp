@@ -131,6 +131,14 @@
 			<audio class="w-80 max-w-full" controls src={url}></audio>
 		{/if}
 
+		{#if file.saved_to_images === true}
+			<p class="mt-1 text-xs text-muted-foreground">Saved a copy to My Files / Images</p>
+		{:else if file.saved_to_images === false}
+			<p class="mt-1 text-xs text-destructive" role="status">
+				Could not save to Images. Download this copy before deleting the chat.
+			</p>
+		{/if}
+
 		<div class="mt-1 flex max-w-full flex-wrap items-center gap-1 text-xs text-muted-foreground">
 			<span class="truncate">{file.name}</span>
 
