@@ -456,8 +456,7 @@
 							<p class="font-medium">No images yet</p>
 
 							<p class="max-w-xs text-sm text-muted-foreground">
-								Ask a chat model to draw a picture. Generated images stay here even after you delete
-								the chat.
+								{'Ask a chat model to draw a picture. Generated images stay here even after you delete the chat.'}
 							</p>
 						{:else}
 							<Folder class="size-9 text-muted-foreground" />
