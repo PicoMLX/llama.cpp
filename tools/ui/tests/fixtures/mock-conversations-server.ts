@@ -42,6 +42,7 @@ const ITEM_FIELDS = [
 	'tool_call_id',
 	'tool_cwd',
 	'completion_id',
+	'finish_reason',
 	'request_id',
 	'kept',
 	'timings',

@@ -127,6 +127,28 @@ describe('ServerChatStore records', () => {
 		expect(onError).not.toHaveBeenCalled();
 	});
 
+	it('keeps the finish reason across server reads and clears it on a partial turn', async () => {
+		const { conversation, user } = await chatWithMessage();
+		const assistant = await DatabaseService.createMessageBranch(
+			message(conversation.id, {
+				content: 'Slides',
+				finishReason: 'length',
+				role: MessageRole.ASSISTANT
+			}),
+			user.id
+		);
+		const read = async () =>
+			(await DatabaseService.getConversationMessages(conversation.id)).find(
+				(m) => m.id === assistant.id
+			);
+
+		expect((await read())?.finishReason).toBe('length');
+		await DatabaseService.updateMessage(assistant.id, { finishReason: 'stop' });
+		expect((await read())?.finishReason).toBe('stop');
+		await DatabaseService.updateMessage(assistant.id, { finishReason: undefined });
+		expect((await read())?.finishReason).toBeUndefined();
+	});
+
 	it('maps message fields both ways and keeps tool calls as given', async () => {
 		const { conversation, user } = await chatWithMessage();
 		const toolCalls = [{ function: { arguments: '{}', name: 'search' }, id: 'call-1' }];
