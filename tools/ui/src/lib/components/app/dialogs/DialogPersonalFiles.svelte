@@ -40,6 +40,8 @@
 	let offset = $state(0);
 	let revision = $state(0);
 	let page = $state.raw<PersonalPage>();
+	const emptyGalleryMessage =
+		'Ask a chat model to draw a picture. Generated images stay here even after you delete the chat.';
 	const folderLabels: Record<string, string> = {
 		Documents: 'Uploads and files saved from chats',
 		Downloads: 'Files in your personal Downloads folder',
@@ -456,7 +458,7 @@
 							<p class="font-medium">No images yet</p>
 
 							<p class="max-w-xs text-sm text-muted-foreground">
-								{'Ask a chat model to draw a picture. Generated images stay here even after you delete the chat.'}
+								{emptyGalleryMessage}
 							</p>
 						{:else}
 							<Folder class="size-9 text-muted-foreground" />
