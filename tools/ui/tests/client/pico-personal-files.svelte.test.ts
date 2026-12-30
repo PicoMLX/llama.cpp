@@ -25,6 +25,8 @@ let previous: SettingsConfigType;
 let props: typeof serverStore.props;
 let requests: string[];
 let uploads: FormData[];
+let keys: string[];
+let loseResponse: boolean;
 
 beforeEach(async () => {
 	previous = { ...settingsStore.config };
@@ -33,6 +35,8 @@ beforeEach(async () => {
 	serverStore.props = capabilities;
 	requests = [];
 	uploads = [];
+	keys = [];
+	loseResponse = false;
 	await page.viewport(1120, 800);
 	vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
 		const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -48,6 +52,13 @@ beforeEach(async () => {
 				return new Response(null, { status: 400 });
 
 			uploads.push(init.body);
+			keys.push(new Headers(init.headers).get('Idempotency-Key')!);
+
+			if (loseResponse) {
+				loseResponse = false;
+
+				throw new TypeError('Lost upload response');
+			}
 
 			return Response.json({ name: 'list.txt' });
 		}
@@ -117,6 +128,36 @@ describe.runIf(IS_PICO_BUILD)('Personal files', () => {
 		expect(await (uploads[0].get('file') as File).text()).toBe('testing');
 		await expect.element(page.getByRole('button', { name: 'Download list.txt' })).toBeVisible();
 	});
+
+	it.each(['testing', 'changed'])(
+		'reuses a lost upload receipt only for the same bytes (%s)',
+		async (second) => {
+			render(DialogPersonalFiles, { onClose: vi.fn() });
+			await expect
+				.element(page.getByRole('button', { exact: true, name: 'Documents' }))
+				.toBeVisible();
+			const input = document.querySelector<HTMLInputElement>('[role=dialog] input[type=file]')!;
+			const select = (text: string) => {
+				const data = new DataTransfer();
+
+				data.items.add(new File([text], 'list.txt', { lastModified: 10, type: 'text/plain' }));
+				input.files = data.files;
+				input.dispatchEvent(new Event('change', { bubbles: true }));
+			};
+
+			loseResponse = true;
+			select('testing');
+			await expect.element(page.getByText(/Could not upload/)).toBeVisible();
+			select(second);
+			await expect.element(page.getByText('Saved "list.txt" to Documents.')).toBeVisible();
+			expect(keys).toHaveLength(2);
+			expect(keys[0] === keys[1]).toBe(second === 'testing');
+			await expect.element(page.getByRole('button', { name: 'Download list.txt' })).toBeVisible();
+			select(second);
+			await vi.waitFor(() => expect(keys).toHaveLength(3));
+			expect(keys[2]).not.toBe(keys[1]);
+		}
+	);
 
 	it('opens the gallery on a phone with authenticated images and revokes previews', async () => {
 		await page.viewport(390, 844);

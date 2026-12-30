@@ -23,6 +23,7 @@
 		readPersonalFile
 	} from '$lib/services/personal-files';
 	import { serverStore } from '$lib/stores/server.svelte';
+	import { settingsStore } from '$lib/stores/settings/index.svelte';
 	import { formatFileSize } from '$lib/utils';
 	import { ApiError, apiFetch } from '$lib/utils/api-fetch';
 	import { uuid } from '$lib/utils/uuid';
@@ -47,6 +48,8 @@
 	let message = $state('');
 	let pending = $state(false);
 	let picker = $state<HTMLInputElement>();
+	const account = $derived(settingsStore.config.apiKey?.toString().trim());
+	let receipt: { file: globalThis.File; key: string; account?: string } | undefined;
 	const lifecycle = new AbortController();
 	const extensions: string[] = $derived(serverStore.props?.save_to_my_documents ?? []);
 	const date = new Intl.DateTimeFormat(undefined, {
@@ -140,6 +143,32 @@
 		}
 	}
 
+	// Reselecting the same file creates a new File object. Compare in bounded chunks
+	// only after a failed import, so an edited file never replays an older receipt.
+	async function sameUpload(a: globalThis.File, b: globalThis.File): Promise<boolean> {
+		if (a.name !== b.name || a.size !== b.size) return false;
+
+		const chunk = 1024 * 1024;
+
+		for (let i = 0; i < a.size; i += chunk) {
+			if (lifecycle.signal.aborted) return false;
+
+			const [left, right] = await Promise.all([
+				a.slice(i, i + chunk).arrayBuffer(),
+				b.slice(i, i + chunk).arrayBuffer()
+			]);
+			const bytes = new Uint8Array(right);
+
+			if (
+				left.byteLength !== right.byteLength ||
+				new Uint8Array(left).some((v, j) => v !== bytes[j])
+			)
+				return false;
+		}
+
+		return true;
+	}
+
 	async function upload(picker: HTMLInputElement) {
 		const file = picker.files?.[0];
 
@@ -159,22 +188,33 @@
 			return;
 		}
 
+		const owner = account;
 		const body = new FormData();
 
 		body.append('file', file);
 		pending = true;
 		message = 'Uploading to Documents...';
 		try {
+			const previous = receipt;
+			const retry =
+				previous && previous.account === owner && (await sameUpload(previous.file, file));
+
+			if (lifecycle.signal.aborted || owner !== account) return;
+
+			const key = retry && previous ? previous.key : uuid();
+
+			receipt = { account: owner, file, key };
 			const saved = await apiFetch<{ name: string }>('/v1/pico/documents/import', {
 				authOnly: true,
 				body,
-				headers: { 'Idempotency-Key': uuid() },
+				headers: { 'Idempotency-Key': key },
 				method: 'POST',
 				signal: lifecycle.signal
 			});
 
-			if (lifecycle.signal.aborted) return;
+			if (lifecycle.signal.aborted || owner !== account) return;
 
+			receipt = undefined;
 			navigate(['Documents']);
 			revision++;
 			message = 'Saved "' + saved.name + '" to Documents.';
