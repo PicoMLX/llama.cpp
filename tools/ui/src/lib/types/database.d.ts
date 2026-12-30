@@ -119,6 +119,8 @@ export type DatabaseMessageExtra =
 	| DatabaseMessageExtraLegacyContext;
 
 export interface DatabaseMessage extends AnswerReferences {
+	/** Only a completed assistant turn reports stop. Partial and legacy replies may lack a reason. */
+	finishReason?: string;
 	id: string;
 	convId: string;
 	type: ChatMessageType;

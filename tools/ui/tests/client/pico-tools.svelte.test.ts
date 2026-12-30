@@ -526,6 +526,52 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		}
 	});
 
+	it('replaces an intact example with all three quotes without sending', async () => {
+		vi.mocked(ToolsService.listPicoTools).mockResolvedValue([directions]);
+		await toolsStore.fetchPicoTools();
+		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
+		const screen = render(PicoChatScreenHarness);
+		const input = screen.getByRole('textbox');
+
+		await screen.getByRole('button', { name: 'Can I walk to my meeting?' }).click();
+		await screen.getByRole('button', { name: 'Try in Chat' }).click();
+		await expect.element(input).toHaveValue(examplePrompts.maps);
+		await screen.getByRole('button', { name: 'Which quote should I choose?' }).click();
+		await screen.getByRole('button', { name: 'Compare quotes' }).click();
+		await expect.element(input).toHaveValue(examplePrompts.quotes);
+		expect(responseBodies).toHaveLength(0);
+	});
+
+	it('never exports a stopped deck with two parseable slides', async () => {
+		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
+		const deck = '# Delivery dates\n- Two weeks\n# Next steps\n- Select a suppl';
+		const held = heldStream(
+			TEXT_STREAM.replace('OK, I will not add it.', JSON.stringify(deck).slice(1, -1)),
+			'event: response.completed'
+		);
+
+		streams.push(
+			TEXT_STREAM.replace('OK, I will not add it.', 'When do you need delivery?'),
+			held.stream
+		);
+		const screen = render(PicoChatScreenHarness);
+
+		await screen.getByRole('button', { name: 'Compare quotes' }).click();
+		await expect.element(screen.getByRole('textbox')).toHaveValue(examplePrompts.quotes);
+		await screen.getByRole('button', { exact: true, name: 'Send' }).click();
+		await screen.getByRole('button', { name: 'Create presentation' }).click();
+		try {
+			await expect.element(screen.getByText(/Select a suppl/)).toBeVisible();
+			await chatStore.stopGeneration();
+			await expect
+				.element(screen.getByRole('button', { name: 'View presentation' }))
+				.not.toBeInTheDocument();
+			await expect.element(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
+		} finally {
+			held.release();
+		}
+	});
+
 	it('keeps delivery and presentation actions after browser and server tool calls', async () => {
 		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
 		streams.push(
