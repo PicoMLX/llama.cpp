@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { Music, Video, X } from '@lucide/svelte';
+	import { FileText, Music, Video, X } from '@lucide/svelte';
 	import { ActionIcon } from '$lib/components/app';
 	import { ICON_CLASS_DEFAULT } from '$lib/constants';
-	import { AttachmentType } from '$lib/enums';
 	import {
 		formatFileSize,
 		getFileTypeLabel,
@@ -43,7 +42,6 @@
 	let isPdf = $derived(isPdfFile(attachment, uploadedFile));
 	let isAudio = $derived(isAudioFile(attachment, uploadedFile));
 	let isVideo = $derived(isVideoFile(attachment, uploadedFile));
-	let isPdfWithContent = $derived(isPdf && !!textContent);
 
 	let isText = $derived(isTextFile(attachment, uploadedFile));
 	let isTextWithContent = $derived(isText && !!textContent);
@@ -64,16 +62,6 @@
 		}
 
 		return getFileTypeLabel(name);
-	});
-
-	let pdfProcessingMode = $derived.by(() => {
-		if (attachment?.type === AttachmentType.PDF) {
-			const pdfAttachment = attachment as DatabaseMessageExtraPdfFile;
-
-			return pdfAttachment.processedAsImages ? 'Sent as Image' : 'Sent as Text';
-		}
-
-		return null;
 	});
 </script>
 
@@ -125,7 +113,34 @@
 	{/if}
 {/snippet}
 
-{#if isTextWithContent || isPdfWithContent}
+{#if isPdf}
+	<div class="group relative {className}">
+		<button
+			aria-label={`Preview ${name}`}
+			class={[
+				'flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-2 text-left hover:bg-muted focus-visible:ring-2',
+				!readonly && 'pr-9'
+			]}
+			{onclick}
+			title={name}
+			type="button"
+		>
+			<FileText aria-hidden="true" class="size-6 shrink-0 text-red-600 dark:text-red-400" />
+
+			<span class="flex flex-col gap-0.5">
+				<span class="max-w-36 truncate text-sm font-medium text-foreground"
+					>{name.replace(/\.pdf$/i, '')}</span
+				>
+
+				{@render info(size ? `PDF · ${formatFileSize(size)}` : 'PDF')}
+			</span>
+		</button>
+
+		{#if !readonly}
+			{@render removeButton()}
+		{/if}
+	</div>
+{:else if isTextWithContent}
 	<button
 		aria-label={readonly ? `Preview ${name}` : undefined}
 		class="rounded-lg border border-border bg-muted p-3 {className} cursor-pointer {readonly
@@ -144,7 +159,7 @@
 					<div class="flex min-w-0 flex-1 flex-col items-start text-left">
 						<span class="w-full truncate text-sm font-medium text-foreground">{name}</span>
 
-						{@render info(pdfProcessingMode || (size ? formatFileSize(size) : undefined))}
+						{@render info(size ? formatFileSize(size) : undefined)}
 
 						{#if textContent}
 							{@render textPreview(textContent)}
@@ -177,7 +192,7 @@
 				{name}
 			</span>
 
-			{@render info(pdfProcessingMode || (size ? formatFileSize(size) : undefined))}
+			{@render info(size ? formatFileSize(size) : undefined)}
 		</div>
 
 		{#if !readonly}

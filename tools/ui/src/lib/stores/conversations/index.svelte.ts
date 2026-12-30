@@ -70,8 +70,6 @@ class ConversationsStore implements ConversationsPreferencesHost {
 
 	/** Whether the store has been initialized */
 	isInitialized = $state(false);
-	// The persistent chat layout mounts before the new-chat page resets its messages.
-	newChatPageReady = $state(false);
 
 	/** A storage reload replaces activeMessages too. Only an explicit New chat
 	 * starts a fresh welcome session in an already empty tab. */
