@@ -82,8 +82,15 @@
 			quietMode(exampleScope) &&
 			!explore?.hasOpenSettings()
 	);
-	let loadingQuotes = $state<AbortController>();
-	onDestroy(() => loadingQuotes?.abort());
+	let loadingQuotes = $state.raw<{ controller: AbortController; current: () => boolean }>();
+	// Navigating to a new chat can reuse this layout while the old fetch is still pending.
+	$effect(() => {
+		if (loadingQuotes && !loadingQuotes.current()) {
+			loadingQuotes.controller.abort();
+			loadingQuotes = undefined;
+		}
+	});
+	onDestroy(() => loadingQuotes?.controller.abort());
 	const canCompare = $derived(
 		showExplore &&
 			!hasPropsError &&
@@ -97,6 +104,7 @@
 		if (!canCompare || loadingQuotes) return;
 
 		const scope = exampleScope;
+		const conversationId = conversationsStore.activeConversation?.id;
 		const messages = conversationsStore.activeMessages;
 		const revision = conversationsStore.newChatRevision;
 		const form = chatScreenForm;
@@ -104,6 +112,7 @@
 			scope === exampleScope &&
 			canCompare &&
 			form === chatScreenForm &&
+			conversationId === conversationsStore.activeConversation?.id &&
 			messages === conversationsStore.activeMessages &&
 			revision === conversationsStore.newChatRevision;
 
@@ -115,7 +124,7 @@
 
 		const request = new AbortController();
 
-		loadingQuotes = request;
+		loadingQuotes = { controller: request, current };
 		try {
 			const quotes = await sampleQuotes(request.signal);
 
@@ -132,7 +141,7 @@
 			if (!request.signal.aborted && current())
 				toast.error('Couldn’t load all three sample quotes. Please try again.');
 		} finally {
-			loadingQuotes = undefined;
+			if (loadingQuotes?.controller === request) loadingQuotes = undefined;
 		}
 	}
 

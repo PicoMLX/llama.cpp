@@ -40,18 +40,16 @@ describe.runIf(IS_PICO_BUILD)('Pico app directory', () => {
 			model: id,
 			name: id
 		}));
-		const fetcher = vi
-			.spyOn(globalThis, 'fetch')
-			.mockImplementation(async (url) =>
-				String(url).endsWith('/v1/pico/apps')
-					? Response.json({
-							accounts: true,
-							apps,
-							phone_qr:
-								'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
-						})
-					: Response.json([])
-			);
+		const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
+			String(url).endsWith('/v1/pico/apps')
+				? Response.json({
+						accounts: true,
+						apps,
+						phone_qr:
+							'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+					})
+				: Response.json([])
+		);
 		const screen = render(SettingsChat, { initialSection: 'general' });
 
 		await screen.getByRole('button', { exact: true, name: 'Apps' }).click();

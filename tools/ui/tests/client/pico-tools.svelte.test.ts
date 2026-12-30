@@ -481,6 +481,77 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		}
 	});
 
+	it('cancels pending quotes on a new chat without clearing the replacement request', async () => {
+		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
+		const fetchMock = vi.mocked(globalThis.fetch);
+		const fetcher = fetchMock.getMockImplementation()!;
+		const pending: { signal: AbortSignal; release: () => void }[] = [];
+
+		fetchMock.mockImplementation(async (input, init) => {
+			if (String(input).endsWith('/Marlow.pdf')) {
+				await new Promise<void>((release) => pending.push({ release, signal: init!.signal! }));
+				init!.signal!.throwIfAborted();
+			}
+
+			return fetcher(input, init);
+		});
+		try {
+			const screen = render(PicoChatScreenHarness);
+			const compare = screen.getByRole('button', { name: 'Compare quotes' });
+
+			await compare.click();
+			await expect.poll(() => pending.length).toBe(1);
+			conversationsStore.newChatRevision++;
+			conversationsStore.clearActiveConversation();
+			await screen.getByRole('button', { name: 'Explore examples' }).click();
+			await expect.element(compare).toBeVisible();
+			expect(pending[0].signal.aborted).toBe(true);
+			await compare.click();
+			await expect.poll(() => pending.length).toBe(2);
+			// The first fetch ignored its abort signal and settles after the second starts.
+			pending[0].release();
+			await vi.waitFor(() =>
+				expect(
+					fetchMock.mock.settledResults.filter((result) => result.type === 'incomplete')
+				).toHaveLength(1)
+			);
+			await expect.element(screen.getByRole('textbox')).toHaveValue('');
+			await expect.element(screen.getByText('Loading three sample quotes…')).toBeVisible();
+			expect(pending[1].signal.aborted).toBe(false);
+			pending[1].release();
+			await expect.element(screen.getByRole('textbox')).toHaveValue(examplePrompts.quotes);
+		} finally {
+			for (const request of pending) request.release();
+			fetchMock.mockImplementation(fetcher);
+		}
+	});
+
+	it('keeps delivery and presentation actions after browser and server tool calls', async () => {
+		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
+		streams.push(
+			CLOCK_STREAM,
+			TEXT_STREAM.replace('OK, I will not add it.', 'When do you need delivery?'),
+			callStream.replaceAll('It is 12 C and cloudy.', 'Cielo offers delivery in two weeks.'),
+			CLOCK_STREAM,
+			TEXT_STREAM.replace(
+				'OK, I will not add it.',
+				JSON.stringify('# Delivery dates\n- Two weeks\n# Next steps\n- Select a supplier').slice(
+					1,
+					-1
+				)
+			)
+		);
+		const screen = render(PicoChatScreenHarness);
+
+		await screen.getByRole('button', { name: 'Compare quotes' }).click();
+		await expect.element(screen.getByRole('textbox')).toHaveValue(examplePrompts.quotes);
+		await screen.getByRole('button', { exact: true, name: 'Send' }).click();
+		await screen.getByRole('button', { name: 'Within three weeks' }).click();
+		await screen.getByRole('button', { name: 'Create presentation' }).click();
+		await screen.getByRole('button', { name: 'View presentation' }).click();
+		await expect.element(screen.getByRole('dialog', { name: 'Delivery dates' })).toBeVisible();
+	});
+
 	it('leaves the regular composer untouched if a quote fails to load', async () => {
 		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
 		const prior = globalThis.fetch;

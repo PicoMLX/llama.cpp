@@ -7,6 +7,11 @@
 	import { AttachmentType, MessageRole } from '$lib/enums';
 	import { chatStore, conversationsStore } from '$lib/stores';
 	import type { DatabaseMessageExtra } from '$lib/types';
+	import {
+		isMcpCallRunning,
+		splitStoredToolCalls,
+		unansweredApprovalRequests
+	} from '$lib/utils/pico-tools';
 
 	let { choose, custom }: { choose: (text: string) => void; custom: () => void } = $props();
 	const choices = [
@@ -22,7 +27,9 @@
 	const turns = $derived(conversationsStore.activeMessages);
 	const first = $derived(turns.find((m) => m.role === MessageRole.USER));
 	const last = $derived(turns.at(-1));
-	const question = $derived(turns.at(-2)?.content);
+	// A browser tool inserts extra turns. Server MCP calls stay on the final answer.
+	const question = $derived(turns.findLast((m) => m.role === MessageRole.USER)?.content);
+	const tools = $derived(splitStoredToolCalls(last?.toolCalls));
 	const isExample = $derived(
 		first?.role === MessageRole.USER &&
 			first.content === examplePrompts.quotes &&
@@ -38,7 +45,9 @@
 		isExample &&
 			last?.role === MessageRole.ASSISTANT &&
 			last.content.trim() &&
-			!last.toolCalls &&
+			!tools.toolCalls.length &&
+			!unansweredApprovalRequests(tools.mcpItems).length &&
+			!tools.mcpItems.some((item) => item.type === 'mcp_call' && isMcpCallRunning(item)) &&
 			!chatStore.getResponseError(last.convId)
 	);
 	const firstAnswer = $derived(
