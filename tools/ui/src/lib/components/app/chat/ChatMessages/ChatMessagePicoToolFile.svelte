@@ -244,7 +244,7 @@
 		</div>
 
 		{#if previewing}
-			<p class="mt-2 text-sm text-muted-foreground" role="status">Preparing text preview…</p>
+			<p class="mt-2 text-sm text-muted-foreground" role="status">Preparing text preview...</p>
 		{:else if preview && preview.path === previewPath}
 			<textarea
 				aria-label="Text preview of {file.name}"

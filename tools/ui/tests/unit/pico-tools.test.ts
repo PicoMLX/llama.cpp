@@ -1091,7 +1091,7 @@ describe('Pico tool files', () => {
 	});
 });
 
-it('requests bounded Office and PDF previews on the file’s own conversation route', () => {
+it('requests bounded Office and PDF previews using the conversation file route', () => {
 	const file = {
 		bytes: 1024,
 		id: 'pfile-1',
