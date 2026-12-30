@@ -1093,11 +1093,12 @@ describe('Pico tool files', () => {
 
 it('requests bounded Office and PDF previews on the file’s own conversation route', () => {
 	const file = {
-		name: 'Plan.DOCX',
+		bytes: 1024,
 		id: 'pfile-1',
 		mime_type: 'application/octet-stream',
-		bytes: 1024
+		name: 'Plan.DOCX'
 	};
+
 	for (const name of ['Plan.DOCX', 'Budget.xlsx', 'Report.pdf', 'Deck.pptx']) {
 		expect(picoDocumentPreviewPath('a/b', { ...file, name })).toBe(
 			picoToolFilePath('a/b', file.id).replace(/\/content$/, '/preview')

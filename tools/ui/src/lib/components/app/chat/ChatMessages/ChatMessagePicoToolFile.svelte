@@ -1,6 +1,6 @@
 <script lang="ts">
 	import SaveToMyDocuments from '../SaveToMyDocuments.svelte';
-	import { Eye, Download, File as FileIcon, RotateCw } from '@lucide/svelte';
+	import { Download, Eye, File as FileIcon, RotateCw } from '@lucide/svelte';
 	import { base } from '$app/paths';
 	import { ActionIcon } from '$lib/components/app';
 	import type { PicoToolFile } from '$lib/types';
@@ -84,22 +84,29 @@
 
 	async function togglePreview() {
 		const path = previewPath;
+
 		if (!path || previewing) return;
+
 		if (preview?.path === path) {
 			preview = undefined;
+
 			return;
 		}
 
 		previewing = true;
 		try {
 			const response = await fetch(base + path, {
+				cache: 'no-store',
 				headers: getAuthHeaders(),
-				signal: controller.signal,
-				cache: 'no-store'
+				signal: controller.signal
 			});
+
 			if (!response.ok) throw new Error();
+
 			const { text } = await response.json();
+
 			if (typeof text !== 'string' || !text) throw new Error();
+
 			preview = { path, text };
 		} catch {
 			preview = { path, text: 'No text preview available. Download the original to open it.' };
@@ -206,6 +213,7 @@
 						tooltip="Text preview"
 					/>
 				{/if}
+
 				<SaveToMyDocuments {conversationId} fileId={file.id} name={file.name} />
 			{/if}
 
@@ -226,12 +234,13 @@
 				/>
 			{/if}
 		</div>
+
 		{#if previewing}
 			<p class="mt-2 text-sm text-muted-foreground" role="status">Preparing text preview…</p>
 		{:else if preview && preview.path === previewPath}
 			<textarea
-				class="mt-2 h-64 w-full resize-y rounded-lg border bg-background p-3 font-sans text-sm"
 				aria-label="Text preview of {file.name}"
+				class="mt-2 h-64 w-full resize-y rounded-lg border bg-background p-3 font-sans text-sm"
 				readonly
 				value={preview.text}
 			></textarea>
