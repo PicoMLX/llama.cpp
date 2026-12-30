@@ -1,8 +1,10 @@
 <script lang="ts">
 	import type { ExampleID } from './explore-pico';
+	import QuoteExample from './QuoteExample.svelte';
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { ChatForm } from '$lib/components/app';
+	import { IS_PICO_BUILD } from '$lib/constants';
 	import { useDraftMessages } from '$lib/hooks/use-draft-messages.svelte';
 	import { deviceStore } from '$lib/stores';
 	import { mcpResourceStore } from '$lib/stores/mcp/resources.svelte';
@@ -80,6 +82,13 @@
 		onFileUpload?.(files);
 	}
 
+	function chooseAnswer(answer: string) {
+		if (!canTransfer() || disabled || isLoading) return;
+
+		message = answer;
+		void handleSubmit();
+	}
+
 	async function handleSubmit() {
 		if ((!message.trim() && uploadedFiles.length === 0) || disabled || hasLoadingAttachments)
 			return;
@@ -87,7 +96,14 @@
 		if (!chatFormRef?.checkModelSelected()) return;
 
 		const example =
-			lastExample?.after === message && canTransfer(false) ? lastExample.id : undefined;
+			lastExample?.after === message &&
+			(canTransfer(false) ||
+				(lastExample.id === 'quotes' &&
+					uploadedFiles.length === 3 &&
+					uploadedFiles.every((file) => file.id.startsWith('northstar-')) &&
+					!mcpResourceStore.hasAttachments))
+				? lastExample.id
+				: undefined;
 
 		lastExample = undefined;
 		const messageToSend = message.trim();
@@ -222,6 +238,10 @@
 </script>
 
 <div bind:this={formWrapperEl} class="chat-screen-form-wrapper">
+	{#if IS_PICO_BUILD && !disabled && !isLoading && canTransfer()}
+		<QuoteExample choose={chooseAnswer} custom={() => chatFormRef?.focusEnd()} />
+	{/if}
+
 	{#if followUp && !disabled && canTransfer()}
 		<button
 			class="pointer-events-auto mb-2 rounded-full border bg-background px-4 py-2 text-left text-sm shadow-sm hover:bg-muted"

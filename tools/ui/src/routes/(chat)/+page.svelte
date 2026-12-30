@@ -76,7 +76,6 @@
 
 	onDestroy(() => {
 		disposed = true;
-		conversationsStore.newChatPageReady = false;
 	});
 
 	onMount(async () => {
@@ -87,7 +86,6 @@
 		if (disposed) return;
 
 		conversationsStore.clearActiveConversation();
-		conversationsStore.newChatPageReady = true;
 
 		await modelsStore.fetch();
 

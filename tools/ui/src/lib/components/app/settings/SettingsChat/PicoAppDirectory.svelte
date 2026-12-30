@@ -18,6 +18,7 @@
 	interface Directory {
 		accounts: boolean;
 		apps: Guide[];
+		phone_qr?: string;
 	}
 
 	let directory = $state.raw<Directory>();
@@ -98,6 +99,26 @@
 				Use Pico models in your apps or connect their tools to Pico.
 			</p>
 		</div>
+
+		{#if directory.phone_qr}
+			<div class="flex items-center gap-3 rounded-xl border p-3">
+				<img
+					alt="QR code for Web Chat"
+					class="size-24 shrink-0 rounded-md bg-white"
+					height="96"
+					src={'data:image/png;base64,' + directory.phone_qr}
+					width="96"
+				/>
+
+				<div class="min-w-0 text-sm">
+					<h3 class="font-medium">Open Pico on your phone</h3>
+
+					<p class="text-muted-foreground">
+						Scan on the same network.{directory.accounts ? ' Sign in with your own key.' : ''}
+					</p>
+				</div>
+			</div>
+		{/if}
 
 		<Input bind:value={query} aria-label="Search apps" placeholder="Search apps" type="search" />
 
