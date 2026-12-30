@@ -139,7 +139,8 @@ export interface AgenticFlowCallbacks {
 		reasoningContent: string | undefined,
 		timings: ChatMessageTimings | undefined,
 		toolCalls: ApiChatCompletionToolCall[] | undefined,
-		mcpItems?: ResponsesMcpItem[]
+		mcpItems?: ResponsesMcpItem[],
+		finishReason?: string
 	) => Promise<void>;
 	/** Rewrite the current assistant turn's stored tool calls, e.g. after an approval decision */
 	updateTurnToolCalls?: (

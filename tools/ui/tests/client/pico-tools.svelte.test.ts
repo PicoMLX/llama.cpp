@@ -1,5 +1,6 @@
 import '../../src/app.css';
 import { MockConversationsServer } from '../fixtures/mock-conversations-server';
+import { northstarResponse } from '../fixtures/northstar';
 import approvalStream from '../unit/fixtures/open-responses/openai-mcp-approval.sse?raw';
 import approvedCallStream from '../unit/fixtures/open-responses/openai-mcp-approved-call.sse?raw';
 import callStream from '../unit/fixtures/open-responses/openai-mcp-call.sse?raw';
@@ -7,9 +8,8 @@ import PicoChatScreenHarness from './components/PicoChatScreenHarness.svelte';
 import { goto } from '$app/navigation';
 import { ChatMessageActionCardPermissionRequest } from '$lib/components/app';
 import {
+	deadlineQuestion,
 	examplePrompts,
-	priceQuestion,
-	transferQuestion,
 	visibilityKey
 } from '$lib/components/app/chat/ChatScreen/explore-pico';
 import { quietMode, setQuietMode } from '$lib/components/app/chat/ChatScreen/quiet-mode';
@@ -36,7 +36,7 @@ import { permissionsStore } from '$lib/stores/permissions.svelte';
 import { serverStore } from '$lib/stores/server.svelte';
 import { settingsStore } from '$lib/stores/settings/index.svelte';
 import { toolsStore } from '$lib/stores/tools.svelte';
-import type { ApiLlamaCppServerProps, PicoToolInfo } from '$lib/types';
+import type { ApiLlamaCppServerProps, DatabaseMessageExtra, PicoToolInfo } from '$lib/types';
 import JSZip from 'jszip';
 import { toast } from 'svelte-sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -207,22 +207,7 @@ beforeEach(async () => {
 			return conversations.fetch(input, init);
 		}
 
-		if (url.pathname.endsWith('/v1/pico/examples/quotes/search')) {
-			return Response.json([
-				{
-					page: 1,
-					supplier: 'Arbor',
-					text: 'Example Arbor $7,500 $450 $500 Delivery in four weeks'
-				},
-				{ page: 1, supplier: 'Cielo', text: '$7,900 $420 $600 Delivery in two weeks' },
-				{ page: 2, supplier: 'Marlow', text: 'Coverage $500' },
-				{
-					page: 1,
-					supplier: 'Marlow',
-					text: '$8,200 $500 The delivery date has yet to be confirmed'
-				}
-			]);
-		}
+		if (url.pathname.includes('/v1/pico/examples/quotes/')) return northstarResponse(url.pathname);
 
 		if (url.pathname.endsWith('/v1/responses')) {
 			const headers = new Headers(init?.headers);
@@ -445,7 +430,7 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		await expect.element(screen.getByText(/Your draft is safe/)).toBeVisible();
 		expect(responseBodies).toHaveLength(0);
 	});
-	it('opens the setup example once and leaves the delivery question for the user to send', async () => {
+	it('ignores old example links and attaches quotes only after a welcome click', async () => {
 		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
 		const original = window.location.href;
 		const url = new URL(original);
@@ -454,50 +439,200 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		window.history.replaceState(window.history.state, '', url);
 		try {
 			const screen = render(PicoChatScreenHarness, { mountPage: true });
-			const draft = screen.getByRole('textbox', { name: 'Ask about the sample quotes' });
+			const draft = screen.getByRole('textbox');
+			const compare = screen.getByRole('button', { name: 'Compare quotes' });
 
-			await expect.element(draft).toHaveValue('Which supplier can deliver first?');
+			await expect.element(compare).toBeVisible();
+			await expect.element(screen.getByText('Example', { exact: true })).toBeVisible();
+			await expect.element(draft).toHaveValue('');
+			expect(
+				vi
+					.mocked(globalThis.fetch)
+					.mock.calls.some(([url]) => String(url).includes('/examples/quotes/'))
+			).toBe(false);
+			await compare.click();
+			await expect.element(draft).toHaveValue(examplePrompts.quotes);
+			await expect
+				.element(screen.getByRole('button', { name: 'Preview Northstar-Arbor.pdf' }))
+				.toBeVisible();
+			await expect.element(screen.getByText(/Example Arbor/)).not.toBeInTheDocument();
 			expect(responseBodies).toHaveLength(0);
-			expect(new URL(window.location.href).searchParams.has('example')).toBe(false);
 			await screen.getByRole('button', { exact: true, name: 'Send' }).click();
 			await expect.element(screen.getByText('OK, I will not add it.')).toBeVisible();
-			expect(responseBodies[0].store).toBe(false);
-			await screen.getByRole('button', { exact: true, name: 'Close' }).click();
-			await expect.element(draft).not.toBeInTheDocument();
+
+			await expect
+				.element(screen.getByRole('button', { name: 'Within two weeks' }))
+				.not.toBeInTheDocument();
+			expect(conversationsStore.activeConversation).not.toBeNull();
+			expect(responseBodies[0].tools).toContainEqual(
+				expect.objectContaining({ allowed_tools: expect.arrayContaining(['weather_current']) })
+			);
+			expect(JSON.stringify(responseBodies[0].input)).toContain('Example Arbor');
+			expect(JSON.stringify(responseBodies[0].input)).toContain('Coverage $500');
+			const first = conversationsStore.activeMessages.find((m) => m.role === 'user');
+
+			expect(first?.extra?.map((x: DatabaseMessageExtra) => ('name' in x ? x.name : ''))).toEqual([
+				'Northstar-Arbor.pdf',
+				'Northstar-Cielo.pdf',
+				'Northstar-Marlow.pdf'
+			]);
 		} finally {
 			window.history.replaceState(window.history.state, '', original);
 		}
 	});
 
-	it('keeps sample questions and sources isolated from the real draft and ordinary tools', async () => {
+	it('cancels pending quotes on a new chat without clearing the replacement request', async () => {
+		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
+		const fetchMock = vi.mocked(globalThis.fetch);
+		const fetcher = fetchMock.getMockImplementation()!;
+		const pending: { signal: AbortSignal; release: () => void }[] = [];
+
+		fetchMock.mockImplementation(async (input, init) => {
+			if (String(input).endsWith('/Marlow.pdf')) {
+				await new Promise<void>((release) => pending.push({ release, signal: init!.signal! }));
+				init!.signal!.throwIfAborted();
+			}
+
+			return fetcher(input, init);
+		});
+		try {
+			const screen = render(PicoChatScreenHarness);
+			const compare = screen.getByRole('button', { name: 'Compare quotes' });
+
+			await compare.click();
+			await expect.poll(() => pending.length).toBe(1);
+			conversationsStore.newChatRevision++;
+			conversationsStore.clearActiveConversation();
+			await screen.getByRole('button', { name: 'Explore examples' }).click();
+			await expect.element(compare).toBeVisible();
+			expect(pending[0].signal.aborted).toBe(true);
+			await compare.click();
+			await expect.poll(() => pending.length).toBe(2);
+			// The first fetch ignored its abort signal and settles after the second starts.
+			pending[0].release();
+			await vi.waitFor(() =>
+				expect(
+					fetchMock.mock.settledResults.filter((result) => result.type === 'incomplete')
+				).toHaveLength(1)
+			);
+			await expect.element(screen.getByRole('textbox')).toHaveValue('');
+			await expect.element(screen.getByText('Loading three sample quotes…')).toBeVisible();
+			expect(pending[1].signal.aborted).toBe(false);
+			pending[1].release();
+			await expect.element(screen.getByRole('textbox')).toHaveValue(examplePrompts.quotes);
+		} finally {
+			for (const request of pending) request.release();
+			fetchMock.mockImplementation(fetcher);
+		}
+	});
+
+	it('replaces an intact example with all three quotes without sending', async () => {
+		vi.mocked(ToolsService.listPicoTools).mockResolvedValue([directions]);
+		await toolsStore.fetchPicoTools();
+		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
+		const screen = render(PicoChatScreenHarness);
+		const input = screen.getByRole('textbox');
+
+		await screen.getByRole('button', { name: 'Can I walk to my meeting?' }).click();
+		await screen.getByRole('button', { name: 'Try in Chat' }).click();
+		await expect.element(input).toHaveValue(examplePrompts.maps);
+		await screen.getByRole('button', { name: 'Which quote should I choose?' }).click();
+		await screen.getByRole('button', { name: 'Compare quotes' }).click();
+		await expect.element(input).toHaveValue(examplePrompts.quotes);
+		expect(responseBodies).toHaveLength(0);
+	});
+
+	it('never exports a stopped deck with two parseable slides', async () => {
+		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
+		const deck = '# Delivery dates\n- Two weeks\n# Next steps\n- Select a suppl';
+		const held = heldStream(
+			TEXT_STREAM.replace('OK, I will not add it.', JSON.stringify(deck).slice(1, -1)),
+			'event: response.completed'
+		);
+
+		streams.push(
+			TEXT_STREAM.replace('OK, I will not add it.', 'When do you need delivery?'),
+			held.stream
+		);
+		const screen = render(PicoChatScreenHarness);
+
+		await screen.getByRole('button', { name: 'Compare quotes' }).click();
+		await expect.element(screen.getByRole('textbox')).toHaveValue(examplePrompts.quotes);
+		await screen.getByRole('button', { exact: true, name: 'Send' }).click();
+		await screen.getByRole('button', { name: 'Create presentation' }).click();
+		try {
+			await expect.element(screen.getByText(/Select a suppl/)).toBeVisible();
+			await chatStore.stopGeneration();
+			await expect
+				.element(screen.getByRole('button', { name: 'View presentation' }))
+				.not.toBeInTheDocument();
+			await expect.element(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
+		} finally {
+			held.release();
+		}
+	});
+
+	it('keeps delivery and presentation actions after browser and server tool calls', async () => {
+		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
+		streams.push(
+			CLOCK_STREAM,
+			TEXT_STREAM.replace('OK, I will not add it.', 'When do you need delivery?'),
+			callStream.replaceAll('It is 12 C and cloudy.', 'Cielo offers delivery in two weeks.'),
+			CLOCK_STREAM,
+			TEXT_STREAM.replace(
+				'OK, I will not add it.',
+				JSON.stringify('# Delivery dates\n- Two weeks\n# Next steps\n- Select a supplier').slice(
+					1,
+					-1
+				)
+			)
+		);
+		const screen = render(PicoChatScreenHarness);
+
+		await screen.getByRole('button', { name: 'Compare quotes' }).click();
+		await expect.element(screen.getByRole('textbox')).toHaveValue(examplePrompts.quotes);
+		await screen.getByRole('button', { exact: true, name: 'Send' }).click();
+		await screen.getByRole('button', { name: 'Within three weeks' }).click();
+		await screen.getByRole('button', { name: 'Create presentation' }).click();
+		await screen.getByRole('button', { name: 'View presentation' }).click();
+		await expect.element(screen.getByRole('dialog', { name: 'Delivery dates' })).toBeVisible();
+	});
+
+	it('leaves the regular composer untouched if a quote fails to load', async () => {
+		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
+		const prior = globalThis.fetch;
+		const failure = vi.spyOn(toast, 'error').mockImplementation(() => 0);
+		const fetcher = vi.mocked(prior).getMockImplementation()!;
+
+		vi.mocked(prior).mockImplementation(async (input, init) =>
+			String(input).endsWith('/Marlow.pdf')
+				? new Response(null, { status: 503 })
+				: fetcher(input, init)
+		);
+		const screen = render(PicoChatScreenHarness);
+
+		await screen.getByRole('button', { name: 'Compare quotes' }).click();
+		await expect.poll(() => failure.mock.calls.length).toBeGreaterThan(0);
+		await expect.element(screen.getByRole('textbox')).toHaveValue('');
+		expect(responseBodies).toHaveLength(0);
+		vi.mocked(prior).mockImplementation(fetcher);
+		await send(screen, 'Can we talk about something else?');
+		await expect.element(screen.getByText('OK, I will not add it.')).toBeVisible();
+		expect(JSON.stringify(responseBodies[0].input)).not.toContain('Example Arbor');
+	});
+
+	it('never replaces a personal draft with the sample PDFs', async () => {
 		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
 		const screen = render(PicoChatScreenHarness);
 
 		await screen.getByRole('textbox').fill('Private message');
 		await screen.getByRole('button', { name: 'Explore examples' }).click();
-		await screen.getByRole('button', { name: 'Ask Pico' }).click();
-		const draft = screen.getByRole('textbox', { name: 'Ask about the sample quotes' });
-
-		await expect.element(screen.getByText('Which supplier can deliver first?')).toBeVisible();
-		await expect.element(draft).toHaveValue('');
-		await screen.getByText('Marlow.pdf').click();
-		await expect.element(screen.getByRole('button', { name: 'Download Marlow PDF' })).toBeVisible();
-		await expect.element(screen.getByText('OK, I will not add it.')).toBeVisible();
-		expect(responseBodies).toHaveLength(1);
-		expect(responseBodies[0].tools).toEqual([expect.objectContaining({ allowed_tools: [] })]);
-		expect(JSON.stringify(responseBodies[0].input)).toContain('Example Arbor');
-		expect(JSON.stringify(responseBodies[0].input)).not.toContain('Private message');
-		expect(responseBodies[0].store).toBe(false);
-		expect(responseBodies[0].reasoning).toEqual({ effort: 'none' });
-		expect(JSON.stringify(responseBodies[0].input)).toContain('$9,200');
-		await expect.element(screen.getByText(/Marlow pp. 1–2/)).toBeVisible();
-		expect(conversationsStore.activeConversation).toBeNull();
-		await screen.getByRole('button', { name: 'Use my files' }).click();
-		await expect.element(screen.getByText(/Close this example/)).toBeVisible();
-		await screen.getByRole('button', { exact: true, name: 'Close' }).click();
+		await screen.getByRole('button', { name: 'Compare quotes' }).click();
+		await expect.element(screen.getByText(/Your draft is safe/)).toBeVisible();
 		await expect.element(screen.getByRole('textbox')).toHaveValue('Private message');
+		expect(responseBodies).toHaveLength(0);
 	});
-	it('sends suggested follow-ups directly and transfers only a reusable question', async () => {
+	it('uses normal chat for a delivery choice and exports the actual generated slides', async () => {
 		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
 		streams.push(
 			...[
@@ -510,24 +645,24 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		);
 		const screen = render(PicoChatScreenHarness);
 
-		await screen.getByRole('button', { name: 'Ask Pico' }).click();
+		await screen.getByRole('button', { name: 'Compare quotes' }).click();
+		await expect.element(screen.getByRole('textbox')).toHaveValue(examplePrompts.quotes);
+		await screen.getByRole('button', { exact: true, name: 'Send' }).click();
+		await screen.getByRole('button', { name: 'Within three weeks' }).click();
 		await expect
-			.element(screen.getByRole('button', { name: 'Can we open in three weeks?' }))
+			.element(screen.getByText('Cielo offers delivery in two weeks.', { exact: true }))
 			.toBeVisible();
-		expect(responseBodies).toHaveLength(1);
-		await screen.getByRole('button', { name: 'How much extra?' }).click();
-		await expect.element(screen.getByRole('button', { name: 'Draft an email' })).toBeVisible();
-		expect(JSON.stringify(responseBodies[1].input)).toContain('Arbor costs $8,450');
-		expect(JSON.stringify(responseBodies[1].input)).toContain(priceQuestion);
-		await expect.element(screen.getByRole('textbox')).toHaveValue('');
+		expect(JSON.stringify(responseBodies[1].input)).toContain(deadlineQuestion);
 		await screen.getByRole('button', { name: 'Create presentation' }).click();
+		await screen.getByRole('button', { name: 'View presentation' }).click();
 		const dialog = screen.getByRole('dialog', { name: 'A generated title' });
 
 		await expect.element(dialog).toBeVisible();
 		expect(responseBodies).toHaveLength(3);
-		expect(responseBodies[2].store).toBe(false);
 		expect(responseBodies[2].model).toBe(MODEL);
-		expect(responseBodies[2].tools).toEqual([expect.objectContaining({ allowed_tools: [] })]);
+		expect(responseBodies[2].tools).toContainEqual(
+			expect.objectContaining({ allowed_tools: expect.arrayContaining(['weather_current']) })
+		);
 		expect(JSON.stringify(responseBodies[2].input)).toContain('Example Arbor');
 		expect(JSON.stringify(responseBodies[2].input)).toContain(
 			'Cielo offers delivery in two weeks.'
@@ -568,85 +703,40 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		download.mockRestore();
 		blob.mockRestore();
 		await screen.getByRole('button', { name: 'Close presentation' }).click();
-		await screen.getByRole('button', { name: 'Use my files' }).click();
-		const picker = document.querySelector<HTMLInputElement>(
-			'section[aria-label="Example Library"] input[type=file]'
-		)!;
-
-		picker.dispatchEvent(new Event('cancel'));
-		await expect.element(screen.getByRole('button', { name: 'Create presentation' })).toBeVisible();
-		const data = new DataTransfer();
-
-		data.items.add(new File(['Quote'], 'supplier.txt', { type: 'text/plain' }));
-		picker.files = data.files;
-		picker.dispatchEvent(new Event('change', { bubbles: true }));
-		await expect.element(screen.getByRole('textbox')).toHaveValue(transferQuestion);
-		expect(responseBodies).toHaveLength(3);
-		expect(conversationsStore.activeConversation).toBeNull();
-		await expect
-			.element(screen.getByRole('region', { name: 'Example Library' }))
-			.not.toBeInTheDocument();
 	});
-	it('never displays a deck after invalid model output and preserves the draft on retry', async () => {
+	it('leaves the example behind for a free-form question and keeps normal MCP tools', async () => {
 		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
 		streams.push(
-			TEXT_STREAM,
-			TEXT_STREAM,
-			TEXT_STREAM.replace(
-				'OK, I will not add it.',
-				JSON.stringify('# Live retry\n- First\n# Next\n- More').slice(1, -1)
-			)
+			TEXT_STREAM.replace('OK, I will not add it.', 'When do you need delivery?'),
+			TEXT_STREAM
 		);
 		const screen = render(PicoChatScreenHarness);
 
-		await screen.getByRole('button', { name: 'Ask Pico' }).click();
-		const create = screen.getByRole('button', { name: 'Create presentation' });
-
-		await expect.element(create).toBeVisible();
-		await screen.getByRole('textbox').fill('Keep my draft');
-		await create.click();
-		await expect.element(screen.getByText(/couldn’t finish a usable presentation/)).toBeVisible();
-		await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument();
-		await create.click();
-		await expect.element(screen.getByRole('dialog', { name: 'Live retry' })).toBeVisible();
-		await screen.getByRole('button', { name: 'Close presentation' }).click();
-		await expect.element(screen.getByRole('textbox')).toHaveValue('Keep my draft');
-		expect(JSON.stringify(responseBodies)).not.toContain('Keep my draft');
-	});
-	it('keeps the verified figures when the model cannot load and allows a retry', async () => {
-		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
-		streams.push(
-			'event: response.failed\ndata: {"type":"response.failed","sequence_number":0,"response":{"status":"failed","error":{"code":"insufficient_memory","message":"Model needs more memory."}}}\n\n'
-		);
-		const screen = render(PicoChatScreenHarness);
-
-		await screen.getByRole('button', { name: 'Ask Pico' }).click();
-		await expect.element(screen.getByText('Model needs more memory.')).toBeVisible();
-		await expect
-			.element(screen.getByRole('button', { name: 'Create presentation' }))
-			.not.toBeInTheDocument();
-		await expect
-			.element(screen.getByRole('textbox'))
-			.toHaveValue('Which supplier can deliver first?');
+		await screen.getByRole('button', { name: 'Compare quotes' }).click();
+		await expect.element(screen.getByRole('textbox')).toHaveValue(examplePrompts.quotes);
 		await screen.getByRole('button', { exact: true, name: 'Send' }).click();
+		await screen.getByRole('button', { name: 'Other…' }).click();
+		await send(screen, 'What is the weather today?');
 		await expect.element(screen.getByText('OK, I will not add it.')).toBeVisible();
-		expect(responseBodies).toHaveLength(2);
-	});
-	it('does not coach custom questions even if the answer mentions a sample supplier', async () => {
-		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
-		streams.push(
-			TEXT_STREAM.replace('OK, I will not add it.', 'Cielo.'),
-			TEXT_STREAM.replace('OK, I will not add it.', 'Arbor and Cielo.')
+		expect(responseBodies[1].tools).toContainEqual(
+			expect.objectContaining({ allowed_tools: expect.arrayContaining(['weather_current']) })
 		);
+		await expect
+			.element(screen.getByRole('button', { name: 'Within two weeks' }))
+			.not.toBeInTheDocument();
+	});
+	it('does not invent slides on a malformed reply', async () => {
+		streams.push(TEXT_STREAM.replace('OK, I will not add it.', 'When do you need delivery?'));
+		serverStore.props = { ...serverStore.props!, example_library: 'quotes-v1' };
 		const screen = render(PicoChatScreenHarness);
 
-		await screen.getByRole('button', { name: 'Ask Pico' }).click();
-		await expect.element(screen.getByText('Cielo.', { exact: true })).toBeVisible();
-		await screen.getByRole('textbox').fill('Who charges for service?');
+		await screen.getByRole('button', { name: 'Compare quotes' }).click();
+		await expect.element(screen.getByRole('textbox')).toHaveValue(examplePrompts.quotes);
 		await screen.getByRole('button', { exact: true, name: 'Send' }).click();
-		await expect.element(screen.getByText('Arbor and Cielo.')).toBeVisible();
+		await screen.getByRole('button', { name: 'Create presentation' }).click();
+		await expect.element(screen.getByText(/couldn’t be formatted/)).toBeVisible();
 		await expect
-			.element(screen.getByRole('button', { name: 'Can we open in three weeks?' }))
+			.element(screen.getByRole('button', { name: 'View presentation' }))
 			.not.toBeInTheDocument();
 	});
 	it('offers a private resume only for the current server account and withdraws a deleted target', async () => {

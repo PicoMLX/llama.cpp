@@ -1,4 +1,3 @@
-export const deliveryQuestion = 'Which supplier can deliver first?';
 export const suppliers = ['Arbor', 'Cielo', 'Marlow'] as const;
 export type Supplier = (typeof suppliers)[number];
 export type Passage = { supplier: Supplier; page?: number; text: string };

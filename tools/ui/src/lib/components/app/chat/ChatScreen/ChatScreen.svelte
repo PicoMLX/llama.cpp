@@ -3,17 +3,11 @@
 	import ChatScreenDialogsAndAlerts from './ChatScreenDialogsAndAlerts.svelte';
 	import ChatScreenGreeting from './ChatScreenGreeting.svelte';
 	import ChatScreenHeader from './ChatScreenHeader.svelte';
-	import {
-		type ExampleID,
-		examplePrompts,
-		nextQuestion,
-		transferQuestion,
-		visibilityKey
-	} from './explore-pico';
+	import { sampleQuotes } from './example-library';
+	import { type ExampleID, examplePrompts, nextQuestion, visibilityKey } from './explore-pico';
 	import ExplorePico from './ExplorePico.svelte';
 	import PicoAccountControl from './PicoAccountControl.svelte';
 	import { quietMode } from './quiet-mode';
-	import QuoteExample from './QuoteExample.svelte';
 	import RelayDestination from './RelayDestination.svelte';
 	import { finishWelcome } from './welcome';
 	import { disableScrollHandling, onNavigate } from '$app/navigation';
@@ -54,6 +48,7 @@
 	import { parseFilesToMessageExtras } from '$lib/utils/browser-only';
 	import { type DirectRelay, relayCandidates, relayCommand } from '$lib/utils/cross-chat';
 	import { onDestroy, tick, untrack } from 'svelte';
+	import { toast } from 'svelte-sonner';
 
 	let { showCenteredEmpty = false } = $props();
 
@@ -87,12 +82,15 @@
 			quietMode(exampleScope) &&
 			!explore?.hasOpenSettings()
 	);
-	let quoteSession = $state.raw<{
-		fromSetup?: boolean;
-		composerTop?: number;
-		messages: typeof conversationsStore.activeMessages;
-		scope: string;
-	}>();
+	let loadingQuotes = $state.raw<{ controller: AbortController; current: () => boolean }>();
+	// Navigating to a new chat can reuse this layout while the old fetch is still pending.
+	$effect(() => {
+		if (loadingQuotes && !loadingQuotes.current()) {
+			loadingQuotes.controller.abort();
+			loadingQuotes = undefined;
+		}
+	});
+	onDestroy(() => loadingQuotes?.controller.abort());
 	const canCompare = $derived(
 		showExplore &&
 			!hasPropsError &&
@@ -102,45 +100,50 @@
 			serverStore.props?.example_library === 'quotes-v1'
 	);
 
-	// Do not count an automatic welcome suggestion while the setup link is waiting
-	// for the new-chat page to reset its messages.
-	let setupRequested = $state(
-		IS_PICO_BUILD &&
-			typeof window !== 'undefined' &&
-			new URL(window.location.href).searchParams.get('example') === 'northstar'
-	);
-	$effect(() => {
-		if (
-			!setupRequested ||
-			!canCompare ||
-			!conversationsStore.newChatPageReady ||
-			conversationsStore.activeConversation
-		)
+	async function prepareQuotes() {
+		if (!canCompare || loadingQuotes) return;
+
+		const scope = exampleScope;
+		const conversationId = conversationsStore.activeConversation?.id;
+		const messages = conversationsStore.activeMessages;
+		const revision = conversationsStore.newChatRevision;
+		const form = chatScreenForm;
+		const current = () =>
+			scope === exampleScope &&
+			canCompare &&
+			form === chatScreenForm &&
+			conversationId === conversationsStore.activeConversation?.id &&
+			messages === conversationsStore.activeMessages &&
+			revision === conversationsStore.newChatRevision;
+
+		if (!form?.canStageExample()) {
+			toast.info('Your draft is safe. Start a new chat to compare the sample quotes.');
+
 			return;
+		}
 
-		const url = new URL(window.location.href);
+		const request = new AbortController();
 
-		setupRequested = false;
+		loadingQuotes = { controller: request, current };
+		try {
+			const quotes = await sampleQuotes(request.signal);
 
-		if (url.searchParams.get('example') !== 'northstar') return;
+			if (request.signal.aborted || !current()) return;
 
-		url.searchParams.delete('example');
-		window.history.replaceState(window.history.state, '', url);
-		quoteSession = {
-			fromSetup: true,
-			messages: conversationsStore.activeMessages,
-			scope: exampleScope
-		};
-	});
+			if (!form.stageExample(examplePrompts.quotes, 'quotes')) {
+				toast.info('Your draft is safe. Start a new chat to compare the sample quotes.');
 
-	const comparing = $derived(
-		canCompare &&
-			quoteSession?.messages === conversationsStore.activeMessages &&
-			quoteSession?.scope === exampleScope
-	);
-	$effect(() => {
-		if (!comparing && quoteSession) quoteSession = undefined;
-	});
+				return;
+			}
+
+			fileUpload.uploadedFiles = quotes;
+		} catch {
+			if (!request.signal.aborted && current())
+				toast.error('Couldn’t load all three sample quotes. Please try again.');
+		} finally {
+			if (loadingQuotes?.controller === request) loadingQuotes = undefined;
+		}
+	}
 
 	// The standard greeting floats above the centered form after it has faded out.
 	let isFormCentered = $state(untrack(() => isEmpty));
@@ -175,7 +178,7 @@
 	});
 	const dragAndDrop = useChatScreenDragAndDrop({
 		onDrop: (files) => {
-			if (!comparing) fileUpload.handleFileUpload(files);
+			void fileUpload.handleFileUpload(files);
 		}
 	});
 	const { handleKeydown } = useKeyboardShortcuts({
@@ -216,30 +219,10 @@
 
 	onDestroy(() => selectDestination());
 
-	function useMyFiles(files?: File[]) {
+	function useMyFiles() {
 		if (!chatScreenForm?.canTransfer()) return false;
 
-		if (!comparing) {
-			chatScreenForm.chooseFiles();
-
-			return true;
-		}
-
-		// Keep the conversation open when the user cancels the picker.
-		if (!files?.length) return true;
-
-		const session = quoteSession;
-
-		quoteSession = undefined;
-		void tick().then(() => {
-			if (
-				session?.scope === exampleScope &&
-				session.messages === conversationsStore.activeMessages &&
-				chatScreenForm?.canTransfer()
-			) {
-				if (chatScreenForm.stageExample(transferQuestion)) void fileUpload.handleFileUpload(files);
-			}
-		});
+		chatScreenForm.chooseFiles();
 
 		return true;
 	}
@@ -352,7 +335,7 @@
 
 						finishWelcome(scope, intact);
 
-						if (!intact) return;
+						if (!intact || intact === 'quotes') return;
 
 						const prompt = nextQuestion(intact, answer);
 
@@ -535,21 +518,13 @@
 			<!-- A storage switch reloads messages. Keep Help and its settings dialog
         mounted for this account until the user explicitly starts a new chat. -->
 			{#key exampleScope + ':' + (conversationsStore.activeConversation?.id ?? conversationsStore.newChatRevision)}
-				{#if comparing}
-					<QuoteExample
-						composerTop={quoteSession?.composerTop}
-						fromSetup={quoteSession?.fromSetup}
-						model={activeModel.activeModelId}
-						onclose={() => (quoteSession = undefined)}
-						oncomplete={() => finishWelcome(exampleScope, 'quotes')}
-						onown={useMyFiles}
-					/>
+				{#if loadingQuotes}
+					<p class="m-auto text-muted-foreground" role="status">Loading three sample quotes…</p>
 				{:else if !quiet}
 					<ExplorePico
 						bind:this={explore}
 						attachments={fileUpload.uploadedFiles.map((file) => file.name)}
-						busy={(setupRequested && canCompare) ||
-							!chatScreenForm ||
+						busy={!chatScreenForm ||
 							chatScreenForm.hasWork() ||
 							!!activeErrorDialog ||
 							isCurrentConversationLoading}
@@ -559,12 +534,9 @@
 						onexample={(id) => chatScreenForm?.stageExample(examplePrompts[id], id) ?? false}
 						onown={useMyFiles}
 						onprompt={(prompt, pdf) => chatScreenForm?.draftHelp(prompt, !!pdf) ?? false}
-						onquotes={() =>
-							(quoteSession = {
-								composerTop: formWrapper?.getBoundingClientRect().top,
-								messages: conversationsStore.activeMessages,
-								scope: exampleScope
-							})}
+						onquotes={() => void prepareQuotes()}
+						sampleQuotesAttached={fileUpload.uploadedFiles.length === 3 &&
+							fileUpload.uploadedFiles.every((file) => file.id.startsWith('northstar-'))}
 					/>
 				{/if}
 			{/key}
@@ -578,7 +550,7 @@
 			style:padding-top={showExplore ? '1rem' : 'var(--chat-form-padding-top)'}
 			class={[
 				'pointer-events-none',
-				quiet && !comparing && 'mt-auto',
+				quiet && 'mt-auto',
 				showExplore
 					? 'shrink-0 mb-auto w-full mx-auto max-w-[646px]'
 					: [
@@ -593,7 +565,6 @@
 					? 'md:translate-y-[calc(-50dvh+7rem)] 2xl:translate-y-[calc(-50dvh+4rem)]'
 					: ''
 			]}
-			hidden={comparing}
 		>
 			{#if !IS_PICO_BUILD}
 				<ChatScreenGreeting isEmpty={isFormCentered} />
@@ -615,7 +586,7 @@
 				bind:this={chatScreenForm}
 				bind:uploadedFiles={fileUpload.uploadedFiles}
 				class="pointer-events-auto conversation-chat-form"
-				disabled={comparing || hasPropsError || chatStore.isEditing()}
+				disabled={hasPropsError || chatStore.isEditing()}
 				{followUp}
 				isLoading={isCurrentConversationLoading}
 				onFileRemove={fileUpload.handleFileRemove}

@@ -1242,6 +1242,7 @@ export class OpenResponsesService {
 		};
 
 		let terminalResponse: Record<string, unknown> = {};
+		let completed = false;
 		let search: ReturnType<typeof parseDocumentSearch>;
 		let modelEmitted = false;
 		let idEmitted = false;
@@ -1666,6 +1667,7 @@ export class OpenResponsesService {
 								terminalResponse = responseData;
 
 								if (!responseData.status || responseData.status === 'completed') {
+									completed = true;
 									search ??= parseDocumentSearch(
 										responseData.output,
 										requestedDepth && responseData.pico_search,
@@ -1732,12 +1734,14 @@ export class OpenResponsesService {
 			if (search) onDocumentSearch?.(search);
 			else if (!serializedToolCalls) receiveConfirmation?.(terminalResponse);
 
+			const reason = OpenResponsesService.completionReason(terminalResponse, serializedToolCalls);
+
 			onComplete?.(
 				aggregatedContent,
 				fullReasoningContent || undefined,
 				lastTimings,
 				serializedToolCalls,
-				OpenResponsesService.completionReason(terminalResponse, serializedToolCalls)
+				!completed && reason === 'stop' ? 'incomplete' : reason
 			);
 		} catch (error) {
 			finishReasoning();

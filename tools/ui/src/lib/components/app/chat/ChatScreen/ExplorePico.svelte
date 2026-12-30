@@ -37,11 +37,13 @@
 		onexample,
 		onown,
 		onprompt,
-		onquotes
+		onquotes,
+		sampleQuotesAttached = false
 	}: {
 		name?: string;
 		busy?: boolean;
 		offline?: boolean;
+		sampleQuotesAttached?: boolean;
 		attachments?: string[];
 		onattach?: () => void;
 		onprompt: (prompt: string, pdf?: boolean) => boolean | void;
@@ -103,6 +105,9 @@
 	);
 	const returning = $derived(hasHistory || readWelcome(storageKey).sessions > 0);
 	const greeting = $derived.by(() => {
+		if (sampleQuotesAttached)
+			return name ? `Let's compare quotes, ${name}.` : 'Compare the three quotes';
+
 		if (attachments.length)
 			return attachments.length === 1 ? 'Ask about your file' : 'Ask about your files';
 
@@ -205,8 +210,10 @@
 	function start() {
 		conflict = false;
 
-		if (current.id === 'quotes') onquotes();
-		else conflict = !onexample(current.id);
+		if (current.id === 'quotes') {
+			if (busy) conflict = true;
+			else onquotes();
+		} else conflict = !onexample(current.id);
 	}
 </script>
 
@@ -215,7 +222,10 @@
 	{#if view === 'home'}
 		<div class="heading">
 			{#if offline}<h1>Pico is unavailable</h1>{:else}<h1>
-					<img alt="" height="36" src={picoLogo} width="36" />{hidden ? greeting : 'Explore Pico'}
+					<img alt="" height="36" src={picoLogo} width="36" />{hidden ||
+					(name && current.id === 'quotes')
+						? greeting
+						: 'Explore Pico'}
 				</h1>{/if}
 
 			{#if !offline}<button
@@ -293,23 +303,27 @@
 			<div class="featured" data-scene={current.id}>
 				<div class="copy">
 					<div aria-atomic="true" aria-live="polite">
-						<span class="category"><current.icon size={16} />{current.label}</span>
+						<span class="category">
+							{#if current.id === 'quotes'}<span class="example-label">Example</span
+								>{:else}<current.icon size={16} />{/if}
+							{current.label}
+						</span>
 
 						<h2>
-							{#if current.id === 'quotes'}Who can <em>deliver first?</em
+							{#if current.id === 'quotes'}Which quote should <em>I choose?</em
 								>{:else}{current.title}{/if}
 						</h2>
 
 						<p>
 							{current.id === 'quotes'
-								? 'Ask Pico to compare delivery dates in three espresso machine quotes.'
+								? 'Compare three sample quotes for a new espresso machine at Northstar Coffee.'
 								: examplePrompts[current.id]}
 						</p>
 					</div>
 
 					<div class="mt-4 flex flex-wrap items-center gap-x-3">
 						<button class="try" onclick={start} type="button"
-							>{#if current.id === 'quotes'}Ask Pico <ArrowUp size={15} />{:else}Try in Chat <ArrowUpRight
+							>{#if current.id === 'quotes'}Compare quotes <ArrowUp size={15} />{:else}Try in Chat <ArrowUpRight
 									size={15}
 								/>{/if}</button
 						>
@@ -531,6 +545,17 @@
 		gap: 6px;
 	}
 
+	.example-label {
+		display: inline-block;
+		padding: 2px 7px;
+		border: 1px solid currentColor;
+		border-radius: 6px;
+		font-size: 11px;
+		line-height: 1.2;
+		font-weight: 650;
+		letter-spacing: 0.03em;
+	}
+
 	h2 {
 		font-size: 22px;
 		text-wrap: balance;
@@ -605,6 +630,11 @@
 		}
 		.category {
 			display: none;
+		}
+		[data-scene='quotes'] .category {
+			display: flex;
+			flex-wrap: wrap;
+			font-size: 12px;
 		}
 		p {
 			font-size: 14px;

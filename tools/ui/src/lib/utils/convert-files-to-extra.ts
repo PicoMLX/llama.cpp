@@ -179,13 +179,14 @@ export async function parseFilesToMessageExtras(
 						});
 					}
 				} else {
-					// Process PDF as text (default or forced for non-vision models)
-					const content = await convertPDFToText(file.file);
+					// Reuse the extracted preview text, including page labels from the sample library.
+					const content = file.textContent || (await convertPDFToText(file.file));
 
-					// Show success toast for PDF text processing
-					toast.success(`PDF "${file.name}" processed as text content.`, {
-						duration: 3000
-					});
+					// The bundled quotes are already processed when attached.
+					if (!file.id.startsWith('northstar-'))
+						toast.success(`PDF "${file.name}" processed as text content.`, {
+							duration: 3000
+						});
 
 					extras.push({
 						base64Data: base64Data,

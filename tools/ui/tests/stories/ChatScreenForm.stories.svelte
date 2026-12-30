@@ -78,9 +78,7 @@
 	play={async ({ canvas }) => {
 		const jpgAttachment = canvas.getByAltText('1.jpg');
 		const svgAttachment = canvas.getByAltText('hf-logo.svg');
-		const pdfFileExtension = canvas.getByText('PDF');
-		const pdfAttachment = canvas.getByText('example.pdf');
-		const pdfSize = canvas.getByText('342.82 KB');
+		const pdfAttachment = canvas.getByRole('button', { name: 'Preview example.pdf' });
 
 		await expect(jpgAttachment).toBeInTheDocument();
 		await expect(jpgAttachment).toHaveAttribute('src', jpgAsset);
@@ -88,8 +86,7 @@
 		await expect(svgAttachment).toBeInTheDocument();
 		await expect(svgAttachment).toHaveAttribute('src', svgAsset);
 
-		await expect(pdfFileExtension).toBeInTheDocument();
-		await expect(pdfAttachment).toBeInTheDocument();
-		await expect(pdfSize).toBeInTheDocument();
+		await expect(pdfAttachment).toHaveTextContent('example');
+		await expect(pdfAttachment).toHaveTextContent('PDF · 342.82 KB');
 	}}
 />

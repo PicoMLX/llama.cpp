@@ -657,29 +657,37 @@ async function failFirstDownloadStatus(page, beforeFailure) {
 async function assertSetupExample(browser) {
 	const context = await browser.newContext();
 	const page = await context.newPage();
-	const draft = page.getByRole('textbox', { name: 'Ask about the sample quotes' });
+	const draft = page.locator('textarea:visible').first();
 	const before = requests.length;
 
 	try {
 		await page.route('**/props*', (route) =>
 			route.fulfill({ json: { ...props(), example_library: 'quotes-v1' } })
 		);
-		await page.goto(
-			`http://localhost:${server.address().port}/?example=northstar#?setupTicket=${setupTicket}`,
-			{ waitUntil: 'networkidle' }
-		);
-		await expect(draft).toHaveValue('Which supplier can deliver first?');
+		await page.route('**/v1/pico/examples/quotes/*', (route) => {
+			if (route.request().url().endsWith('/search'))
+				return route.fulfill({
+					json: [
+						{ page: 1, supplier: 'Arbor', text: '$7,500 $450 $500' },
+						{ page: 1, supplier: 'Cielo', text: '$7,900 $420 $600' },
+						{ page: 1, supplier: 'Marlow', text: '$8,200 $500' },
+						{ page: 2, supplier: 'Marlow', text: '$500' }
+					]
+				});
+
+			return route.fulfill({ body: '%PDF-test', contentType: 'application/pdf' });
+		});
+		await page.goto(`http://localhost:${server.address().port}/#?setupTicket=${setupTicket}`, {
+			waitUntil: 'networkidle'
+		});
+		await expect(draft).toHaveValue('');
 		await expect(page).not.toHaveURL(/setupTicket=|example=/);
 		assert.ok(requests.slice(before).some((r) => r.setupTicket === setupTicket));
+		await page.getByRole('button', { name: 'Compare quotes' }).click();
+		await expect(draft).toHaveValue(/fictional quotes for Northstar Coffee/);
 		assert.ok(!requests.slice(before).some((r) => r.path === '/v1/responses'));
-		assert.equal(
-			await page.evaluate(() => Object.keys(sessionStorage).some((k) => k.endsWith(':shown'))),
-			false
-		);
-		await page.getByRole('button', { exact: true, name: 'Close' }).click();
-		await expect(draft).toHaveCount(0);
-		await page.reload({ waitUntil: 'networkidle' });
-		await expect(draft).toHaveCount(0);
+		await expect(page.getByRole('button', { exact: true, name: 'Send' })).toBeEnabled();
+		await expect(page.getByRole('button', { name: 'Preview Northstar-Marlow.pdf' })).toBeVisible();
 		await assertPicoChatSurface(page);
 	} finally {
 		await context.close();
