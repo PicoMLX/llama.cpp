@@ -604,6 +604,7 @@ export interface ApiConversationItem {
 	tool_call_id?: string;
 	tool_cwd?: string;
 	completion_id?: string;
+	finish_reason?: string;
 	request_id?: string;
 	kept?: number;
 	timings?: Record<string, unknown>;
