@@ -116,7 +116,7 @@
 			messages === conversationsStore.activeMessages &&
 			revision === conversationsStore.newChatRevision;
 
-		if (!form?.canTransfer()) {
+		if (!form?.canStageExample()) {
 			toast.info('Your draft is safe. Start a new chat to compare the sample quotes.');
 
 			return;
@@ -130,7 +130,7 @@
 
 			if (request.signal.aborted || !current()) return;
 
-			if (!form.canTransfer() || !form.stageExample(examplePrompts.quotes, 'quotes')) {
+			if (!form.stageExample(examplePrompts.quotes, 'quotes')) {
 				toast.info('Your draft is safe. Start a new chat to compare the sample quotes.');
 
 				return;

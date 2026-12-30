@@ -160,7 +160,8 @@ export interface ChatStreamCallbacks {
 		reasoningContent: string | undefined,
 		timings: ChatMessageTimings | undefined,
 		toolCalls: ApiChatCompletionToolCall[] | undefined,
-		mcpItems?: ResponsesMcpItem[]
+		mcpItems?: ResponsesMcpItem[],
+		finishReason?: string
 	) => Promise<void>;
 	updateTurnToolCalls?: (
 		toolCalls: ApiChatCompletionToolCall[] | undefined,
