@@ -134,7 +134,7 @@
 			link.click();
 			window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 		} catch {
-			message = 'Couldn’t download this file. Refresh the list and try again.';
+			message = 'Could not download this file. Refresh the list and try again.';
 		} finally {
 			pending = false;
 		}
@@ -163,7 +163,7 @@
 
 		body.append('file', file);
 		pending = true;
-		message = 'Uploading to Documents…';
+		message = 'Uploading to Documents...';
 		try {
 			const saved = await apiFetch<{ name: string }>('/v1/pico/documents/import', {
 				authOnly: true,
@@ -177,12 +177,12 @@
 
 			navigate(['Documents']);
 			revision++;
-			message = 'Saved “' + saved.name + '” to Documents.';
+			message = 'Saved "' + saved.name + '" to Documents.';
 		} catch (error) {
 			message =
 				error instanceof ApiError && error.status === 507
 					? 'The server needs more free space.'
-					: 'Couldn’t upload this file. Please try again.';
+					: 'Could not upload this file. Please try again.';
 		} finally {
 			pending = false;
 		}
@@ -325,7 +325,7 @@
 				class="flex min-h-12 items-center gap-1 overflow-x-auto px-4 text-sm whitespace-nowrap sm:px-6"
 			>
 				{#if gallery}
-					<span class="text-muted-foreground">Images · Newest first</span>
+					<span class="text-muted-foreground">Images - Newest first</span>
 				{:else if !path}
 					<span class="text-xs text-muted-foreground">Folders</span>
 				{:else}
@@ -351,11 +351,11 @@
 						class="flex h-full min-h-44 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-6 text-center"
 					>
 						{#if failed}
-							<p role="alert">Couldn’t open this folder.</p>
+							<p role="alert">Could not open this folder.</p>
 
 							<Button onclick={() => revision++} variant="outline">Retry</Button>
 						{:else if loading}
-							<p class="text-sm text-muted-foreground" role="status">Loading files…</p>
+							<p class="text-sm text-muted-foreground" role="status">Loading files...</p>
 						{:else if query.trim()}
 							<p>No matching files</p>
 
@@ -466,7 +466,7 @@
 				<footer
 					class="flex items-center justify-between gap-2 border-t border-border/60 px-4 py-2 text-xs text-muted-foreground sm:px-6"
 				>
-					<span>{offset + 1}–{offset + page.entries.length} of {page.total}</span>
+					<span>{offset + 1}-{offset + page.entries.length} of {page.total}</span>
 
 					<div class="flex gap-1">
 						<Button

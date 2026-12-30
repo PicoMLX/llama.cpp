@@ -113,7 +113,7 @@ describe.runIf(IS_PICO_BUILD)('Personal files', () => {
 		data.items.add(new File(['testing'], 'list.txt', { type: 'text/plain' }));
 		input.files = data.files;
 		input.dispatchEvent(new Event('change', { bubbles: true }));
-		await expect.element(page.getByText('Saved “list.txt” to Documents.')).toBeVisible();
+		await expect.element(page.getByText('Saved "list.txt" to Documents.')).toBeVisible();
 		expect(await (uploads[0].get('file') as File).text()).toBe('testing');
 		await expect.element(page.getByRole('button', { name: 'Download list.txt' })).toBeVisible();
 	});
