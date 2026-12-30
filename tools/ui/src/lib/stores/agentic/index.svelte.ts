@@ -704,6 +704,7 @@ class AgenticStore {
 			let lastStreamingToolCallName = '';
 			let lastStreamingToolCallArgsLength = 0;
 			let turnTimings: ChatMessageTimings | undefined;
+			let finishReason: string | undefined;
 
 			const turnStats: ChatMessageAgenticTurnStats = {
 				llm: { predicted_ms: 0, predicted_n: 0, prompt_ms: 0, prompt_n: 0 },
@@ -721,8 +722,14 @@ class AgenticStore {
 							turnContent += chunk;
 							onChunk?.(chunk);
 						},
-						onComplete: () => {
-							/* Completion handled after sendMessage resolves */
+						onComplete: (
+							_content: string,
+							_reasoning?: string,
+							_timings?: ChatMessageTimings,
+							_calls?: string,
+							reason?: string
+						) => {
+							finishReason = reason;
 						},
 						onCompletionId,
 						onError: (error: Error) => {
@@ -901,7 +908,8 @@ class AgenticStore {
 					turnReasoningContent || undefined,
 					finalTimings,
 					undefined,
-					turnMcpItems
+					turnMcpItems,
+					finishReason
 				);
 
 				if (finalTimings) onTurnComplete?.(finalTimings);

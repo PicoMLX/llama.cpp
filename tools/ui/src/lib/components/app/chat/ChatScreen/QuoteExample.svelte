@@ -65,7 +65,7 @@
 	);
 	const presenting = $derived(answered && question === presentationRequest);
 	const slides = $derived.by(() => {
-		if (!presenting || !last) return;
+		if (!presenting || last?.finishReason !== 'stop') return;
 
 		try {
 			return parseSlides(last.content);
