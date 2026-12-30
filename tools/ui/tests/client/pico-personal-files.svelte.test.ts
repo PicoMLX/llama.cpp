@@ -6,7 +6,7 @@ import { SidebarAction } from '$lib/enums';
 import { serverStore } from '$lib/stores/server.svelte';
 import { settingsStore } from '$lib/stores/settings/index.svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
 const name = 'image-a + b.png';
@@ -27,6 +27,8 @@ let requests: string[];
 let uploads: FormData[];
 let keys: string[];
 let loseResponse: boolean;
+let deletions: string[];
+let changed: boolean;
 
 beforeEach(async () => {
 	previous = { ...settingsStore.config };
@@ -35,6 +37,8 @@ beforeEach(async () => {
 	serverStore.props = capabilities;
 	requests = [];
 	uploads = [];
+	deletions = [];
+	changed = false;
 	keys = [];
 	loseResponse = false;
 	await page.viewport(1120, 800);
@@ -68,6 +72,15 @@ beforeEach(async () => {
 		const path = url.searchParams.get('path');
 
 		if (url.pathname === '/v1/pico/files/content') {
+			if (init.method === 'DELETE') {
+				deletions.push(url.pathname + url.search);
+
+				if (changed || new Headers(init.headers).get('If-Match') !== '"listed"')
+					return new Response(null, { status: 412 });
+
+				return Response.json({ deleted: true });
+			}
+
 			if (path === 'Documents/list.txt') return new Response('testing');
 
 			if (path === 'Images/' + name)
@@ -78,13 +91,32 @@ beforeEach(async () => {
 
 		if (url.pathname !== '/v1/pico/files') return new Response(null, { status: 404 });
 
-		const entries = !path
-			? ['Documents', 'Images', 'Downloads'].map((name) => ({ directory: true, name }))
-			: path === 'Documents'
-				? [{ bytes: 7, directory: false, mimeType: 'text/plain', name: 'list.txt' }]
-				: path === 'Images' && !url.searchParams.get('q')
-					? [{ bytes: png.byteLength, directory: false, mimeType: 'image/png', name }]
-					: [];
+		const entries =
+			deletions.length && !changed
+				? []
+				: !path
+					? ['Documents', 'Images', 'Downloads'].map((name) => ({ directory: true, name }))
+					: path === 'Documents'
+						? [
+								{
+									bytes: 7,
+									directory: false,
+									etag: '"listed"',
+									mimeType: 'text/plain',
+									name: 'list.txt'
+								}
+							]
+						: path === 'Images' && !url.searchParams.get('q')
+							? [
+									{
+										bytes: png.byteLength,
+										directory: false,
+										etag: '"listed"',
+										mimeType: 'image/png',
+										name
+									}
+								]
+							: [];
 
 		return Response.json({ entries, maxBytes: 67108864, total: entries.length });
 	});
@@ -192,6 +224,69 @@ describe.runIf(IS_PICO_BUILD)('Personal files', () => {
 		await vi.waitFor(() => expect(link?.download).toBe('list.txt'));
 		expect(link?.href).toMatch(/^blob:/);
 		expect(requests).toContain('/v1/pico/files/content?path=Documents%2Flist.txt');
+	});
+
+	it('asks before deleting a document and lets the user cancel', async () => {
+		render(DialogPersonalFiles, { onClose: vi.fn() });
+		await page.getByRole('button', { exact: true, name: 'Documents' }).click();
+		const remove = page.getByRole('button', { name: 'Delete list.txt' });
+
+		await remove.click();
+		await expect.element(page.getByRole('alertdialog')).toBeVisible();
+		await expect.element(page.getByText('Documents/list.txt')).toBeVisible();
+		expect(deletions).toEqual([]);
+		await page.getByRole('button', { name: 'Cancel' }).click();
+		await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument();
+		expect(deletions).toEqual([]);
+		await remove.click();
+		await page.getByRole('button', { exact: true, name: 'Delete' }).click();
+		await expect.element(page.getByText('This folder is empty')).toBeVisible();
+		await expect.element(page.getByText('File deleted.')).toBeVisible();
+		expect(deletions).toEqual(['/v1/pico/files/content?path=Documents%2Flist.txt']);
+	});
+
+	it('dismisses a pending delete on Escape and never confirms it for a different account', async () => {
+		const onClose = vi.fn();
+
+		render(DialogPersonalFiles, { onClose });
+		await page.getByRole('button', { name: 'Gallery' }).click();
+		const remove = page.getByRole('button', { name: 'Delete ' + name });
+
+		await remove.click();
+		await expect.element(page.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+		await userEvent.keyboard('{Escape}');
+		await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument();
+		expect(onClose).not.toHaveBeenCalled();
+		await remove.click();
+		settingsStore.config = { ...settingsStore.config, apiKey: 'account-2' };
+		await expect.element(page.getByRole('button', { exact: true, name: 'Delete' })).toBeDisabled();
+		await page.getByRole('button', { name: 'Cancel' }).click();
+		expect(deletions).toEqual([]);
+	});
+
+	it('confirms an image deletion in the preview on a phone and refreshes the gallery', async () => {
+		await page.viewport(390, 844);
+		render(DialogPersonalFiles, { onClose: vi.fn() });
+		await page.getByRole('button', { name: 'Gallery' }).click();
+		await page.getByRole('button', { name: 'View ' + name }).click();
+		await page.getByRole('button', { name: 'Delete ' + name }).click();
+		await expect.element(page.getByText('Images/' + name)).toBeVisible();
+		await expect.element(page.getByText(/copies attached to chats/)).toBeVisible();
+		expect(deletions).toEqual([]);
+		await page.getByRole('button', { exact: true, name: 'Delete' }).click();
+		await expect.element(page.getByText('No images yet')).toBeVisible();
+		expect(deletions).toEqual(['/v1/pico/files/content?path=Images%2Fimage-a%20%2B%20b.png']);
+	});
+
+	it('leaves a replaced gallery file alone and asks for a fresh confirmation', async () => {
+		changed = true;
+		render(DialogPersonalFiles, { onClose: vi.fn() });
+		await page.getByRole('button', { name: 'Gallery' }).click();
+		await page.getByRole('button', { name: 'Delete ' + name }).click();
+		await page.getByRole('button', { exact: true, name: 'Delete' }).click();
+		await expect.element(page.getByText(/file changed or was moved/)).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'View ' + name })).toBeVisible();
+		expect(deletions).toHaveLength(1);
 	});
 
 	it('recovers from an unavailable listing', async () => {

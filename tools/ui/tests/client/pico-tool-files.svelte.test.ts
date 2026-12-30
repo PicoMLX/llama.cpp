@@ -307,7 +307,9 @@ describe('Files a Pico tool sent', () => {
 		await expect.element(screen.getByRole('img', { name: image.name })).toBeVisible();
 		expect(requests).toEqual([{ authorization: 'Bearer test-key', path: route(image) }]);
 		await expect
-			.element(screen.getByText(saved ? 'Saved to My Files / Images' : /Could not save to Images/))
+			.element(
+				screen.getByText(saved ? 'Saved a copy to My Files / Images' : /Could not save to Images/)
+			)
 			.toBeVisible();
 	});
 
