@@ -11,12 +11,15 @@
 		Images,
 		RefreshCw,
 		Search,
+		Trash2,
 		Upload,
 		X
 	} from '@lucide/svelte';
+	import * as AlertDialog from '$lib/components/ui/alert-dialog';
 	import { Button } from '$lib/components/ui/button';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import {
+		deletePersonalFile,
 		listPersonalFiles,
 		type PersonalEntry,
 		type PersonalPage,
@@ -47,6 +50,8 @@
 	let selected = $state.raw<PersonalEntry>();
 	let message = $state('');
 	let pending = $state(false);
+	let cancelDelete = $state<HTMLButtonElement | null>(null);
+	let removal = $state.raw<{ account?: string; etag: string; path: string }>();
 	let picker = $state<HTMLInputElement>();
 	const account = $derived(settingsStore.config.apiKey?.toString().trim());
 	let receipt: { file: globalThis.File; key: string; account?: string } | undefined;
@@ -117,6 +122,35 @@
 
 	function previewable(file: PersonalEntry) {
 		return file.mimeType?.startsWith('image/') && (file.bytes ?? 0) <= (page?.maxBytes ?? 0);
+	}
+
+	function askToDelete(file: PersonalEntry) {
+		if (pending || file.directory || !file.etag) return;
+
+		removal = { account, etag: file.etag, path: locationOf(file) };
+	}
+
+	async function confirmDelete() {
+		const target = removal;
+
+		if (!target || pending || target.account !== account || lifecycle.signal.aborted) return;
+
+		pending = true;
+		message = '';
+		try {
+			await deletePersonalFile(target.path, target.etag, lifecycle.signal);
+			message = 'File deleted.';
+		} catch (error) {
+			message =
+				error instanceof ApiError && [404, 409, 412].includes(error.status)
+					? 'The file changed or was moved. Check the refreshed list.'
+					: 'Could not confirm deletion. Check the refreshed list.';
+		} finally {
+			pending = false;
+			removal = undefined;
+			selected = undefined;
+			revision++;
+		}
 	}
 
 	async function download(file: PersonalEntry) {
@@ -229,19 +263,35 @@
 	}
 </script>
 
-{#snippet saveButton(file: PersonalEntry)}
-	<Button
-		aria-label={'Download ' + file.name}
-		disabled={pending || (file.bytes ?? 0) > (page?.maxBytes ?? 0)}
-		onclick={() => void download(file)}
-		size="icon"
-		title={(file.bytes ?? 0) > (page?.maxBytes ?? 0)
-			? 'Over the 64 MiB download limit'
-			: 'Download'}
-		variant="ghost"
-	>
-		<Download class="size-4" />
-	</Button>
+{#snippet fileActions(file: PersonalEntry)}
+	<div class="flex shrink-0 items-center">
+		<Button
+			aria-label={'Download ' + file.name}
+			disabled={pending || (file.bytes ?? 0) > (page?.maxBytes ?? 0)}
+			onclick={() => void download(file)}
+			size="icon"
+			title={(file.bytes ?? 0) > (page?.maxBytes ?? 0)
+				? 'Over the 64 MiB download limit'
+				: 'Download'}
+			variant="ghost"
+		>
+			<Download class="size-4" />
+		</Button>
+
+		{#if file.etag && !file.directory}
+			<Button
+				aria-label={'Delete ' + file.name}
+				class="hover:text-destructive"
+				disabled={pending}
+				onclick={() => askToDelete(file)}
+				size="icon"
+				title="Delete file"
+				variant="ghost"
+			>
+				<Trash2 class="size-4" />
+			</Button>
+		{/if}
+	</div>
 {/snippet}
 
 <Dialog.Root
@@ -303,7 +353,7 @@
 
 				<span class="text-xs text-muted-foreground">{formatFileSize(file.bytes ?? 0)}</span>
 
-				{@render saveButton(file)}
+				{@render fileActions(file)}
 			</div>
 
 			<div class="min-h-0 flex-1 px-4 pb-4">
@@ -439,7 +489,7 @@
 										>{file.name}</span
 									>
 
-									{@render saveButton(file)}
+									{@render fileActions(file)}
 								</div>
 							</div>
 						{/each}
@@ -495,7 +545,7 @@
 
 								{#if file.directory}<ChevronRight
 										class="mr-2 size-4 text-muted-foreground"
-									/>{:else}{@render saveButton(file)}{/if}
+									/>{:else}{@render fileActions(file)}{/if}
 							</li>
 						{/each}
 					</ul>
@@ -526,6 +576,42 @@
 				</footer>
 			{/if}
 		{/if}
+
+		<AlertDialog.Root
+			onOpenChange={(open) => {
+				if (!open && !pending) removal = undefined;
+			}}
+			open={!!removal}
+		>
+			<AlertDialog.Content
+				class="sm:max-w-md"
+				onOpenAutoFocus={(event) => {
+					event.preventDefault();
+					cancelDelete?.focus();
+				}}
+			>
+				<AlertDialog.Header>
+					<AlertDialog.Title>Delete file?</AlertDialog.Title>
+
+					<AlertDialog.Description class="min-w-0">
+						<bdi class="mb-2 block font-medium break-all text-foreground">{removal?.path}</bdi>
+						This permanently deletes the file from My Files. Any copies attached to chats will stay there.
+					</AlertDialog.Description>
+				</AlertDialog.Header>
+
+				<AlertDialog.Footer>
+					<AlertDialog.Cancel bind:ref={cancelDelete} disabled={pending}>Cancel</AlertDialog.Cancel>
+
+					<Button
+						disabled={pending || removal?.account !== account}
+						onclick={confirmDelete}
+						variant="destructive"
+					>
+						{pending ? 'Deleting...' : 'Delete'}
+					</Button>
+				</AlertDialog.Footer>
+			</AlertDialog.Content>
+		</AlertDialog.Root>
 
 		{#if message}<p class="truncate px-4 pb-3 text-sm" role="status">{message}</p>{/if}
 	</Dialog.Content>

@@ -8,6 +8,7 @@ export interface PersonalEntry {
 	bytes?: number;
 	modified?: number;
 	mimeType?: string;
+	etag?: string;
 }
 
 export interface PersonalPage {
@@ -54,4 +55,15 @@ export async function readPersonalFile(path: string, signal: AbortSignal) {
 	if (!response.ok) throw new Error('File unavailable');
 
 	return response.blob();
+}
+
+export function deletePersonalFile(path: string, etag: string, signal: AbortSignal) {
+	return apiFetch<{ deleted: true }>(endpoint + '/content?path=' + encodeURIComponent(path), {
+		authOnly: true,
+		cache: 'no-store',
+		headers: { 'If-Match': etag },
+		method: 'DELETE',
+		redirect: 'error',
+		signal
+	});
 }

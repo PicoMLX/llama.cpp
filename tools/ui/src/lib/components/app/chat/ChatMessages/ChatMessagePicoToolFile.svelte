@@ -132,7 +132,7 @@
 		{/if}
 
 		{#if file.saved_to_images === true}
-			<p class="mt-1 text-xs text-muted-foreground">Saved to My Files / Images</p>
+			<p class="mt-1 text-xs text-muted-foreground">Saved a copy to My Files / Images</p>
 		{:else if file.saved_to_images === false}
 			<p class="mt-1 text-xs text-destructive" role="status">
 				Could not save to Images. Download this copy before deleting the chat.
