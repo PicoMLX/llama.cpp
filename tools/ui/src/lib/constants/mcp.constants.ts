@@ -103,6 +103,7 @@ export const PICO_STORED_CHAT_TOOLS: ReadonlySet<string> = new Set([
 	'list_scheduled_tasks',
 	PICO_SCHEDULING_TOOLS.EDIT,
 	'cancel_scheduled_task',
+	'generate_image',
 	'list_chats',
 	'search_chats',
 	'read_chat',

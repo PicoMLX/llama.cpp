@@ -679,6 +679,29 @@ describe('discovering scheduling tools for a saved chat', () => {
 		await vi.waitFor(isIdle);
 	});
 
+	it('offers image generation only while the saved chat advertises it', async () => {
+		const image = { approvalRequired: false, name: 'generate_image', title: 'Generate Image' };
+
+		vi.mocked(ToolsService.listPicoTools).mockResolvedValue([
+			{ approvalRequired: false, name: 'weather_current' },
+			image
+		]);
+		server.storedChatTools = [image];
+		const screen = render(PicoChatScreenHarness);
+
+		await send(screen, 'Draw a red teapot');
+		await vi.waitFor(() => expect(responseBodies).toHaveLength(1));
+		await vi.waitFor(isIdle);
+		expect(picoTool(0).allowed_tools).toContain('generate_image');
+		expect(toolsStore.picoTools.map((tool) => tool.name)).not.toContain('generate_image');
+
+		server.storedChatTools = [];
+		await send(screen, 'Try again');
+		await vi.waitFor(() => expect(responseBodies).toHaveLength(2));
+		await vi.waitFor(isIdle);
+		expect(picoTool(1).allowed_tools).not.toContain('generate_image');
+	});
+
 	it('keeps the two catalogs separate and withdraws scheduling on a failed refresh', async () => {
 		vi.mocked(ToolsService.listPicoTools).mockResolvedValue([
 			{ approvalRequired: false, name: 'weather_current' },
