@@ -9,7 +9,9 @@ import { cleanup, render } from 'vitest-browser-svelte';
 const previous = settingsStore.config;
 const originalModels = modelsStore.models;
 const key = 'directory-test-key';
+const endpoint = 'http://127.0.0.1:4747/mcp';
 const apps = [
+	{ endpoint, instructions: 'Run Fil on the server Mac.', name: 'Fil' },
 	{ instructions: 'Select your model.', name: 'Editor', note: 'Works with terminal tools.' },
 	{
 		configuration: '{"url":"__PICO_URL__","model":"__PICO_MODEL__"}',
@@ -71,6 +73,18 @@ describe.runIf(IS_PICO_BUILD)('Pico app directory', () => {
 		await expect.element(screen.getByText('No matching apps.', { exact: false })).toBeVisible();
 		await search.fill('terminal');
 		await expect.element(screen.getByRole('button', { name: 'Editor' })).toBeVisible();
+		await search.fill('fil');
+		await screen.getByRole('button', { name: 'Fil' }).click();
+		await expect.element(screen.getByText(endpoint)).toBeVisible();
+		await expect.element(screen.getByRole('button', { name: 'Copy MCP address' })).toBeVisible();
+		await expect
+			.element(screen.getByRole('button', { name: 'Copy API key' }))
+			.not.toBeInTheDocument();
+		await expect.element(screen.getByText('Base URL')).not.toBeInTheDocument();
+		await expect
+			.element(screen.getByRole('combobox', { name: 'Model ID' }))
+			.not.toBeInTheDocument();
+		expect(screen.container.querySelector('pre')).toBeNull();
 	});
 
 	it('recovers from a failed request and handles no accounts and no models', async () => {

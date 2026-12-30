@@ -11,6 +11,7 @@
 		name: string;
 		instructions: string;
 		note?: string;
+		endpoint?: string;
 		configuration?: string;
 		key_hint?: string;
 	}
@@ -94,7 +95,7 @@
 			<h2 class="text-lg font-semibold">Connect your apps</h2>
 
 			<p class="text-sm text-muted-foreground">
-				Use this server’s models in the apps you already use.
+				Use Pico models in your apps or connect their tools to Pico.
 			</p>
 		</div>
 
@@ -125,66 +126,80 @@
 
 		{#if selected.note}<p class="text-sm text-muted-foreground">{selected.note}</p>{/if}
 
-		<div class="divide-y rounded-xl border px-3 text-sm">
-			<div class="flex items-center justify-between gap-3 py-3">
+		{#if selected.endpoint}
+			<div class="flex items-center justify-between gap-3 rounded-xl border p-3 text-sm">
 				<div class="min-w-0">
-					<p class="font-medium">Base URL</p>
+					<p class="font-medium">MCP address</p>
 
-					<code class="text-xs wrap-anywhere">{url}</code>
+					<code class="text-xs wrap-anywhere">{selected.endpoint}</code>
 				</div>
 
-				{@render copy('base URL', url)}
+				{@render copy('MCP address', selected.endpoint)}
+			</div>
+		{:else}
+			<div class="divide-y rounded-xl border px-3 text-sm">
+				<div class="flex items-center justify-between gap-3 py-3">
+					<div class="min-w-0">
+						<p class="font-medium">Base URL</p>
+
+						<code class="text-xs wrap-anywhere">{url}</code>
+					</div>
+
+					{@render copy('base URL', url)}
+				</div>
+
+				{#if model}
+					<div class="flex items-center justify-between gap-3 py-3">
+						<label class="grid min-w-0 flex-1 gap-1 font-medium"
+							>Model ID
+							<select
+								class="w-full truncate rounded-md border bg-background p-2 text-xs"
+								onchange={(event) => (choice = event.currentTarget.value)}
+								value={model}
+							>
+								{#each models as id (id)}<option value={id}>{id}</option>{/each}
+							</select>
+						</label>
+
+						{@render copy('model ID', model)}
+					</div>
+				{:else}
+					<p class="py-3">
+						No chat model is available yet. Ask the server administrator to add one.
+					</p>
+				{/if}
+
+				<div class="flex items-center justify-between gap-3 py-3">
+					{#if !directory.accounts}
+						<p>Accounts are off. Enter “local” if the app requires a key.</p>
+					{:else if settingsStore.config.apiKey}
+						<p>Your API key</p>
+
+						{@render copy('API key', String(settingsStore.config.apiKey).trim())}
+					{:else}
+						<p>Ask the server administrator for your API key.</p>
+					{/if}
+				</div>
 			</div>
 
-			{#if model}
-				<div class="flex items-center justify-between gap-3 py-3">
-					<label class="grid min-w-0 flex-1 gap-1 font-medium"
-						>Model ID
-						<select
-							class="w-full truncate rounded-md border bg-background p-2 text-xs"
-							onchange={(event) => (choice = event.currentTarget.value)}
-							value={model}
-						>
-							{#each models as id (id)}<option value={id}>{id}</option>{/each}
-						</select>
-					</label>
-
-					{@render copy('model ID', model)}
-				</div>
-			{:else}
-				<p class="py-3">No chat model is available yet. Ask the server administrator to add one.</p>
+			{#if !window.isSecureContext}
+				<p class="text-sm text-muted-foreground">
+					HTTP traffic is unencrypted. Only use this address on a trusted network.
+				</p>
 			{/if}
 
-			<div class="flex items-center justify-between gap-3 py-3">
-				{#if !directory.accounts}
-					<p>Accounts are off. Enter “local” if the app requires a key.</p>
-				{:else if settingsStore.config.apiKey}
-					<p>Your API key</p>
+			{#if configuration}
+				<div class="flex items-center justify-between">
+					<h3 class="text-sm font-medium">Provider configuration</h3>
 
-					{@render copy('API key', String(settingsStore.config.apiKey).trim())}
-				{:else}
-					<p>Ask the server administrator for your API key.</p>
-				{/if}
-			</div>
-		</div>
+					{@render copy('configuration', configuration)}
+				</div>
 
-		{#if !window.isSecureContext}
-			<p class="text-sm text-muted-foreground">
-				HTTP traffic is unencrypted. Only use this address on a trusted network.
-			</p>
-		{/if}
+				{#if selected.key_hint}<p class="text-sm text-muted-foreground">{selected.key_hint}</p>{/if}
 
-		{#if configuration}
-			<div class="flex items-center justify-between">
-				<h3 class="text-sm font-medium">Provider configuration</h3>
-
-				{@render copy('configuration', configuration)}
-			</div>
-
-			{#if selected.key_hint}<p class="text-sm text-muted-foreground">{selected.key_hint}</p>{/if}
-
-			<pre class="overflow-x-auto rounded-xl bg-muted p-3 text-xs"><code>{configuration}</code
-				></pre>
+				<pre class="overflow-x-auto rounded-xl bg-muted p-3 text-xs"><code>{configuration}</code
+					></pre>
+			{/if}
 		{/if}
 	{/if}
 </section>
