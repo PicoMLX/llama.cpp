@@ -77,6 +77,7 @@
 		)
 	);
 	let view = $state<'home' | 'guide'>('home');
+	let settingsOpen = $state(false);
 	let selected = $state<ExampleID>();
 	let conflict = $state(false);
 	const storageKey = $derived(visibilityKey(String(settingsStore.config.apiKey ?? '')));
@@ -150,6 +151,9 @@
 
 		auto = tip && !showOnce(storageKey, tip, now) ? { kind: 'start' } : choice;
 	});
+	export function hasOpenSettings() {
+		return settingsOpen;
+	}
 	function sync(event: StorageEvent) {
 		if (event.key && event.key !== storageKey && event.key !== progressKey(storageKey)) return;
 
@@ -339,6 +343,7 @@
 	{/if}
 
 	<ExplorePicoHelp
+		bind:settingsOpen
 		bind:view
 		{attachments}
 		{mapsAvailable}

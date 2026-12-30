@@ -753,6 +753,37 @@ describe.runIf(IS_PICO_BUILD)('Explore Pico on new chats', () => {
 		await expect.element(screen.getByRole('heading', { name: 'Explore Pico' })).toBeVisible();
 	});
 
+	it('keeps Help settings open when enabling Quiet mode and remembers it on the next visit', async () => {
+		const key = visibilityKey(String(settingsStore.config.apiKey ?? ''));
+		const screen = render(PicoChatScreenHarness);
+
+		await screen.getByRole('button', { name: 'Pico Help' }).click();
+		await screen.getByRole('button', { name: 'Where are my chats saved?' }).click();
+		await screen.getByRole('button', { name: 'Open Data settings' }).click();
+		const dialog = page.getByRole('dialog');
+
+		await dialog.getByRole('button', { exact: true, name: 'My chat' }).click();
+		const quiet = dialog.getByRole('checkbox', { name: /Quiet mode/ });
+
+		await quiet.click();
+		await expect.element(dialog).toBeVisible();
+		await expect.element(quiet).toBeChecked();
+		await dialog.getByRole('button', { exact: true, name: 'Close' }).first().click();
+		await expect.element(dialog).not.toBeInTheDocument();
+		await expect
+			.element(screen.getByRole('region', { name: 'Explore Pico' }))
+			.not.toBeInTheDocument();
+		expect(localStorage.getItem(progressKey(key) + ':quiet')).toBe('1');
+
+		await screen.unmount();
+		const next = render(PicoChatScreenHarness);
+
+		await expect.element(next.getByRole('textbox')).toBeVisible();
+		await expect
+			.element(next.getByRole('region', { name: 'Explore Pico' }))
+			.not.toBeInTheDocument();
+	});
+
 	it('removes the entire welcome panel in quiet mode and keeps the composer and draft', async () => {
 		const key = visibilityKey(String(settingsStore.config.apiKey ?? ''));
 		const screen = render(PicoChatScreenHarness);

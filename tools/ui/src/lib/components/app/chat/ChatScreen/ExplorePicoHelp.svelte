@@ -9,6 +9,7 @@
 		onprompt: (prompt: string, pdf?: boolean) => boolean | void;
 		mapsAvailable: boolean;
 		topicId?: string;
+		settingsOpen?: boolean;
 		offline?: boolean;
 		attachments?: string[];
 		onattach?: () => void;
@@ -20,6 +21,7 @@
 		offline = false,
 		onattach,
 		onprompt,
+		settingsOpen = $bindable(false),
 		topicId,
 		view = $bindable()
 	}: Props = $props();
@@ -30,7 +32,6 @@
 	let container: HTMLDivElement;
 	let search: HTMLInputElement | undefined = $state();
 	let destination = $state<HelpDestination>();
-	let settingsOpen = $state(false);
 	let returnTo: HTMLButtonElement | undefined;
 
 	const topics = $derived(picoHelpTopics(mapsAvailable, offline));

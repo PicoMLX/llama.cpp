@@ -78,8 +78,14 @@
 	const showExplore = $derived(IS_PICO_BUILD && isEmpty);
 	const exampleScope = $derived(visibilityKey(String(settingsStore.config.apiKey ?? '')));
 	let accountControl = $state<ReturnType<typeof PicoAccountControl>>();
+	let explore = $state<ReturnType<typeof ExplorePico>>();
+	// Help owns its settings dialog. Apply the saved layout once the user closes it.
 	const quiet = $derived(
-		showExplore && !hasPropsError && serverStore.status !== 503 && quietMode(exampleScope)
+		showExplore &&
+			!hasPropsError &&
+			serverStore.status !== 503 &&
+			quietMode(exampleScope) &&
+			!explore?.hasOpenSettings()
 	);
 	let quoteSession = $state.raw<{
 		fromSetup?: boolean;
@@ -540,6 +546,7 @@
 					/>
 				{:else if !quiet}
 					<ExplorePico
+						bind:this={explore}
 						attachments={fileUpload.uploadedFiles.map((file) => file.name)}
 						busy={(setupRequested && canCompare) ||
 							!chatScreenForm ||
