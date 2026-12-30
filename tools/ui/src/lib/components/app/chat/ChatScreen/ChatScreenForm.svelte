@@ -164,15 +164,18 @@
 		);
 	}
 	/** Only swap an intact example in an otherwise clean composer. */
-	export function stageExample(prompt: string, id?: ExampleID) {
-		if (
+	export function canStageExample() {
+		return !(
 			disabled ||
 			isLoading ||
 			uploadedFiles.length ||
 			mcpResourceStore.hasAttachments ||
 			(message && (message !== lastExample?.after || lastExample.before))
-		)
-			return false;
+		);
+	}
+
+	export function stageExample(prompt: string, id?: ExampleID) {
+		if (!canStageExample()) return false;
 
 		void useExample(prompt, id);
 

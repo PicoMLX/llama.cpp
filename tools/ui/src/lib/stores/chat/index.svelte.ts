@@ -1357,12 +1357,14 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 				reasoningContent: string | undefined,
 				timings: ChatMessageTimings | undefined,
 				toolCalls: import('$lib/types/api').ApiChatCompletionToolCall[] | undefined,
-				mcpItems?: import('$lib/types').ResponsesMcpItem[]
+				mcpItems?: import('$lib/types').ResponsesMcpItem[],
+				finishReason?: string
 			) => {
 				const storedToolCalls = serializeStoredToolCalls(toolCalls, mcpItems);
 				const updateData: Record<string, unknown> = {
 					content,
 					...documentSearch,
+					finishReason,
 					reasoningContent: reasoningContent || undefined,
 					timings,
 					toolCalls: storedToolCalls
@@ -1374,6 +1376,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 				const uiUpdate: Partial<DatabaseMessage> = {
 					content,
 					...documentSearch,
+					finishReason,
 					reasoningContent: reasoningContent || undefined,
 					toolCalls: storedToolCalls
 				};
@@ -1610,13 +1613,15 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 					finalContent?: string,
 					reasoningContent?: string,
 					timings?: ChatMessageTimings,
-					toolCalls?: string
+					toolCalls?: string,
+					finishReason?: string
 				) => {
 					const content = streamedContent || finalContent || '';
 					const reasoning = streamedReasoningContent || reasoningContent;
 					const updateData: Record<string, unknown> = {
 						content,
 						...documentSearch,
+						finishReason,
 						reasoningContent: reasoning || undefined,
 						timings,
 						toolCalls: toolCalls || ''
@@ -1628,6 +1633,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 					const uiUpdate: Partial<DatabaseMessage> = {
 						content,
 						...documentSearch,
+						finishReason,
 						reasoningContent: reasoning || undefined,
 						toolCalls: toolCalls || ''
 					};
