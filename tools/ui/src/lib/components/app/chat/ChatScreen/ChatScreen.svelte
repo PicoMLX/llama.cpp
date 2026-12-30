@@ -12,6 +12,7 @@
 	} from './explore-pico';
 	import ExplorePico from './ExplorePico.svelte';
 	import PicoAccountControl from './PicoAccountControl.svelte';
+	import { quietMode } from './quiet-mode';
 	import QuoteExample from './QuoteExample.svelte';
 	import RelayDestination from './RelayDestination.svelte';
 	import { finishWelcome } from './welcome';
@@ -76,8 +77,19 @@
 	// Empty chats can already have a system message, including saved instructions.
 	const showExplore = $derived(IS_PICO_BUILD && isEmpty);
 	const exampleScope = $derived(visibilityKey(String(settingsStore.config.apiKey ?? '')));
+	let accountControl = $state<ReturnType<typeof PicoAccountControl>>();
+	let explore = $state<ReturnType<typeof ExplorePico>>();
+	// Help owns its settings dialog. Apply the saved layout once the user closes it.
+	const quiet = $derived(
+		showExplore &&
+			!hasPropsError &&
+			serverStore.status !== 503 &&
+			quietMode(exampleScope) &&
+			!explore?.hasOpenSettings()
+	);
 	let quoteSession = $state.raw<{
 		fromSetup?: boolean;
+		composerTop?: number;
 		messages: typeof conversationsStore.activeMessages;
 		scope: string;
 	}>();
@@ -204,10 +216,17 @@
 
 	onDestroy(() => selectDestination());
 
-	function useMyFiles() {
+	function useMyFiles(files?: File[]) {
 		if (!chatScreenForm?.canTransfer()) return false;
 
-		if (!comparing) return chatScreenForm.stageExample(transferQuestion);
+		if (!comparing) {
+			chatScreenForm.chooseFiles();
+
+			return true;
+		}
+
+		// Keep the conversation open when the user cancels the picker.
+		if (!files?.length) return true;
 
 		const session = quoteSession;
 
@@ -217,8 +236,9 @@
 				session?.scope === exampleScope &&
 				session.messages === conversationsStore.activeMessages &&
 				chatScreenForm?.canTransfer()
-			)
-				chatScreenForm.stageExample(transferQuestion);
+			) {
+				if (chatScreenForm.stageExample(transferQuestion)) void fileUpload.handleFileUpload(files);
+			}
 		});
 
 		return true;
@@ -498,7 +518,7 @@
 		role="main"
 	>
 		{#if IS_PICO_BUILD}
-			<PicoAccountControl />
+			<PicoAccountControl bind:this={accountControl} />
 
 			<ChatScreenHeader onInstructions={() => chatScreenForm?.editInstructions()} />
 		{/if}
@@ -517,27 +537,34 @@
 			{#key exampleScope + ':' + (conversationsStore.activeConversation?.id ?? conversationsStore.newChatRevision)}
 				{#if comparing}
 					<QuoteExample
+						composerTop={quoteSession?.composerTop}
 						fromSetup={quoteSession?.fromSetup}
 						model={activeModel.activeModelId}
 						onclose={() => (quoteSession = undefined)}
 						oncomplete={() => finishWelcome(exampleScope, 'quotes')}
 						onown={useMyFiles}
 					/>
-				{:else}
+				{:else if !quiet}
 					<ExplorePico
+						bind:this={explore}
 						attachments={fileUpload.uploadedFiles.map((file) => file.name)}
 						busy={(setupRequested && canCompare) ||
 							!chatScreenForm ||
 							chatScreenForm.hasWork() ||
 							!!activeErrorDialog ||
 							isCurrentConversationLoading}
+						name={accountControl?.greetingName()}
 						offline={hasPropsError || serverStore.status === 503}
 						onattach={() => chatScreenForm?.chooseFiles()}
 						onexample={(id) => chatScreenForm?.stageExample(examplePrompts[id], id) ?? false}
 						onown={useMyFiles}
 						onprompt={(prompt, pdf) => chatScreenForm?.draftHelp(prompt, !!pdf) ?? false}
 						onquotes={() =>
-							(quoteSession = { messages: conversationsStore.activeMessages, scope: exampleScope })}
+							(quoteSession = {
+								composerTop: formWrapper?.getBoundingClientRect().top,
+								messages: conversationsStore.activeMessages,
+								scope: exampleScope
+							})}
 					/>
 				{/if}
 			{/key}
@@ -551,6 +578,7 @@
 			style:padding-top={showExplore ? '1rem' : 'var(--chat-form-padding-top)'}
 			class={[
 				'pointer-events-none',
+				quiet && !comparing && 'mt-auto',
 				showExplore
 					? 'shrink-0 mb-auto w-full mx-auto max-w-[646px]'
 					: [

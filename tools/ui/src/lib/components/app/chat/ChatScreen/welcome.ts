@@ -4,7 +4,7 @@ type Tip = ExampleID | 'resume';
 type Status = { count: number; day: number; retired: boolean };
 type Progress = { tips: Partial<Record<Tip, Status>>; sessions: number; hidden: boolean };
 export type Welcome =
-	| { kind: 'quiet' | 'recovery' | 'resume' }
+	| { kind: 'start' | 'recovery' | 'resume' }
 	| { kind: 'example'; id: ExampleID };
 const ids: Tip[] = ['quotes', 'notes', 'maps', 'sales', 'resume'];
 const dayMs = 86400000;
@@ -29,11 +29,11 @@ function eligible(tip: Tip, progress: Progress, day: number) {
 }
 
 export function chooseWelcome(c: Context, progress: Progress): Welcome {
-	const quiet: Welcome = { kind: 'quiet' };
+	const start: Welcome = { kind: 'start' };
 
 	if (c.recovery) return { kind: 'recovery' };
 
-	if (c.blocked || c.explicit || c.shown || progress.hidden || progress.sessions >= 2) return quiet;
+	if (c.blocked || c.explicit || c.shown || progress.hidden) return start;
 
 	const day = Math.floor(c.now / dayMs);
 	// Skip ambiguous chat history so we never need to read titles or save chat IDs.
@@ -43,12 +43,12 @@ export function chooseWelcome(c: Context, progress: Progress): Welcome {
 	if (c.recent && progress.sessions && !ambiguous && eligible('resume', progress, day))
 		return { kind: 'resume' };
 
-	if (c.hasHistory) return quiet;
+	if (c.hasHistory || progress.sessions >= 2) return start;
 
 	const choices = c.examples.filter((id) => eligible(id, progress, day));
 	const id = choices.find((key) => !progress.tips[key]) ?? choices[0];
 
-	return id ? { id, kind: 'example' } : quiet;
+	return id ? { id, kind: 'example' } : start;
 }
 
 export function recentChat<

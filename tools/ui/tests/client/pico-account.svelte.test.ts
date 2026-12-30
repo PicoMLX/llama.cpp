@@ -115,6 +115,21 @@ describe.runIf(IS_PICO_BUILD)('Pico account settings', () => {
 		await screen.getByRole('button', { exact: true, name: 'Data & devices' }).click();
 		await expect.element(screen.getByText('No requests recorded.')).toBeVisible();
 	});
+	it('keeps quiet mode off by default and remembers each account separately', async () => {
+		vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(member));
+		const screen = render(SettingsChat, { initialSection: 'general' });
+		const quiet = screen.getByRole('checkbox', { name: /Quiet mode/ });
+
+		await expect.element(quiet).not.toBeChecked();
+		await quiet.click();
+		await expect.element(quiet).toBeChecked();
+		settingsStore.config.apiKey = second;
+		await expect.element(quiet).not.toBeChecked();
+		settingsStore.config.apiKey = first;
+		await expect.element(quiet).toBeChecked();
+		await quiet.click();
+		await expect.element(quiet).not.toBeChecked();
+	});
 	it('keeps legacy browser instructions separate and scopes edits and explicitly blank chats by account', async () => {
 		vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(member));
 		const screen = render(SettingsChat, { initialSection: 'personalization' });

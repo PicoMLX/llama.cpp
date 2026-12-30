@@ -6,6 +6,10 @@
 	const account = usePicoProfile();
 	let open = $state(false);
 	const name = $derived(account.profile?.name);
+
+	export function greetingName() {
+		return identityDisplay.discreet ? undefined : name?.split(/\s+/)[0];
+	}
 </script>
 
 <button

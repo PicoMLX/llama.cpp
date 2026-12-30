@@ -13,6 +13,7 @@ export const examplePrompts = {
 export type ExampleID = keyof typeof examplePrompts;
 export const transferQuestion =
 	'Compare the first-year costs in the attached quotes. Include installation, service and delivery dates. Flag missing details and show where each figure came from.';
+export const priceQuestion = 'How much extra would we pay for faster delivery?';
 export const deadlineQuestion =
 	'We open in three weeks. Which supplier fits our deadline, and what should we confirm first?';
 export const noteQuestion =
@@ -29,8 +30,8 @@ export function nextQuestion(id: ExampleID, answer: string) {
 	const cues = {
 		maps: /\b(minutes?|min|Moscone)\b/i,
 		notes: /\b(fridge|milk|till)\b/i,
-		quotes: /\b(Arbor|Cielo|Marlow)\b/i,
-		sales: /\b(400|440|revenue)\b/i
+		quotes: /\b(deliver\w*|week\w*|supplier\w*|costs?|quotes?|prices?|Arbor|Cielo|Marlow)\b/i,
+		sales: /\b(revenue|sales|drinks?|discount)\b/i
 	};
 
 	if (
@@ -53,8 +54,8 @@ const examples: ExampleSpec[] = [
 	{
 		icon: Coffee,
 		id: 'quotes',
-		label: 'Northstar Coffee · Sample PDFs',
-		title: 'Which quote should we take?'
+		label: 'Northstar Coffee · 3 PDFs',
+		title: 'Who can deliver first?'
 	},
 	{ icon: MapIcon, id: 'maps', label: 'Sample trip', title: 'Can I walk to my meeting?' },
 	{

@@ -47,33 +47,33 @@ describe('Pico welcome choices', () => {
 		expect(choose()).toEqual({ id: 'quotes', kind: 'example' });
 		expect(choose({ blocked: true, recovery: true })).toEqual({ kind: 'recovery' });
 		for (const key of ['blocked', 'explicit', 'hasHistory', 'shown'])
-			expect(choose({ [key]: true }).kind).toBe('quiet');
-		expect(choose({ examples: [] }).kind).toBe('quiet');
+			expect(choose({ [key]: true }).kind).toBe('start');
+		expect(choose({ examples: [] }).kind).toBe('start');
 	});
 	it('caps unsolicited suggestions per visit, cools down, favors untried examples, and retires after three appearances', () => {
 		expect(showOnce(first, 'quotes', context.now)).toBe(true);
 		expect(showOnce(first, 'notes', context.now)).toBe(false);
 		expect(shownThisVisit(first)).toBe(true);
 		expect(shownThisVisit(second)).toBe(false);
-		expect(choose({ examples: ['quotes'], now: 56 * day }).kind).toBe('quiet');
+		expect(choose({ examples: ['quotes'], now: 56 * day }).kind).toBe('start');
 		expect(choose({ now: 57 * day })).toEqual({ id: 'notes', kind: 'example' });
 		for (const n of [57, 64]) {
 			sessionStorage.clear();
 			expect(showOnce(first, 'quotes', n * day)).toBe(true);
 		}
 		sessionStorage.clear();
-		expect(choose({ examples: ['quotes'], now: 99 * day }).kind).toBe('quiet');
+		expect(choose({ examples: ['quotes'], now: 99 * day }).kind).toBe('start');
 		expect(showOnce(first, 'quotes', 99 * day)).toBe(false);
 	});
 	it('merges completion with earlier dismissal, handles older hide flags and isolates accounts', () => {
 		localStorage.setItem(first, '1');
-		expect(choose().kind).toBe('quiet');
+		expect(choose().kind).toBe('start');
 		hideWelcome(first, false);
 		finishWelcome(first, 'quotes');
 		expect(choose()).toEqual({ id: 'notes', kind: 'example' });
 		hideWelcome(first, true);
 		finishWelcome(first, 'sales');
-		expect(choose().kind).toBe('quiet');
+		expect(choose().kind).toBe('start');
 		expect(readWelcome(second).hidden).toBe(false);
 		expect(Object.keys(readWelcome(second).tips)).toHaveLength(0);
 		expect(readWelcome(first).tips.quotes?.retired).toBe(true);
@@ -89,26 +89,26 @@ describe('Pico welcome choices', () => {
 	it('counts real work once per session and only offers a known return on landing', () => {
 		const returning = { hasHistory: true, recent: true };
 
-		expect(choose(returning).kind).toBe('quiet');
+		expect(choose(returning).kind).toBe('start');
 		finishWelcome(first);
 		finishWelcome(first);
 		expect(choose(returning).kind).toBe('resume');
-		expect(choose({ ...returning, explicit: true }).kind).toBe('quiet');
-		expect(choose({ hasHistory: true }).kind).toBe('quiet');
+		expect(choose({ ...returning, explicit: true }).kind).toBe('start');
+		expect(choose({ hasHistory: true }).kind).toBe('start');
 		sessionStorage.clear();
 		finishWelcome(first);
-		expect(choose(returning).kind).toBe('quiet');
-		expect(choose().kind).toBe('quiet');
+		expect(choose(returning).kind).toBe('resume');
+		expect(choose().kind).toBe('start');
 	});
 	it('does not feature a normal chat example or a dismissed resume', () => {
 		finishWelcome(first);
 		finishWelcome(first, 'notes');
-		expect(choose({ hasHistory: true, recent: true }).kind).toBe('quiet');
+		expect(choose({ hasHistory: true, recent: true }).kind).toBe('start');
 		finishWelcome(second);
 		finishWelcome(second, 'resume');
 		expect(
 			chooseWelcome({ ...context, hasHistory: true, recent: true }, readWelcome(second)).kind
-		).toBe('quiet');
+		).toBe('start');
 	});
 	it('uses only a current nonarchived, nonempty conversation in the 72-hour window', () => {
 		const row = { currNode: 'x', id: 'allowed', lastModified: day * 47 };

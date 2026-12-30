@@ -39,7 +39,7 @@ export default defineConfig(({ mode }) => {
 			'import.meta.env.LLAMA_UI_PICO_BUILD': JSON.stringify(isPicoBuild ? '1' : '0')
 		},
 
-		optimizeDeps: { include: ['vega', 'vega-interpreter', 'vega-lite'] },
+		optimizeDeps: { include: ['jszip', 'pptxgenjs', 'vega', 'vega-interpreter', 'vega-lite'] },
 
 		plugins: [
 			tailwindcss(),

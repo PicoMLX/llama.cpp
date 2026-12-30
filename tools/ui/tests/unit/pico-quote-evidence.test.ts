@@ -1,8 +1,4 @@
-import {
-	deliveryQuestion,
-	type Passage,
-	quoteEvidence
-} from '$lib/components/app/chat/ChatScreen/quote-evidence';
+import { type Passage, quoteEvidence } from '$lib/components/app/chat/ChatScreen/quote-evidence';
 import { describe, expect, it } from 'vitest';
 
 const pages: Passage[] = [
@@ -13,25 +9,19 @@ const pages: Passage[] = [
 ];
 
 describe('bundled quote arithmetic', () => {
-	it('keeps service on the second page and separates price from deadline', () => {
-		const { lines, summary } = quoteEvidence(pages, 3);
+	it('shows the actual pages, without baking in a lead time or a winner', () => {
+		const { sources } = quoteEvidence(pages);
 
-		expect(summary).toContain('Cielo');
-		expect(quoteEvidence(pages).summary).toContain('Arbor');
+		expect(sources.map((s) => s.total)).toEqual([8450, 8920, 9200]);
+		expect(sources[2].line).toContain('Marlow pp. 1–2');
+		expect(sources[2].pages.map((p) => p.page)).toEqual([1, 2]);
+		const updated = pages.map((p) => ({ ...p, text: p.text.replace('two weeks', '18 days') }));
 
-		expect(lines[0]).toMatch(/Arbor.*8,450.*too late/);
-		expect(lines[1]).toMatch(/Cielo.*8,920.*within deadline/);
-		expect(lines[2]).toMatch(/Marlow.*9,200.*unconfirmed/);
-		expect(quoteEvidence(pages).lines[0]).not.toContain('late');
-	});
-	it('uses delivery dates for the question from setup, not the cheapest price', () => {
-		expect(quoteEvidence(pages, undefined, deliveryQuestion).summary).toBe(
-			'Earliest confirmed delivery · Cielo in 2 weeks'
-		);
+		expect(quoteEvidence(updated).sources[1].pages[0].text).toContain('18 days');
 	});
 	it('recalculates from retrieved prices', () => {
 		expect(
-			quoteEvidence([{ ...pages[0], text: 'Service $510' }, ...pages.slice(1)]).lines[2]
+			quoteEvidence([{ ...pages[0], text: 'Service $510' }, ...pages.slice(1)]).sources[2].line
 		).toContain('$9,210');
 	});
 	it('withholds calculations on incomplete or malformed evidence', () => {
