@@ -54,26 +54,29 @@ export function usePicoProfile() {
 		void version;
 		const current = scope;
 
-		record = undefined;
+		if (!current || !available) {
+			record = undefined;
 
-		if (!current || !available) return;
+			return;
+		}
 
 		const controller = new AbortController();
 
 		void apiFetch<unknown>('/v1/pico/me', { cache: 'no-store', signal: controller.signal })
 			.then((value) => {
+				if (controller.signal.aborted || current !== scope) return;
+
 				const profile = parseProfile(value);
 
-				if (
-					profile &&
-					profile.name !== String(settingsStore.config.apiKey).trim() &&
-					!controller.signal.aborted &&
-					current === scope
-				)
-					record = { profile, scope: current };
+				// the last answer stays up while a new one loads, so the account doesn't blink on focus
+				record =
+					profile && profile.name !== String(settingsStore.config.apiKey).trim()
+						? { profile, scope: current }
+						: undefined;
 			})
 			.catch(() => {
 				/* Older servers and anonymous sessions have generic settings. */
+				if (!controller.signal.aborted) record = undefined;
 			});
 
 		return () => controller.abort();

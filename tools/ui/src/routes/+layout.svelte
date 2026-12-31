@@ -7,6 +7,7 @@
 	import {
 		DialogRecordingNotice,
 		ServerLoadingSplash,
+		ShareChatMenu,
 		SidebarNavigation
 	} from '$lib/components/app';
 	import PicoModelDownloads, {
@@ -23,10 +24,12 @@
 		MODELS_ROUTE_ID,
 		NEW_CHAT_TAB_ID,
 		SETTINGS_KEYS,
+		SHARE_LINK_ROUTE_ID,
 		TOOLTIP_DELAY_DURATION
 	} from '$lib/constants';
 	import { useKeyboardShortcuts } from '$lib/hooks/use-keyboard-shortcuts.svelte';
 	import { usePwa } from '$lib/hooks/use-pwa.svelte';
+	import { useSharedChatNotices } from '$lib/hooks/use-shared-chat-notices.svelte';
 	import { i18n } from '$lib/i18n';
 	import { RouterService } from '$lib/services/router.service';
 	import {
@@ -39,6 +42,7 @@
 		recordingNoticeStore,
 		serverStore,
 		settingsStore,
+		sharedChatsStore,
 		tabsStore,
 		toolsStore,
 		uiStore,
@@ -71,9 +75,18 @@
 	let showDownloads = $derived(checkFirstModel && downloadStatus?.has_chat_model === false);
 	let showModelCheck = $derived(checkFirstModel && checkingFirstModel);
 
+	// a chat opened by its share link stands alone: its reader may have no account, so nothing else of the app starts
+	let isShareLink = $derived(page.route.id === SHARE_LINK_ROUTE_ID);
+
 	// migrations and store startup, ordered explicitly instead of import side effects
-	void initStores().then(() => {
-		storesInitialized = true;
+	$effect.pre(() => {
+		if (isShareLink) return;
+
+		untrack(() => {
+			void initStores().then(() => {
+				storesInitialized = true;
+			});
+		});
 	});
 	i18n.init();
 
@@ -210,17 +223,20 @@
 
 	onMount(() => {
 		updateFavicon();
+
 		// snapshot of every backend running stream on first load, populates the sidebar spinners
 		// so the user sees each conv that has a live inference, even ones not opened yet
-		void chatStore.syncRemoteRunningStreams();
+		if (!isShareLink) void chatStore.syncRemoteRunningStreams();
 	});
 
 	// refresh that snapshot when the tab returns to the foreground, a stream may have advanced
 	// or ended while it was hidden. snapshot only, no polling
 	function handleVisibilityChange() {
-		if (document.visibilityState !== 'visible') return;
+		if (document.visibilityState !== 'visible' || isShareLink) return;
 
 		void chatStore.syncRemoteRunningStreams();
+
+		if (IS_PICO_BUILD) sharedChatsStore.handleChange();
 	}
 
 	$effect(() => {
@@ -404,6 +420,20 @@
 		});
 	});
 
+	// List the chats others share with this account, and again for a new API key
+	$effect(() => {
+		if (!IS_PICO_BUILD || !storesInitialized) return;
+
+		void serverStore.props;
+		void settingsStore.config.apiKey;
+
+		untrack(() => {
+			void sharedChatsStore.load();
+		});
+	});
+
+	useSharedChatNotices(() => IS_PICO_BUILD && storesInitialized && !isShareLink);
+
 	// Sync settings when server props are loaded
 	$effect(() => {
 		const serverProps = serverStore.props;
@@ -506,12 +536,14 @@
 <svelte:window
 	bind:innerHeight
 	bind:innerWidth
-	onkeydown={showDownloads || showModelCheck ? undefined : handleKeydown}
+	onkeydown={showDownloads || showModelCheck || isShareLink ? undefined : handleKeydown}
 />
 <svelte:document onvisibilitychange={handleVisibilityChange} />
 
 <Tooltip.Provider delayDuration={TOOLTIP_DELAY_DURATION}>
-	{#if showDownloads && downloadStatus}
+	{#if isShareLink}
+		{@render children?.()}
+	{:else if showDownloads && downloadStatus}
 		<PicoModelDownloads reconnecting={reconnectingDownloads} status={downloadStatus} />
 	{:else if showModelCheck}
 		<ServerLoadingSplash class="min-h-dvh" />
@@ -528,6 +560,10 @@
 		</div>
 
 		<DialogRecordingNotice />
+
+		{#if IS_PICO_BUILD}
+			<ShareChatMenu />
+		{/if}
 	{/if}
 
 	<ModeWatcher />

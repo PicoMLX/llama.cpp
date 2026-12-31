@@ -19,11 +19,17 @@ export const ROUTES = {
 	MODELS: '#/models',
 	/** Search — mobile-only full-page conversation search. */
 	SEARCH: '#/search',
+	/** A chat opened by its share link; works without an account. */
+	SHARE_LINK: '#/shared',
+	/** A chat another account shares with this one. */
+	SHARED_CHAT: '#/shared-with-me',
 	/** Root — start of the app. */
 	START: '#/'
 } as const;
 
 export const DASHBOARD_ROUTE_ID = '/dashboard';
+
+export const SHARE_LINK_ROUTE_ID = '/shared/[token]';
 
 /** SvelteKit route id of the models manager, as `page.route.id` reports it. */
 export const MODELS_ROUTE_ID = '/models';

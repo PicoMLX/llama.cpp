@@ -45,6 +45,9 @@ export { groupsStore } from './groups.svelte';
 // CHAT STORAGE (this browser or Pico Server)
 export { chatStorageStore } from './chat-storage.svelte';
 
+// SHARED CHATS (read-only, between accounts on Pico Server)
+export { sharedChatsStore } from './shared-chats.svelte';
+
 // SCHEDULED TASKS (the open chat's tasks on Pico Server)
 export { scheduledTasksStore } from './scheduled-tasks.svelte';
 

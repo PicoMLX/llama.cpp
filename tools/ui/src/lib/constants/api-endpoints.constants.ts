@@ -27,6 +27,12 @@ export const API_CONVERSATIONS = {
 	GROUPS: '/v1/conversation_groups'
 };
 
+// Read-only chats on Pico Server: the ones other accounts share, and the one a share link opens without an account
+export const API_SHARED_CHATS = {
+	CHATS: '/v1/pico/shared_chats',
+	LINKS: '/v1/pico/share_links'
+};
+
 // Pico Server's scheduled tasks of the signed-in account, served beside the chat storage routes
 export const API_SCHEDULED_TASKS = '/v1/scheduled_tasks';
 

@@ -6,7 +6,6 @@
 	import { sampleQuotes } from './example-library';
 	import { type ExampleID, examplePrompts, nextQuestion, visibilityKey } from './explore-pico';
 	import ExplorePico from './ExplorePico.svelte';
-	import PicoAccountControl from './PicoAccountControl.svelte';
 	import { quietMode } from './quiet-mode';
 	import RelayDestination from './RelayDestination.svelte';
 	import { finishWelcome } from './welcome';
@@ -17,6 +16,7 @@
 		ChatScreenDragOverlay,
 		ChatScreenForm,
 		ChatScreenServerError,
+		ChatScreenSharingNotice,
 		ChatScreenStreamResumeStatus,
 		ServerLoadingSplash
 	} from '$lib/components/app';
@@ -36,6 +36,7 @@
 	import { useChatScreenDragAndDrop } from '$lib/hooks/use-chat-screen-drag-and-drop.svelte';
 	import { useChatScreenFileUpload } from '$lib/hooks/use-chat-screen-file-upload.svelte';
 	import { useKeyboardShortcuts } from '$lib/hooks/use-keyboard-shortcuts.svelte';
+	import { usePicoProfile } from '$lib/hooks/use-pico-profile.svelte';
 	import { createStickToBottom } from '$lib/hooks/use-stick-to-bottom.svelte';
 	import { DatabaseService } from '$lib/services/database.service';
 	import {
@@ -45,6 +46,7 @@
 		serverStore,
 		settingsStore
 	} from '$lib/stores';
+	import { identityDisplay } from '$lib/stores/pico-identity-display.svelte';
 	import { parseFilesToMessageExtras } from '$lib/utils/browser-only';
 	import { type DirectRelay, relayCandidates, relayCommand } from '$lib/utils/cross-chat';
 	import { onDestroy, tick, untrack } from 'svelte';
@@ -72,7 +74,7 @@
 	// Empty chats can already have a system message, including saved instructions.
 	const showExplore = $derived(IS_PICO_BUILD && isEmpty);
 	const exampleScope = $derived(visibilityKey(String(settingsStore.config.apiKey ?? '')));
-	let accountControl = $state<ReturnType<typeof PicoAccountControl>>();
+	const account = usePicoProfile();
 	let explore = $state<ReturnType<typeof ExplorePico>>();
 	// Help owns its settings dialog. Apply the saved layout once the user closes it.
 	const quiet = $derived(
@@ -501,8 +503,6 @@
 		role="main"
 	>
 		{#if IS_PICO_BUILD}
-			<PicoAccountControl bind:this={accountControl} />
-
 			<ChatScreenHeader onInstructions={() => chatScreenForm?.editInstructions()} />
 		{/if}
 
@@ -528,7 +528,7 @@
 							chatScreenForm.hasWork() ||
 							!!activeErrorDialog ||
 							isCurrentConversationLoading}
-						name={accountControl?.greetingName()}
+						name={identityDisplay.discreet ? undefined : account.profile?.name.split(/\s+/)[0]}
 						offline={hasPropsError || serverStore.status === 503}
 						onattach={() => chatScreenForm?.chooseFiles()}
 						onexample={(id) => chatScreenForm?.stageExample(examplePrompts[id], id) ?? false}
@@ -581,6 +581,10 @@
 					<ChatScreenActionScrollDown onclick={() => stick.scrollToBottom('smooth')} />
 				{/if}
 			</div>
+
+			{#if IS_PICO_BUILD}
+				<ChatScreenSharingNotice />
+			{/if}
 
 			<ChatScreenForm
 				bind:this={chatScreenForm}

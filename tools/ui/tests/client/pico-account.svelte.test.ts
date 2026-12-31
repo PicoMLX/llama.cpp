@@ -1,8 +1,8 @@
 import '../../src/app.css';
-import PicoAccountControl from '$lib/components/app/chat/ChatScreen/PicoAccountControl.svelte';
+import SidebarNavigationHarness from './components/SidebarNavigationHarness.svelte';
 import SettingsChat from '$lib/components/app/settings/SettingsChat/SettingsChat.svelte';
 import { IS_PICO_BUILD } from '$lib/constants';
-import { serverStore, settingsStore } from '$lib/stores';
+import { serverStore, settingsStore, uiStore } from '$lib/stores';
 import type { ApiLlamaCppServerProps } from '$lib/types';
 import {
 	instructionScope,
@@ -29,6 +29,7 @@ const previous = settingsStore.config;
 
 beforeEach(async () => {
 	await page.viewport(1440, 900);
+	uiStore.isSidebarExpanded = true;
 	settingsStore.config = { ...previous, apiKey: first, systemMessage: 'Prior device text' };
 	serverStore.props = {
 		conversation_storage: true,
@@ -56,11 +57,11 @@ describe.runIf(IS_PICO_BUILD)('Pico account settings', () => {
 			.spyOn(globalThis, 'fetch')
 			.mockImplementationOnce(() => response)
 			.mockResolvedValueOnce(Response.json(member));
-		const screen = render(PicoAccountControl);
+		const screen = render(SidebarNavigationHarness);
 
 		await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
 		settingsStore.config.apiKey = second;
-		const button = screen.getByRole('button', { name: 'Open settings for Pat Member' });
+		const button = screen.getByRole('button', { name: 'Account menu for Pat Member' });
 
 		await expect.element(button).toBeVisible();
 		finish(Response.json(admin));
@@ -69,7 +70,7 @@ describe.runIf(IS_PICO_BUILD)('Pico account settings', () => {
 		expect(fetcher.mock.calls[0][1]?.cache).toBe('no-store');
 		settingsStore.config.apiKey = '';
 		await expect.element(button).not.toBeInTheDocument();
-		await expect.element(screen.getByRole('button', { name: 'Open chat settings' })).toBeVisible();
+		await expect.element(screen.getByRole('button', { name: /^Settings/ })).toBeVisible();
 	});
 	it.each([
 		null,
@@ -81,12 +82,33 @@ describe.runIf(IS_PICO_BUILD)('Pico account settings', () => {
 			.mockImplementation(async () =>
 				value ? Response.json(value) : new Response(null, { status: 204 })
 			);
-		const screen = render(PicoAccountControl);
+		const screen = render(SidebarNavigationHarness);
 
 		await vi.waitFor(() => expect(fetcher).toHaveBeenCalled());
-		await expect.element(screen.getByRole('button', { name: 'Open chat settings' })).toBeVisible();
+		await expect.element(screen.getByRole('button', { name: /^Settings/ })).toBeVisible();
 		expect(screen.container.textContent).not.toContain(first);
 	});
+	it.each([true, false])(
+		'keeps the initials at the lower left with settings in their menu, expanded=%s',
+		async (expanded) => {
+			vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(admin));
+			uiStore.isSidebarExpanded = expanded;
+			const screen = render(SidebarNavigationHarness);
+			const button = screen.getByRole('button', { name: 'Account menu for Alex Administrator' });
+
+			await expect.element(button).toBeVisible();
+			expect(button.element().textContent?.trim()).toBe('AA');
+			const box = button.element().getBoundingClientRect();
+
+			expect(box.left).toBeLessThan(24);
+			expect(box.bottom).toBeGreaterThan(900 - 32);
+			expect(box.bottom).toBeLessThanOrEqual(900);
+			await button.click();
+			await expect.element(page.getByRole('menuitem', { name: 'People' })).toBeVisible();
+			await page.getByRole('menuitem', { name: 'Settings' }).click();
+			await expect.element(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+		}
+	);
 	it('uses verified admin and save capabilities and reads a dismissed recording disclosure', async () => {
 		vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
 			if (String(url).endsWith('/v1/pico/me'))

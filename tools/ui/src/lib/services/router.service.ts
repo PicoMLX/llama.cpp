@@ -14,4 +14,8 @@ export class RouterService {
 	static citedMessage(hash: string): string | undefined {
 		return hash.split('#message-')[1] || undefined;
 	}
+
+	static sharedChat(id: string): string {
+		return `${ROUTES.SHARED_CHAT}/${id}`;
+	}
 }

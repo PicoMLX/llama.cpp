@@ -104,6 +104,8 @@ class UiStore {
 	modelsSelectorCloseSignal = $state(0);
 	/** Bumped when the composer asks the header to open its model picker. */
 	modelsSelectorOpenSignal = $state(0);
+	/** The chat the share menu is open for and the element it points at, `null` while closed. */
+	shareChat = $state.raw<{ anchor: HTMLElement | null; id: string } | null>(null);
 	/** Section ids in the order the user dragged them into, kept across reloads. */
 	sidebarSectionOrder = $state<string[]>(loadSidebarSectionOrder());
 	/** Expanded desktop sidebar width in px; null keeps the stylesheet default. */
@@ -286,6 +288,11 @@ class UiStore {
 		} else {
 			localStorage.setItem(SIDEBAR_WIDTH_LOCALSTORAGE_KEY, String(width));
 		}
+	}
+
+	/** Opens the share menu for a chat, or closes it when it is already open there. */
+	toggleShareChat(id: string, anchor: HTMLElement | null): void {
+		this.shareChat = this.shareChat?.id === id ? null : { anchor, id };
 	}
 
 	/** Fold or unfold a sidebar conversation section and remember it. */

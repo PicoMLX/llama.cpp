@@ -309,6 +309,69 @@ function parseEvent(record: string): ApiConversationEvent | null {
 	}
 }
 
+/**
+ * Reads the change notices at `path` until `signal` aborts, and hands
+ * `onEvent` the ones other windows caused. A dropped stream reconnects
+ * with backoff. The server replays nothing, so `onOpen` runs each time a
+ * stream opens, the first one too: a change made before it is never notified.
+ */
+export async function watchConversationEvents(
+	path: string,
+	headers: Record<string, string> | undefined,
+	signal: AbortSignal,
+	onEvent: (event: ApiConversationEvent) => void,
+	onOpen: () => void
+): Promise<void> {
+	let delay: number = CONVERSATION_EVENTS.INITIAL_RECONNECT_DELAY_MS;
+
+	while (!signal.aborted) {
+		try {
+			const response = await fetch(`${base}${path}`, {
+				headers,
+				signal
+			});
+
+			if (response.ok && response.body) {
+				const reader = response.body.getReader();
+				const decoder = new TextDecoder();
+
+				let buffer = '';
+
+				delay = CONVERSATION_EVENTS.INITIAL_RECONNECT_DELAY_MS;
+				onOpen();
+
+				while (!signal.aborted) {
+					const { done, value } = await reader.read();
+
+					if (done) break;
+
+					buffer += decoder.decode(value, { stream: true });
+
+					const { records, rest } = splitSseRecords(buffer);
+
+					buffer = rest;
+
+					for (const record of records) {
+						const event = parseEvent(record);
+
+						if (event && event.data.origin_client_id !== CLIENT_ID) onEvent(event);
+					}
+				}
+			}
+		} catch {
+			// network drop or abort falls through to the reconnect delay
+		}
+
+		if (signal.aborted) return;
+
+		await new Promise((resolve) => setTimeout(resolve, delay));
+		delay = Math.min(
+			delay * CONVERSATION_EVENTS.BACKOFF_MULTIPLIER,
+			CONVERSATION_EVENTS.MAX_RECONNECT_DELAY_MS
+		);
+	}
+}
+
 function toGroup(record: ApiConversationGroup): Group {
 	return {
 		createdAt: record.created_at_ms,
@@ -789,66 +852,19 @@ export class ServerChatStore implements ChatStore {
 		return version;
 	}
 
-	/**
-	 * Reads Pico Server's change notices until `signal` aborts, and hands
-	 * `onEvent` the ones other windows caused. A dropped stream reconnects
-	 * with backoff. The server replays nothing, so `onOpen` runs each time a
-	 * stream opens, the first one too: a change made before it is never
-	 * notified. The stream goes out as this store's account.
-	 */
-	async watchEvents(
+	/** Follows the account's change notices, see watchConversationEvents. The stream goes out as this store's account. */
+	watchEvents(
 		signal: AbortSignal,
 		onEvent: (event: ApiConversationEvent) => void,
 		onOpen: () => void
 	): Promise<void> {
-		let delay: number = CONVERSATION_EVENTS.INITIAL_RECONNECT_DELAY_MS;
-
-		while (!signal.aborted) {
-			try {
-				const response = await fetch(`${base}${API_CONVERSATIONS.EVENTS}`, {
-					headers: this.auth.headers,
-					signal
-				});
-
-				if (response.ok && response.body) {
-					const reader = response.body.getReader();
-					const decoder = new TextDecoder();
-
-					let buffer = '';
-
-					delay = CONVERSATION_EVENTS.INITIAL_RECONNECT_DELAY_MS;
-					onOpen();
-
-					while (!signal.aborted) {
-						const { done, value } = await reader.read();
-
-						if (done) break;
-
-						buffer += decoder.decode(value, { stream: true });
-
-						const { records, rest } = splitSseRecords(buffer);
-
-						buffer = rest;
-
-						for (const record of records) {
-							const event = parseEvent(record);
-
-							if (event && event.data.origin_client_id !== CLIENT_ID) onEvent(event);
-						}
-					}
-				}
-			} catch {
-				// network drop or abort falls through to the reconnect delay
-			}
-
-			if (signal.aborted) return;
-
-			await new Promise((resolve) => setTimeout(resolve, delay));
-			delay = Math.min(
-				delay * CONVERSATION_EVENTS.BACKOFF_MULTIPLIER,
-				CONVERSATION_EVENTS.MAX_RECONNECT_DELAY_MS
-			);
-		}
+		return watchConversationEvents(
+			API_CONVERSATIONS.EVENTS,
+			this.auth.headers,
+			signal,
+			onEvent,
+			onOpen
+		);
 	}
 
 	private async addItems(

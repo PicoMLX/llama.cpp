@@ -21,11 +21,23 @@ import { toast } from 'svelte-sonner';
  * @returns Promise<boolean> - True if successful, false otherwise
  */
 export async function copyToClipboard(
-	text: string,
+	text: string | Promise<string>,
 	successMessage = 'Copied to clipboard',
 	errorMessage = 'Failed to copy to clipboard'
 ): Promise<boolean> {
 	try {
+		// a browser refuses a copy made after a wait, so it gets the pending text within the click
+		if (typeof text !== 'string' && navigator.clipboard?.write) {
+			const blob = text.then((value) => new Blob([value], { type: 'text/plain' }));
+
+			await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
+			toast.success(successMessage);
+
+			return true;
+		}
+
+		text = await text;
+
 		// Try modern clipboard API first (secure contexts only)
 		if (navigator.clipboard && navigator.clipboard.writeText) {
 			await navigator.clipboard.writeText(text);
@@ -41,13 +53,17 @@ export async function copyToClipboard(
 		textArea.style.position = 'fixed';
 		textArea.style.left = '-999999px';
 		textArea.style.top = '-999999px';
-		document.body.appendChild(textArea);
+		// an open dialog or popover pulls the focus back from anything outside it
+		(
+			document.activeElement?.closest('[role="dialog"], [data-slot="popover-content"]') ??
+			document.body
+		).appendChild(textArea);
 		textArea.focus();
 		textArea.select();
 
 		const successful = document.execCommand('copy');
 
-		document.body.removeChild(textArea);
+		textArea.remove();
 
 		if (successful) {
 			toast.success(successMessage);

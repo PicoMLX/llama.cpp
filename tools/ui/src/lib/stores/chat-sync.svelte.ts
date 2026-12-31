@@ -24,6 +24,7 @@ import { chatStore } from '$lib/stores/chat/index.svelte';
 import { conversationsStore } from '$lib/stores/conversations/index.svelte';
 import { groupsStore } from '$lib/stores/groups.svelte';
 import { scheduledTasksStore } from '$lib/stores/scheduled-tasks.svelte';
+import { sharedChatsStore } from '$lib/stores/shared-chats.svelte';
 import type { ApiConversationEvent } from '$lib/types/api';
 import { isAbortError } from '$lib/utils/abort';
 
@@ -154,6 +155,11 @@ class ChatSyncStore {
 				this.groupsChanged = true;
 
 				break;
+			case ConversationEventType.SHARED_CHAT_CHANGED:
+				// someone else's chat, or who can read one: no chat of this account changed itself
+				sharedChatsStore.handleChange();
+
+				return;
 			default:
 				return;
 		}
@@ -221,6 +227,7 @@ class ChatSyncStore {
 		this.groupsChanged = true;
 		this.scheduleReload();
 		void scheduledTasksStore.reload();
+		sharedChatsStore.handleChange();
 	}
 
 	/** Runs the skipped reload once this window is no longer busy in the chat, if it is still open. */
