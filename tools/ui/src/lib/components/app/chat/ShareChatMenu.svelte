@@ -83,6 +83,9 @@
 
 	/** The chat's link, turned on first when it isn't yet. The menu may show another chat by then. */
 	async function linkUrl(id: string): Promise<string> {
+		// one of them may turn the link off
+		await changes;
+
 		if (!sharedChatsStore.sharing[id]?.link_token) await change(id, () => ({ link: true }));
 
 		const linked = sharedChatsStore.sharing[id];

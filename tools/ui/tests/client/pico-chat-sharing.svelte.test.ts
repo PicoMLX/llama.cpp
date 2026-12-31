@@ -254,6 +254,33 @@ describe('Share menu', () => {
 		expect(posts).toEqual([{ viewer_ids: ['cara', 'bob'] }, { viewer_ids: ['bob'] }]);
 	});
 
+	it('copies a working link when it is clicked while the old one is being turned off', async () => {
+		const answer = vi.mocked(globalThis.fetch).getMockImplementation()!;
+
+		let copied = '';
+		let finish = () => {};
+
+		const held = new Promise<void>((resolve) => (finish = resolve));
+
+		vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+			if (init?.method === 'POST') await held;
+
+			return answer(input, init);
+		});
+		vi.spyOn(navigator.clipboard, 'write').mockImplementation(async ([item]) => {
+			copied = await (await item.getType('text/plain')).text();
+		});
+		sharing.link_token = OTHER_TOKEN;
+		uiStore.toggleShareChat(CHAT, document.body);
+		render(ShareChatMenu);
+
+		await page.getByRole('button', { name: 'Turn off link' }).click();
+		await page.getByRole('button', { name: 'Copy link' }).click();
+		finish();
+		await vi.waitFor(() => expect(copied).toContain(TOKEN));
+		expect(posts).toEqual([{ link: false }, { link: true }]);
+	});
+
 	it('stays filled in while the list of shared chats has yet to arrive', async () => {
 		settingsStore.config = { ...settingsStore.config, apiKey: 'dana-key' };
 		vi.mocked(globalThis.fetch).mockImplementation(async (input) =>
