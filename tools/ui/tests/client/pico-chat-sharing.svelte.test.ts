@@ -228,6 +228,32 @@ describe('Share menu', () => {
 		await vi.waitFor(() => expect(posts).toEqual([{ viewer_ids: ['cara'] }]));
 	});
 
+	it('makes a second change that is clicked while the first is being saved', async () => {
+		const answer = vi.mocked(globalThis.fetch).getMockImplementation()!;
+
+		let finish = () => {};
+
+		const held = new Promise<void>((resolve) => (finish = resolve));
+
+		vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+			if (init?.method === 'POST') await held;
+
+			return answer(input, init);
+		});
+		uiStore.toggleShareChat(CHAT, document.body);
+		render(ShareChatMenu);
+
+		const bob = page.getByRole('button', { name: 'Share with Bob' });
+		const cara = page.getByRole('button', { name: 'Share with Cara' });
+
+		await bob.click();
+		await cara.click();
+		finish();
+		await expect.element(bob).toHaveAttribute('aria-pressed', 'true');
+		await expect.element(cara).toHaveAttribute('aria-pressed', 'false');
+		expect(posts).toEqual([{ viewer_ids: ['cara', 'bob'] }, { viewer_ids: ['bob'] }]);
+	});
+
 	it('stays filled in while the list of shared chats has yet to arrive', async () => {
 		settingsStore.config = { ...settingsStore.config, apiKey: 'dana-key' };
 		vi.mocked(globalThis.fetch).mockImplementation(async (input) =>

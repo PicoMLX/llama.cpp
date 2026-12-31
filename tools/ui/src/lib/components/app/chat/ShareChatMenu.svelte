@@ -25,7 +25,8 @@
 	const accounts = $derived(serverStore.props?.conversation_storage === true);
 	const sharing = $derived(chatId ? sharedChatsStore.sharing[chatId] : undefined);
 	const onThisMac = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-	let saving = $state(false);
+	/** Changes run one after another. */
+	let changes: Promise<void> = Promise.resolve();
 	let problem = $state('');
 
 	$effect(() => {
@@ -53,32 +54,36 @@
 		problem = error instanceof Error ? error.message : String(error);
 	}
 
-	async function change(change: { viewer_ids?: string[]; link?: boolean }): Promise<void> {
-		if (!chatId || saving) return;
-
-		saving = true;
+	/** Saves a change once the ones before it are saved; `next` reads who has access then, so none is undone. */
+	function change(
+		id: string,
+		next: () => { viewer_ids?: string[]; link?: boolean }
+	): Promise<void> {
 		problem = '';
+		changes = changes.then(async () => {
+			try {
+				await sharedChatsStore.changeSharing(id, next());
+			} catch (error) {
+				if (chatId === id) show(error);
+			}
+		});
 
-		try {
-			await sharedChatsStore.changeSharing(chatId, change);
-		} catch (error) {
-			show(error);
-		} finally {
-			saving = false;
-		}
+		return changes;
 	}
 
-	function setAccess(personId: string, access: boolean) {
-		const others = (sharing?.people ?? [])
-			.filter((person) => person.has_access && person.id !== personId)
-			.map((person) => person.id);
+	function setAccess(id: string, personId: string, access: boolean) {
+		void change(id, () => {
+			const others = (sharedChatsStore.sharing[id]?.people ?? [])
+				.filter((person) => person.has_access && person.id !== personId)
+				.map((person) => person.id);
 
-		void change({ viewer_ids: access ? [...others, personId] : others });
+			return { viewer_ids: access ? [...others, personId] : others };
+		});
 	}
 
 	/** The chat's link, turned on first when it isn't yet. The menu may show another chat by then. */
 	async function linkUrl(id: string): Promise<string> {
-		if (!sharedChatsStore.sharing[id]?.link_token) await change({ link: true });
+		if (!sharedChatsStore.sharing[id]?.link_token) await change(id, () => ({ link: true }));
 
 		const linked = sharedChatsStore.sharing[id];
 
@@ -159,7 +164,7 @@
 							aria-label="Share with {person.name}"
 							aria-pressed={person.has_access}
 							class="flex w-full cursor-pointer flex-col items-center gap-1 rounded-lg p-1.5 transition-colors hover:bg-foreground/5"
-							onclick={() => setAccess(person.id, !person.has_access)}
+							onclick={() => chatId && setAccess(chatId, person.id, !person.has_access)}
 							title={person.email}
 							type="button"
 						>
@@ -214,7 +219,7 @@
 			{#if sharing.link_token}
 				<button
 					class="flex min-h-11 w-full cursor-pointer items-center gap-3 border-t border-border/50 px-3 text-left text-destructive transition-colors hover:bg-foreground/5"
-					onclick={() => void change({ link: false })}
+					onclick={() => chatId && void change(chatId, () => ({ link: false }))}
 					type="button"
 				>
 					<span class="flex-1">Turn off link</span>
