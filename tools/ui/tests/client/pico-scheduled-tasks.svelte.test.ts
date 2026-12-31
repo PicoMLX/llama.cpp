@@ -679,6 +679,46 @@ describe('discovering scheduling tools for a saved chat', () => {
 		await vi.waitFor(isIdle);
 	});
 
+	it.each(['Allow', 'Deny'])(
+		'requires a decision on the outline and handles disconnects (%s)',
+		async (decision) => {
+			await openChat();
+			server.storedChatTools = [
+				{
+					alwaysAsks: true,
+					approvalRequired: true,
+					name: 'draft_document',
+					title: 'Send outline to document Mac'
+				}
+			];
+			const args = {
+				format: 'docx',
+				lines: ['Costs', 'Annual budget'],
+				route: '012345678abc',
+				title: 'Purchase'
+			};
+
+			streams.push(approvalFor('draft_document', args), TEXT_STREAM, TEXT_STREAM);
+			const screen = render(PicoChatScreenHarness);
+			const turn = chatStore.sendMessage('Prepare the report');
+
+			await expect.element(screen.getByRole('button', { exact: true, name: 'Deny' })).toBeVisible();
+			expect(picoTool(0).allowed_tools).toContain('draft_document');
+			expect(picoTool(0).require_approval?.never.tool_names).not.toContain('draft_document');
+			expect(responseBodies).toHaveLength(1);
+			await screen.getByRole('button', { exact: true, name: decision }).click();
+			await turn;
+			expect((responseBodies[1].input as unknown[]).at(-1)).toMatchObject({
+				approve: decision === 'Allow'
+			});
+			server.storedChatTools = [];
+			await send(screen, 'Prepare it here');
+			await vi.waitFor(() => expect(responseBodies).toHaveLength(3));
+			await vi.waitFor(isIdle);
+			expect(picoTool(2).allowed_tools).not.toContain('draft_document');
+		}
+	);
+
 	it('offers image generation only while the saved chat advertises it', async () => {
 		const image = { approvalRequired: false, name: 'generate_image', title: 'Generate Image' };
 
