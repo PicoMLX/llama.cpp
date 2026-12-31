@@ -5,6 +5,7 @@
 		Download,
 		FolderInput,
 		GitBranch,
+		Link,
 		ListChecks,
 		Loader2,
 		MoreHorizontal,
@@ -12,12 +13,13 @@
 		Pencil,
 		Pin,
 		PinOff,
+		Share,
 		Square,
 		Trash2,
 		Unlink
 	} from '@lucide/svelte';
 	import { ContextMenuActions, DropdownMenuActions } from '$lib/components/app';
-	import { TruncatedText } from '$lib/components/app';
+	import { PersonInitials, TruncatedText } from '$lib/components/app';
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import * as Tooltip from '$lib/components/ui/tooltip';
 	import {
@@ -38,6 +40,7 @@
 		deviceStore,
 		groupsStore,
 		settingsStore,
+		sharedChatsStore,
 		sidebarDragStore,
 		tabsStore,
 		uiStore
@@ -80,8 +83,17 @@
 	let renderActionsDropdown = $state(false);
 	let dropdownOpen = $state(false);
 	let contextMenuOpen = $state(false);
+	let row = $state<HTMLElement | null>(null);
 
 	let isLoading = $derived(chatStore.getAllLoadingChats().includes(conversation.id));
+	/** Who else can read the chat, if anyone. */
+	let sharing = $derived(IS_PICO_BUILD ? sharedChatsStore.sharedByMe[conversation.id] : undefined);
+	let sharedWith = $derived(
+		[
+			...(sharing?.people.map((person) => person.name) ?? []),
+			...(sharing?.has_link ? ['anyone with the link'] : [])
+		].join(', ')
+	);
 	let isLanding = $derived(sidebarDragStore.landingConvId === conversation.id);
 
 	// the row's own controls (the fork link, stop, its menu) keep their press
@@ -191,6 +203,19 @@
 			onclick: handleEdit,
 			shortcut: isActive ? SHORTCUT_EDIT_CONVERSATION : undefined
 		},
+		...(IS_PICO_BUILD
+			? [
+					{
+						icon: Share,
+						label: 'Share',
+						onclick: (event: Event) => {
+							event.stopPropagation();
+							// the menu that holds this action has to close first
+							setTimeout(() => uiStore.toggleShareChat(conversation.id, row), 0);
+						}
+					}
+				]
+			: []),
 		...groupActions,
 		...(IS_PICO_BUILD && DatabaseService.serverStore
 			? [
@@ -318,6 +343,7 @@
 
 <ContextMenuActions bind:open={contextMenuOpen} {actions} disabled={isSelectionMode}>
 	<button
+		bind:this={row}
 		class="group flex min-h-9 w-full cursor-pointer items-center justify-between space-x-3 rounded-lg py-1.5 text-left md:min-h-8 md:py-1 transition-colors hover:bg-foreground/10 hover:text-foreground {isLanding
 			? 'invisible'
 			: ''} {isActive
@@ -409,6 +435,33 @@
 
 			<TruncatedText class="text-sm" showTooltip={false} text={conversation.name} />
 		</div>
+
+		{#if sharing && (!renderActionsDropdown || deviceStore.isMobile)}
+			<span
+				aria-label="Shared with {sharedWith}"
+				class="flex shrink-0 items-center gap-0.5"
+				role="img"
+				title="Shared with {sharedWith}"
+			>
+				{#each sharing.people.slice(0, sharing.people.length > 3 ? 2 : 3) as person (person.id)}
+					<PersonInitials class="size-5 text-[9px]" name={person.name} />
+				{/each}
+
+				{#if sharing.people.length > 3}
+					<span
+						class="grid size-5 place-items-center rounded-full bg-secondary text-[9px] font-medium text-secondary-foreground"
+						>+{sharing.people.length - 2}</span
+					>
+				{/if}
+
+				{#if sharing.has_link}
+					<span
+						class="grid size-5 place-items-center rounded-full bg-secondary text-secondary-foreground"
+						><Link class="size-2.5" /></span
+					>
+				{/if}
+			</span>
+		{/if}
 
 		{#if !isSelectionMode && (renderActionsDropdown || (IS_PICO_BUILD && deviceStore.isMobile))}
 			<div class="actions flex items-center">

@@ -88,7 +88,9 @@ export enum ConversationEventType {
 	CONVERSATION_CHANGED = 'conversation.changed',
 	CONVERSATION_DELETED = 'conversation.deleted',
 	GROUP_CHANGED = 'group.changed',
-	GROUP_DELETED = 'group.deleted'
+	GROUP_DELETED = 'group.deleted',
+	/** A chat another account shares changed, or was shared or stopped being shared. */
+	SHARED_CHAT_CHANGED = 'shared_chat.changed'
 }
 
 /**

@@ -705,6 +705,21 @@ export { default as ChatScreenForm } from './ChatScreen/ChatScreenForm.svelte';
 export { default as ChatScreenServerError } from './ChatScreen/ChatScreenServerError.svelte';
 
 /**
+ * Says who else can read the open chat, above the message box, with a button to change it.
+ * Renders nothing while the chat is private.
+ */
+export { default as ChatScreenSharingNotice } from './ChatScreen/ChatScreenSharingNotice.svelte';
+
+/**
+ * Menu for who can read a chat kept on Pico Server: accounts on the server, and a link that needs
+ * none. Says what sharing needs when it can't be used. Opened by `uiStore.toggleShareChat`.
+ */
+export { default as ShareChatMenu } from './ShareChatMenu.svelte';
+
+/** A chat someone else shares, read-only and live. Used for shared chats and share links. */
+export { default as SharedChat } from './SharedChat.svelte';
+
+/**
  * Stream resume status indicator. Shows a small "Reconnecting to the stream..."
  * banner with a spinner while `chatStore.streamConnectionState` is `resuming`,
  * i.e. after a dropped connection is reattaching to the live SSE replay buffer.

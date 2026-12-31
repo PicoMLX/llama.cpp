@@ -1,7 +1,14 @@
 <script lang="ts">
 	import ContextGaugeDetails from '../ChatForm/ChatFormContextGauge/ContextGaugeDetails.svelte';
 	import ChatScreenScheduledTasks from './ChatScreenScheduledTasks.svelte';
-	import { CalendarClock, Info, MessageSquare, MoreHorizontal, Settings2 } from '@lucide/svelte';
+	import {
+		CalendarClock,
+		Info,
+		MessageSquare,
+		MoreHorizontal,
+		Settings2,
+		Share
+	} from '@lucide/svelte';
 	import { DialogSettingsChat } from '$lib/components/app';
 	import { Button } from '$lib/components/ui/button';
 	import * as Dialog from '$lib/components/ui/dialog';
@@ -11,7 +18,7 @@
 	import { useContextGauge } from '$lib/hooks/use-context-gauge.svelte';
 	import { useConversationProcessing } from '$lib/hooks/use-conversation-processing.svelte';
 	import { RouterService } from '$lib/services/router.service';
-	import { chatStorageStore, chatStore, conversationsStore } from '$lib/stores';
+	import { chatStorageStore, chatStore, conversationsStore, uiStore } from '$lib/stores';
 
 	let { onInstructions }: { onInstructions?: () => void } = $props();
 
@@ -71,7 +78,20 @@
 	aria-label="Chat controls"
 	class="sticky top-0 z-[5] -mx-4 flex flex-col bg-background/95 px-4 backdrop-blur-sm"
 >
-	<div class="flex h-14 min-w-0 items-center justify-end gap-3 pl-11 md:pl-0">
+	<div class="flex h-14 min-w-0 items-center justify-end gap-1 pl-11 md:pl-0">
+		<Button
+			aria-label="Share chat"
+			class="size-9 min-h-11 min-w-11 shrink-0 rounded-full p-0 max-md:hidden"
+			disabled={!conversation}
+			onclick={(event) =>
+				conversation &&
+				uiStore.toggleShareChat(conversation.id, event.currentTarget as HTMLElement)}
+			title="Share"
+			variant="ghost"
+		>
+			<Share class="size-4.5" />
+		</Button>
+
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger>
 				{#snippet child({ props })}
@@ -100,6 +120,15 @@
 					onSelect={() => setTimeout(() => (settingsOpen = true), 0)}
 				>
 					<Settings2 class="size-4" /> My chat settings
+				</DropdownMenu.Item>
+
+				<DropdownMenu.Item
+					class="gap-2 md:hidden"
+					disabled={!conversation}
+					onSelect={() =>
+						setTimeout(() => conversation && uiStore.toggleShareChat(conversation.id, null), 0)}
+				>
+					<Share class="size-4" /> Share
 				</DropdownMenu.Item>
 
 				<DropdownMenu.Item class="gap-2" disabled={chatStore.isLoading} onSelect={editInstructions}>

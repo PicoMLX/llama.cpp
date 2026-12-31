@@ -9,11 +9,13 @@
 	import { onDestroy } from 'svelte';
 
 	interface Props {
+		/** Where a reader of someone else's chat gets the bytes, in place of `conversationId`. */
+		contentPath?: string;
 		conversationId?: string;
 		file: PicoToolFile;
 	}
 
-	let { conversationId, file }: Props = $props();
+	let { contentPath, conversationId, file }: Props = $props();
 
 	// Pictures, video and sound show in the chat; anything else is a card that downloads on request.
 	const kind = $derived(
@@ -24,6 +26,9 @@
 				: file.mime_type.startsWith('audio/')
 					? 'audio'
 					: 'other'
+	);
+	const path = $derived(
+		contentPath ?? (conversationId ? picoToolFilePath(conversationId, file.id) : undefined)
 	);
 	let element = $state<HTMLDivElement>();
 	let status = $state<'idle' | 'loading' | 'ready' | 'missing' | 'failed'>('idle');
@@ -42,7 +47,7 @@
 		if (url) return url;
 
 		// Pico Server keeps the files of chats it stores; a message outside one has nothing to fetch.
-		if (!conversationId) {
+		if (!path) {
 			status = 'missing';
 
 			return undefined;
@@ -51,7 +56,7 @@
 		status = 'loading';
 
 		try {
-			const response = await fetch(`${base}${picoToolFilePath(conversationId, file.id)}`, {
+			const response = await fetch(`${base}${path}`, {
 				headers: getAuthHeaders(),
 				signal: controller.signal
 			});
@@ -211,7 +216,7 @@
 				</div>
 			</div>
 
-			{#if conversationId && kind === 'other' && status !== 'missing'}
+			{#if path && kind === 'other' && status !== 'missing'}
 				{#if previewPath}
 					<ActionIcon
 						ariaLabel="Toggle text preview of {file.name}"
@@ -222,7 +227,9 @@
 					/>
 				{/if}
 
-				<SaveToMyDocuments {conversationId} fileId={file.id} name={file.name} />
+				{#if conversationId}
+					<SaveToMyDocuments {conversationId} fileId={file.id} name={file.name} />
+				{/if}
 			{/if}
 
 			{#if status === 'failed'}

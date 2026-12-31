@@ -68,3 +68,6 @@ export {
 	GroupedListUnit
 } from './GroupedList.svelte';
 export { default as CollapsibleRegion } from './CollapsibleRegion.svelte';
+
+/** A person's initials in a neutral circle. Decorative: the name goes in text or a label beside it. */
+export { default as PersonInitials } from './PersonInitials.svelte';

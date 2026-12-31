@@ -1,4 +1,6 @@
 <script lang="ts">
+	import SidebarNavigationAccount from './SidebarNavigationAccount.svelte';
+	import SidebarNavigationSharedChats from './SidebarNavigationSharedChats.svelte';
 	import { Archive, ArchiveRestore, PanelLeftClose, PanelLeftOpen, X } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -33,6 +35,7 @@
 	import { SidebarAction, TooltipSide } from '$lib/enums';
 	import { useKeyboardShortcuts } from '$lib/hooks/use-keyboard-shortcuts.svelte';
 	import { useMarqueeSelection } from '$lib/hooks/use-marquee-selection.svelte';
+	import { usePicoProfile } from '$lib/hooks/use-pico-profile.svelte';
 	import { DatabaseService } from '$lib/services/database.service';
 	import { RouterService } from '$lib/services/router.service';
 	import { chatStore, conversationsStore, deviceStore, settingsStore, uiStore } from '$lib/stores';
@@ -156,6 +159,8 @@
 			uiStore.isSidebarExpanded = false;
 		}
 	});
+
+	const account = usePicoProfile();
 
 	let currentChatId = $derived(page.params.id);
 	let filesOpen = $state(false);
@@ -578,13 +583,17 @@
 
 				break;
 			case SidebarAction.SETTINGS:
-				openDialog(() => {
-					settingsInitialSection = SETTINGS_SECTION_SLUGS.GENERAL;
-					settingsDialogOpen = true;
-				});
+				openSettings(SETTINGS_SECTION_SLUGS.GENERAL);
 
 				break;
 		}
+	}
+
+	function openSettings(section: string): void {
+		openDialog(() => {
+			settingsInitialSection = section;
+			settingsDialogOpen = true;
+		});
 	}
 </script>
 
@@ -768,6 +777,12 @@
 					visibleCount={visibleSelectionStats.visibleCount}
 				/>
 
+				{#if IS_PICO_BUILD && !isSelectionMode}
+					<SidebarNavigationSharedChats
+						onOpen={() => deviceStore.isMobile && scheduleMobileCollapse()}
+					/>
+				{/if}
+
 				{#if archivedChats.length && !isSelectionMode}
 					<details class="mx-3 my-2 text-sm">
 						<summary class="cursor-pointer py-2 text-muted-foreground">
@@ -800,7 +815,7 @@
 				{/if}
 			</div>
 
-			{#if IS_PICO_BUILD}
+			{#if IS_PICO_BUILD && !account.profile}
 				<SidebarNavigationActions
 					class="mt-auto px-2 pb-2 pt-2"
 					footer
@@ -808,6 +823,13 @@
 				/>
 			{/if}
 		</div>
+
+		<!-- settings move into the account's menu, which the collapsed sidebar keeps too -->
+		{#if account.profile && (uiStore.isSidebarExpanded || !isOnMobile)}
+			<div class="shrink-0 px-0.5 pt-1 pb-1">
+				<SidebarNavigationAccount onSettings={openSettings} profile={account.profile} />
+			</div>
+		{/if}
 
 		{#if !IS_PICO_BUILD && uiStore.isSidebarExpanded && !isOnMobile}
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
