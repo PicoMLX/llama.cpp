@@ -213,6 +213,21 @@ describe('Share menu', () => {
 		expect(sharedChatsStore.sharing[CHAT].people.some((person) => person.has_access)).toBe(false);
 	});
 
+	it('follows a change made in another window, so the next one does not undo it', async () => {
+		sharing.people[0].has_access = true;
+		uiStore.toggleShareChat(CHAT, document.body);
+		render(ShareChatMenu);
+
+		const cara = page.getByRole('button', { name: 'Share with Cara' });
+
+		await expect.element(cara).toHaveAttribute('aria-pressed', 'true');
+		sharing.people = sharing.people.map((person) => ({ ...person, has_access: false }));
+		sharedChatsStore.handleChange();
+		await expect.element(cara).toHaveAttribute('aria-pressed', 'false');
+		await cara.click();
+		await vi.waitFor(() => expect(posts).toEqual([{ viewer_ids: ['cara'] }]));
+	});
+
 	it('stays filled in while the list of shared chats has yet to arrive', async () => {
 		settingsStore.config = { ...settingsStore.config, apiKey: 'dana-key' };
 		vi.mocked(globalThis.fetch).mockImplementation(async (input) =>
@@ -299,6 +314,23 @@ describe('Shared chat', () => {
 		shared = null;
 		await view.rerender({ revision: 1 });
 		await expect.element(page.getByText("This chat isn't shared anymore")).toBeVisible();
+		await expect.element(page.getByText('Which quote?')).not.toBeInTheDocument();
+	});
+});
+
+describe('Shared chat after the reader loses access to Pico', () => {
+	it.each([401, 403])('clears the chat on a %s', async (status) => {
+		const view = render(SharedChatHarness, {
+			path: `/v1/pico/shared_chats/${CHAT}`,
+			revision: 0
+		});
+
+		await expect.element(page.getByText('Which quote?')).toBeVisible();
+		vi.mocked(globalThis.fetch).mockImplementation(async () =>
+			json({ error: { message: 'Denied' } }, status)
+		);
+		await view.rerender({ revision: 1 });
+		await expect.element(page.getByText("You can't open this chat")).toBeVisible();
 		await expect.element(page.getByText('Which quote?')).not.toBeInTheDocument();
 	});
 });

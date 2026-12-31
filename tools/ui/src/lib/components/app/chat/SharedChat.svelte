@@ -25,7 +25,7 @@
 
 	let chat = $state.raw<SharedChatContent>();
 	let shownPath = '';
-	let problem = $state<'ended' | 'unreachable' | null>(null);
+	let problem = $state<'denied' | 'ended' | 'unreachable' | null>(null);
 	let attempt = $state(0);
 
 	$effect(() => {
@@ -56,6 +56,9 @@
 					chat = undefined;
 					problem = 'ended';
 					onEnded?.();
+				} else if (error instanceof ApiError && [401, 403].includes(error.status)) {
+					chat = undefined;
+					problem = 'denied';
 				} else {
 					problem = 'unreachable';
 				}
@@ -89,6 +92,14 @@
 
 			<p class="mt-2 text-sm text-muted-foreground">
 				Its owner stopped sharing it, or the link is wrong. Ask them to share it again.
+			</p>
+		</div>
+	{:else if problem === 'denied'}
+		<div class="m-auto max-w-sm text-center" role="status">
+			<h1 class="text-lg font-semibold">You can't open this chat</h1>
+
+			<p class="mt-2 text-sm text-muted-foreground">
+				Pico no longer accepts your access key. Ask your admin for a new one.
 			</p>
 		</div>
 	{:else if problem === 'unreachable'}

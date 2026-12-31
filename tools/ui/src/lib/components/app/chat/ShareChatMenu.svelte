@@ -29,9 +29,16 @@
 	let problem = $state('');
 
 	$effect(() => {
-		const id = chatId;
+		void chatId;
 
 		problem = '';
+	});
+
+	// read again on every notice: a change sends everyone who has access, so it must not start from an old list
+	$effect(() => {
+		const id = chatId;
+
+		void sharedChatsStore.revision;
 
 		if (!id || !chatStorageStore.isServer) return;
 
