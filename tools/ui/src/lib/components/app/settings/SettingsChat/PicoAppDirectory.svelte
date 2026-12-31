@@ -28,6 +28,7 @@
 	let selected = $state<Guide>();
 	let choice = $state('');
 	const url = new URL(base + '/v1', window.location.origin).href;
+	const https = window.location.protocol === 'https:';
 	const models = $derived(modelsStore.getVisibleModels().map((option) => option.model));
 	const model = $derived(
 		[choice, modelsStore.activeModelId, ...models].find((id) => id && models.includes(id)) ?? ''
@@ -116,6 +117,13 @@
 					<p class="text-muted-foreground">
 						Scan on the same network.{directory.accounts ? ' Sign in with your own key.' : ''}
 					</p>
+
+					{#if https}
+						<p class="mt-1 text-muted-foreground">
+							If your phone shows a certificate warning, stop and check with the server owner before
+							signing in.
+						</p>
+					{/if}
 				</div>
 			</div>
 		{/if}
@@ -203,7 +211,12 @@
 				</div>
 			</div>
 
-			{#if !window.isSecureContext}
+			{#if https}
+				<p class="text-sm text-muted-foreground">
+					If the app doesn’t trust Pico, ask the server owner for the root certificate. Verify its
+					fingerprint with them before trusting it. Keep certificate checks on.
+				</p>
+			{:else if !window.isSecureContext}
 				<p class="text-sm text-muted-foreground">
 					HTTP traffic is unencrypted. Only use this address on a trusted network.
 				</p>

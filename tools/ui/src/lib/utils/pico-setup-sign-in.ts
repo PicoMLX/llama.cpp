@@ -24,7 +24,9 @@ export async function redeemPicoSetupTicket(): Promise<void> {
 	if (!ticket) return;
 
 	// The native wizard issues these links exclusively for the browser on the same Mac.
-	if (window.location.protocol !== 'http:' || window.location.hostname !== 'localhost') return;
+	const { hostname, protocol } = window.location;
+
+	if (hostname !== 'localhost' || (protocol !== 'http:' && protocol !== 'https:')) return;
 
 	const savedKey = String(settingsStore.config.apiKey ?? '').trim();
 	const savedBrowserKey = SettingsService.loadConfig().config.apiKey;
