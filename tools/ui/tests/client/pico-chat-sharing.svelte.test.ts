@@ -5,6 +5,7 @@ import '../../src/app.css';
 import PicoChatScreenHarness from './components/PicoChatScreenHarness.svelte';
 import PicoNavigationHarness from './components/PicoNavigationHarness.svelte';
 import SharedChatHarness from './components/SharedChatHarness.svelte';
+import SharedChatNoticesHarness from './components/SharedChatNoticesHarness.svelte';
 import ShareChatMenu from '$lib/components/app/chat/ShareChatMenu.svelte';
 import { IS_PICO_BUILD } from '$lib/constants/app.constants';
 import { ChatStorageLocation } from '$lib/enums';
@@ -26,7 +27,9 @@ vi.mock('$app/navigation', async (importOriginal) => ({
 }));
 
 const CHAT = '6f1c2a7e-0d4b-4e8f-9a3c-1b2d3e4f5a6b';
+const OTHER_CHAT = '7a2d3b8f-1e5c-4f90-8b4d-2c3e4f5a6b7c';
 const TOKEN = 'a'.repeat(64);
+const OTHER_TOKEN = 'b'.repeat(64);
 
 let sharing: ChatSharing;
 let posts: { viewer_ids?: string[]; link?: boolean }[];
@@ -158,6 +161,80 @@ describe('Share menu', () => {
 		expect(posts).toEqual([{ link: true }, { link: false }]);
 	});
 
+	it('copies the link of the chat it was asked for when the menu moves to another chat', async () => {
+		const answer = vi.mocked(globalThis.fetch).getMockImplementation()!;
+
+		let copied = '';
+		let finish = () => {};
+
+		const held = new Promise<void>((resolve) => (finish = resolve));
+
+		vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+			if (String(input).includes(OTHER_CHAT)) return json({ ...sharing, link_token: OTHER_TOKEN });
+
+			if (init?.method === 'POST') await held;
+
+			return answer(input, init);
+		});
+		vi.spyOn(navigator.clipboard, 'write').mockImplementation(async ([item]) => {
+			copied = await (await item.getType('text/plain')).text();
+		});
+		uiStore.toggleShareChat(CHAT, document.body);
+		render(ShareChatMenu);
+
+		await page.getByRole('button', { name: 'Copy link' }).click();
+		uiStore.shareChat = { anchor: document.body, id: OTHER_CHAT };
+		await vi.waitFor(() =>
+			expect(sharedChatsStore.sharing[OTHER_CHAT]?.link_token).toBe(OTHER_TOKEN)
+		);
+		finish();
+		await vi.waitFor(() => expect(copied).toBe(`http://192.168.1.20:11434/#/shared/${TOKEN}`));
+	});
+
+	it('keeps a change when an older answer about who has access arrives after it', async () => {
+		const answer = vi.mocked(globalThis.fetch).getMockImplementation()!;
+		const before = JSON.stringify(sharing);
+
+		let finish = () => {};
+
+		const held = new Promise<void>((resolve) => (finish = resolve));
+
+		vi.mocked(globalThis.fetch).mockImplementationOnce(async () => {
+			await held;
+
+			return new Response(before);
+		});
+		const older = sharedChatsStore.loadSharing(CHAT);
+
+		vi.mocked(globalThis.fetch).mockImplementation(answer);
+		await sharedChatsStore.changeSharing(CHAT, { viewer_ids: [] });
+		finish();
+		await older;
+		expect(sharedChatsStore.sharing[CHAT].people.some((person) => person.has_access)).toBe(false);
+	});
+
+	it('stays filled in while the list of shared chats has yet to arrive', async () => {
+		settingsStore.config = { ...settingsStore.config, apiKey: 'dana-key' };
+		vi.mocked(globalThis.fetch).mockImplementation(async (input) =>
+			String(input).endsWith('/sharing') ? json(sharing) : json({}, 503)
+		);
+		await sharedChatsStore.load();
+		await sharedChatsStore.loadSharing(CHAT);
+		await sharedChatsStore.load();
+		expect(sharedChatsStore.sharing[CHAT]).toBeDefined();
+		settingsStore.config = { ...settingsStore.config, apiKey: 'alice-key' };
+		await sharedChatsStore.load();
+	});
+
+	it('says a link opens only on this Mac while network access is off', async () => {
+		sharing.link_token = TOKEN;
+		sharing.lan_url = undefined;
+		uiStore.toggleShareChat(CHAT, document.body);
+		render(ShareChatMenu);
+
+		await expect.element(page.getByText('Only this Mac can open the link now.')).toBeVisible();
+	});
+
 	it('copies on a plain http address, where browsers have no clipboard API', async () => {
 		let copied = '';
 
@@ -235,6 +312,73 @@ describe('Shared with me', () => {
 		settingsStore.config = { ...settingsStore.config, apiKey: '' };
 		await sharedChatsStore.load();
 		expect(sharedChatsStore.chats).toEqual([]);
+	});
+});
+
+describe('Shared chat lists that arrive out of order', () => {
+	it('does not bring back a chat whose sharing stopped', async () => {
+		const list = [{ id: CHAT, last_modified_ms: 1, name: 'Quotes', owner_name: 'Alice' }];
+		const mine = [{ has_link: true, id: OTHER_CHAT, people: [] }];
+		const answers: ((response: Response) => void)[] = [];
+
+		vi.mocked(globalThis.fetch).mockImplementation(
+			() => new Promise((resolve) => answers.push(resolve))
+		);
+		const older = sharedChatsStore.load();
+		const newer = sharedChatsStore.load();
+
+		answers[1](json({ data: [], shared_by_me: [] }));
+		await newer;
+		answers[0](json({ data: list, shared_by_me: mine }));
+		await older;
+		expect(sharedChatsStore.chats).toEqual([]);
+		expect(sharedChatsStore.sharedByMe).toEqual({});
+	});
+});
+
+describe('Shared chats while this browser keeps its own chats', () => {
+	it('follows new messages and the end of sharing, and stops once Pico Server keeps them', async () => {
+		const answer = vi.mocked(globalThis.fetch).getMockImplementation()!;
+		const streams: { controller: ReadableStreamDefaultController; signal: AbortSignal }[] = [];
+
+		vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+			if (!String(input).endsWith('/v1/conversation_events')) return answer(input, init);
+
+			expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer alice-key');
+
+			return new Response(
+				new ReadableStream({
+					start: (controller) => void streams.push({ controller, signal: init!.signal! })
+				})
+			);
+		});
+		const notify = () =>
+			streams[0].controller.enqueue(
+				new TextEncoder().encode(
+					`event: shared_chat.changed\ndata: {"conversation_id":"${CHAT}"}\n\n`
+				)
+			);
+
+		chatStorageStore.location = ChatStorageLocation.BROWSER;
+		sharedList = [{ id: CHAT, last_modified_ms: 1, name: 'Quotes', owner_name: 'Alice' }];
+		render(SharedChatNoticesHarness, { path: `/v1/pico/shared_chats/${CHAT}` });
+		await expect.element(page.getByText('Which quote?')).toBeVisible();
+		await vi.waitFor(() => expect(sharedChatsStore.chats).toHaveLength(1));
+
+		shared!.messages.push({ ...shared!.messages[0], id: 'q2', text: 'Why that one?' });
+		notify();
+		await expect.element(page.getByText('Why that one?')).toBeVisible();
+
+		shared = null;
+		sharedList = [];
+		notify();
+		await expect.element(page.getByText("This chat isn't shared anymore")).toBeVisible();
+		await expect.element(page.getByText('Which quote?')).not.toBeInTheDocument();
+		await vi.waitFor(() => expect(sharedChatsStore.chats).toEqual([]));
+
+		expect(streams).toHaveLength(1);
+		chatStorageStore.location = ChatStorageLocation.SERVER;
+		await vi.waitFor(() => expect(streams[0].signal.aborted).toBe(true));
 	});
 });
 

@@ -2,14 +2,16 @@
  * sharedChatsStore - Chats shared between accounts on Pico Server
  *
  * Holds the chats others share with this account and who can read its own.
- * chatSyncStore
- * passes on the server's notices; the list is also read again when the window
- * comes back, as a browser that keeps its own chats follows no notices.
+ * chatSyncStore passes on the server's notices while Pico Server keeps the
+ * account's chats; follow() reads them while this browser does. The list is
+ * also read again when the window comes back.
  */
 
 import { goto } from '$app/navigation';
-import { CONVERSATION_EVENTS } from '$lib/constants';
+import { API_CONVERSATIONS, CONVERSATION_EVENTS, HEADERS } from '$lib/constants';
+import { ConversationEventType } from '$lib/enums';
 import { RouterService } from '$lib/services/router.service';
+import { watchConversationEvents } from '$lib/services/server-chat-store';
 import {
 	changeSharing,
 	type ChatSharing,
@@ -37,17 +39,55 @@ class SharedChatsStore {
 	/** Who can and could read a chat, by chat id, once the share menu asked. */
 	sharing = $state<Record<string, ChatSharing>>({});
 
+	/** Whether the account's first list arrived; what it holds is not news. */
+	private listed = false;
+
+	/** The request the list came from; an answer to an older one is out of date. */
+	private listRequest = 0;
+
 	private reloadTimer: ReturnType<typeof setTimeout> | null = null;
 
-	/** The account `chats` belongs to, null before its first list arrived. */
+	/** Counts requests, in the order they started. */
+	private requests = 0;
+
+	/** The account everything here belongs to. */
 	private scope: string | null = null;
+
+	/** Like {@link listRequest}, for each chat in `sharing`. */
+	private sharingRequests = new Map<string, number>();
 
 	async changeSharing(
 		conversationId: string,
 		change: Parameters<typeof changeSharing>[1]
 	): Promise<void> {
-		this.sharing[conversationId] = await changeSharing(conversationId, change);
+		const changed = await changeSharing(conversationId, change);
+
+		// whatever was read before the change landed is out of date
+		this.sharingRequests.set(conversationId, ++this.requests);
+		this.sharing[conversationId] = changed;
 		this.handleChange();
+	}
+
+	/**
+	 * Reads the notices about shared chats as the account of `apiKey`.
+	 *
+	 * @returns Stops reading
+	 */
+	follow(apiKey: string): () => void {
+		const stream = new AbortController();
+
+		void watchConversationEvents(
+			API_CONVERSATIONS.EVENTS,
+			{ [HEADERS.AUTHORIZATION]: `${HEADERS.BEARER}${apiKey}` },
+			stream.signal,
+			(event) => {
+				if (event.event === ConversationEventType.SHARED_CHAT_CHANGED) this.handleChange();
+			},
+			// nothing is replayed, so anything may have changed before the stream opened
+			() => this.handleChange()
+		);
+
+		return () => stream.abort();
 	}
 
 	/** Something shared, or who can read it, may have changed. */
@@ -66,23 +106,31 @@ class SharedChatsStore {
 		if (scope !== this.scope) {
 			this.chats = [];
 			this.sharedByMe = {};
-			this.sharing = {};
-			this.scope = null;
+
+			// before the first account there is nothing to forget, and an open share menu may have filled it in
+			if (this.scope) this.sharing = {};
+
+			this.scope = scope;
+			this.listed = false;
 		}
 
 		if (!scope) return;
 
+		const request = ++this.requests;
+
 		try {
 			const { data: chats, shared_by_me: mine } = await listSharedChats();
 
-			if (scope !== this.currentScope()) return;
+			if (scope !== this.currentScope() || request < this.listRequest) return;
+
+			this.listRequest = request;
 
 			const known = new Set(this.chats.map((chat) => chat.id));
-			const added = this.scope === scope ? chats.filter((chat) => !known.has(chat.id)) : [];
+			const added = this.listed ? chats.filter((chat) => !known.has(chat.id)) : [];
 
 			this.chats = chats;
 			this.sharedByMe = Object.fromEntries(mine.map((chat) => [chat.id, chat]));
-			this.scope = scope;
+			this.listed = true;
 
 			for (const chat of added) {
 				toast.info(`${chat.owner_name} shared "${chat.name || 'Untitled chat'}" with you`, {
@@ -95,7 +143,13 @@ class SharedChatsStore {
 	}
 
 	async loadSharing(conversationId: string): Promise<void> {
-		this.sharing[conversationId] = await readSharing(conversationId);
+		const request = ++this.requests;
+		const read = await readSharing(conversationId);
+
+		if (request < (this.sharingRequests.get(conversationId) ?? 0)) return;
+
+		this.sharingRequests.set(conversationId, request);
+		this.sharing[conversationId] = read;
 	}
 
 	private currentScope(): string | null {

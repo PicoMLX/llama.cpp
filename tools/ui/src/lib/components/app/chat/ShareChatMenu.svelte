@@ -25,9 +25,6 @@
 	const accounts = $derived(serverStore.props?.conversation_storage === true);
 	const sharing = $derived(chatId ? sharedChatsStore.sharing[chatId] : undefined);
 	const onThisMac = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-	// a link made on the Mac itself must not say localhost, which is another device to whoever opens it
-	const origin = $derived(onThisMac ? sharing?.lan_url : location.origin);
-
 	let saving = $state(false);
 	let problem = $state('');
 
@@ -72,17 +69,24 @@
 		void change({ viewer_ids: access ? [...others, personId] : others });
 	}
 
-	/** The chat's link, turned on first when it isn't yet. */
-	async function linkUrl(): Promise<string> {
-		if (!sharing?.link_token) await change({ link: true });
+	/** The chat's link, turned on first when it isn't yet. The menu may show another chat by then. */
+	async function linkUrl(id: string): Promise<string> {
+		if (!sharedChatsStore.sharing[id]?.link_token) await change({ link: true });
 
-		if (!sharing?.link_token) throw new Error('The link is off');
+		const linked = sharedChatsStore.sharing[id];
 
-		return `${origin ?? location.origin}${base}/${ROUTES.SHARE_LINK}/${sharing.link_token}`;
+		if (!linked?.link_token) throw new Error('The link is off');
+
+		// a link made on the Mac itself must not say localhost, which is another device to whoever opens it
+		const origin = (onThisMac && linked.lan_url) || location.origin;
+
+		return `${origin}${base}/${ROUTES.SHARE_LINK}/${linked.link_token}`;
 	}
 
 	function copyLink() {
-		void copyToClipboard(linkUrl(), 'Link copied', "Couldn't copy the link. Try again.");
+		if (!chatId) return;
+
+		void copyToClipboard(linkUrl(chatId), 'Link copied', "Couldn't copy the link. Try again.");
 	}
 </script>
 
@@ -213,7 +217,7 @@
 			{/if}
 		</div>
 
-		{#if sharing.link_token && sharing.links_allowed && !origin}
+		{#if sharing.link_token && sharing.links_allowed && onThisMac && !sharing.lan_url}
 			<p class="px-1 text-xs">
 				Only this Mac can open the link now. Turn on network access in the Pico app to let others
 				in.

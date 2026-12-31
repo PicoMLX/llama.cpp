@@ -29,6 +29,7 @@
 	} from '$lib/constants';
 	import { useKeyboardShortcuts } from '$lib/hooks/use-keyboard-shortcuts.svelte';
 	import { usePwa } from '$lib/hooks/use-pwa.svelte';
+	import { useSharedChatNotices } from '$lib/hooks/use-shared-chat-notices.svelte';
 	import { i18n } from '$lib/i18n';
 	import { RouterService } from '$lib/services/router.service';
 	import {
@@ -430,6 +431,8 @@
 			void sharedChatsStore.load();
 		});
 	});
+
+	useSharedChatNotices(() => IS_PICO_BUILD && storesInitialized && !isShareLink);
 
 	// Sync settings when server props are loaded
 	$effect(() => {
