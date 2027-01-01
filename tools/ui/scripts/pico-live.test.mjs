@@ -15,6 +15,21 @@ test('interrupt once per sustained onset and allow a second interruption after s
 	assert.equal(onset.append(speech()), true);
 });
 
+test('speech starting before playback interrupts once if it continues into the reply', () => {
+	const onset = new SpeechOnset();
+
+	for (let i = 0; i < 12; i++) assert.equal(onset.append(speech(), false), false);
+	assert.equal(onset.append(speech(), true), true);
+	assert.equal(onset.append(speech(), false), false);
+	assert.equal(onset.append(speech(), true), false);
+
+	const paused = new SpeechOnset();
+
+	for (let i = 0; i < 8; i++) paused.append(speech(), false);
+	for (let i = 0; i < 4; i++) paused.append(new Int16Array(480), false);
+	assert.equal(paused.append(speech(), true), false);
+});
+
 test('worklet frames uneven audio callbacks without playing mic audio', async () => {
 	let processor;
 

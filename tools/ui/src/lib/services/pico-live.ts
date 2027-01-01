@@ -2,7 +2,7 @@
 export class SpeechOnset {
 	private loud = 0;
 	private talking = false;
-	append(frame: Int16Array) {
+	append(frame: Int16Array, playing = true) {
 		let energy = 0;
 
 		for (const s of frame) energy += (s / 32768) ** 2;
@@ -11,7 +11,9 @@ export class SpeechOnset {
 		if (energy > 0.015 ** 2) {
 			this.loud = Math.min(8, this.loud + 1);
 
-			if (this.loud === 8 && !this.talking) {
+			// Keep measuring speech during playback gaps. Only consume the onset
+			// when there is actually a reply to stop.
+			if (playing && this.loud === 8 && !this.talking) {
 				this.talking = true;
 
 				return true;
@@ -279,7 +281,7 @@ export class LiveCall {
 
 		if (this.muted) frame.fill(0);
 
-		if (this.onset.append(frame) && this.queue.size) this.interrupt();
+		if (this.onset.append(frame, this.queue.size > 0)) this.interrupt();
 
 		ws.send(
 			JSON.stringify({
