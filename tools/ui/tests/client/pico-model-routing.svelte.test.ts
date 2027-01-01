@@ -14,6 +14,7 @@ import {
 import { ChatService } from '$lib/services/chat.service';
 import { DatabaseService } from '$lib/services/database.service';
 import { localChatStore } from '$lib/services/local-chat-store';
+import { LiveCall } from '$lib/services/pico-live';
 import { agenticStore } from '$lib/stores/agentic/index.svelte';
 import { draftMessagesStore } from '$lib/stores/chat/drafts.svelte';
 import { chatStore } from '$lib/stores/chat/index.svelte';
@@ -273,6 +274,20 @@ describe.runIf(IS_PICO_BUILD)('Pico configured default and presentation policy',
 			expect(serverStore.supportsModelSelection).toBe(role === ServerRole.ROUTER);
 		}
 	);
+
+	it('starts voice with the configured identifier when the backing model path differs', async () => {
+		await fetchCatalog(ServerRole.MODEL);
+		const configured = props(INKLING, ServerRole.MODEL);
+
+		configured.modalities = { ...configured.modalities, live_voice: true };
+		serverStore.props = configured;
+		const start = vi.spyOn(LiveCall.prototype, 'start').mockResolvedValue(undefined);
+		const screen = render(PicoChatScreenHarness);
+
+		await screen.getByRole('button', { name: 'Start a voice conversation' }).click();
+		expect(start.mock.calls[0]?.[0]).toBe(INKLING);
+		await screen.getByRole('button', { name: 'End call' }).click();
+	});
 
 	it.each([ServerModelStatus.LOADING, ServerModelStatus.LOADED])(
 		'keeps the configured default while another model is %s',

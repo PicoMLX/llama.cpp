@@ -1,4 +1,5 @@
 <script lang="ts">
+	import LiveVoice from './LiveVoice.svelte';
 	import { SkipForward, Square } from '@lucide/svelte';
 	import { page } from '$app/state';
 	import {
@@ -197,6 +198,15 @@
 	{/if}
 
 	{#if !hideSubmitButton}
+		{#if IS_PICO_BUILD && formModel.liveVoiceModel}
+			{#key formModel.liveVoiceModel + ':' + settingsStore.config.apiKey + ':' + page.url.pathname}
+				<LiveVoice
+					disabled={disabled || isLoading || isRecording}
+					model={formModel.liveVoiceModel}
+				/>
+			{/key}
+		{/if}
+
 		{#if isLoading && !canSend}
 			<Button
 				class="group h-8 w-8 rounded-full p-0 max-md:h-9 max-md:w-9 hover:bg-destructive/10!"

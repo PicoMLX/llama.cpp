@@ -152,13 +152,13 @@ function parseLocalDate(text: string): { date: Date; hasTime: boolean } | null {
 }
 
 /** A local date and time from a call, as the reader reads it; text that is no date stays as written. */
-export function formatLocalDateTime(text: string): string {
+export function formatLocalDateTime(text: string, now = Date.now()): string {
 	const parsed = parseLocalDate(text);
 
 	if (!parsed) return text;
 
 	return parsed.hasTime
-		? formatTaskTime(parsed.date.getTime())
+		? formatTaskTime(parsed.date.getTime(), now)
 		: parsed.date.toLocaleDateString(undefined, {
 				day: 'numeric',
 				month: 'short',
@@ -262,7 +262,7 @@ export function describeStart(args: ScheduledTaskArguments, now = Date.now()): s
 		return `in ${formatDuration(args.after_seconds)} (${formatTaskTime(now + args.after_seconds * 1000, now)})`;
 	}
 
-	if (args.at !== undefined) return `on ${formatLocalDateTime(args.at)}`;
+	if (args.at !== undefined) return `on ${formatLocalDateTime(args.at, now)}`;
 
 	return undefined;
 }
@@ -337,7 +337,7 @@ export function describeTaskEdit(
 
 	if (args.until !== undefined) {
 		changes.push({
-			after: formatLocalDateTime(args.until),
+			after: formatLocalDateTime(args.until, now),
 			before: task
 				? task.ends_at_ms
 					? formatTaskTime(task.ends_at_ms, now)
