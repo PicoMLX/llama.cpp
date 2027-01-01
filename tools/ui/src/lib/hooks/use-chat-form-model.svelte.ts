@@ -155,15 +155,6 @@ export function useChatFormModel(options: UseChatFormModelOptions = {}) {
 		get conversationModel() {
 			return conversationModel;
 		},
-		get liveVoiceModel() {
-			void modelPropsVersion;
-			void modelsStore.props.cacheVersion;
-			if (!IS_PICO_BUILD) return null;
-			const props = serverStore.supportsModelSelection
-				? activeModelId && modelsStore.props.getModelProps(activeModelId)
-				: serverStore.props;
-			return props && props.modalities?.live_voice ? props.model_path : null;
-		},
 		get hasAudioModality() {
 			return hasAudioModality;
 		},
@@ -181,6 +172,18 @@ export function useChatFormModel(options: UseChatFormModelOptions = {}) {
 		},
 		get isSelectedModelInCache() {
 			return isSelectedModelInCache;
+		},
+		get liveVoiceModel() {
+			void modelPropsVersion;
+			void modelsStore.props.cacheVersion;
+
+			if (!IS_PICO_BUILD) return null;
+
+			const props = serverStore.supportsModelSelection
+				? activeModelId && modelsStore.props.getModelProps(activeModelId)
+				: serverStore.props;
+
+			return props && props.modalities?.live_voice ? activeModelId : null;
 		}
 	};
 }
