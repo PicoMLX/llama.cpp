@@ -94,6 +94,20 @@ describe('a new task', () => {
 		expect(describeEnd({ after_seconds: 60, until: '2026-12-31' })).toBeUndefined();
 	});
 
+	it('uses the supplied clock for absolute starts and edits across New Year', () => {
+		const at = '2027-01-01T09:00';
+		const target = new Date(2027, 0, 1, 9).getTime();
+
+		for (const now of [new Date(2026, 11, 31, 23).getTime(), new Date(2027, 0, 1, 8).getTime()]) {
+			const time = formatTaskTime(target, now);
+
+			expect(describeSchedule({ at }, now)).toBe(`Once, on ${time}`);
+			expect(
+				describeTaskEdit({ at, id: 'task_1', until: at }, TASK, now).map((c) => c.after)
+			).toEqual([`On ${time}`, time]);
+		}
+	});
+
 	it('says how a repeating task runs and when it stops', () => {
 		expect(describeSchedule({ every: 2, unit: 'hours' }, NOW)).toBe('Every 2 hours');
 		expect(describeSchedule({ after_seconds: 3600, every: 1, unit: 'days' }, NOW)).toBe(
