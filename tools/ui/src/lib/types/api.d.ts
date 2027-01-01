@@ -299,6 +299,7 @@ export interface ApiLlamaCppServerProps {
 	model_path: string;
 	role: ServerRole;
 	modalities: {
+		live_voice?: boolean;
 		vision: boolean;
 		audio: boolean;
 		video: boolean;
